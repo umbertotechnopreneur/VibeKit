@@ -444,3 +444,125 @@ fn draw_panel_text(
         pen += metrics.advance_width;
     }
 }
+
+
+fn studio_picture(canvas: RgbaImage) -> Result<Vec<u8>> {
+    let mut output = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(canvas).write_to(&mut output, ImageFormat::Png)?;
+    Ok(output.into_inner())
+}
+
+pub fn studio_key(text: &str, enabled: bool, index: usize) -> Result<Vec<u8>> {
+    let mut canvas = RgbaImage::from_pixel(200, 200, image::Rgba([7, 10, 11, 255]));
+    let color = if !enabled {
+        [106, 116, 118]
+    } else if index == 12 {
+        [255, 74, 77]
+    } else {
+        [65, 244, 202]
+    };
+    let symbol = matches!(index, 2 | 10 | 11 | 12);
+    if symbol {
+        studio_symbol(&mut canvas, index, text, color);
+    }
+    let font = label_font();
+    let mut size = if symbol { 29.0 } else { 40.0 };
+    let width = loop {
+        let w: f32 = text.chars().map(|c| font.metrics(c, size).advance_width).sum();
+        if w <= 146.0 || size <= 14.0 { break w; }
+        size -= 1.0;
+    };
+    let left = ((200.0 - width) / 2.0).round() as i32;
+    draw_panel_text(&mut canvas, text, left, if symbol { 166 } else { 114 }, size, color);
+    studio_picture(canvas)
+}
+
+fn studio_symbol(canvas: &mut RgbaImage, index: usize, text: &str, color: [u8; 3]) {
+    let rgba = image::Rgba([color[0], color[1], color[2], 255]);
+    for y in 34..119_i32 {
+        for x in 57..144_i32 {
+            let dx = x - 100;
+            let visible = match index {
+                2 if text == "PAUSA" || text == "PAUSE" => {
+                    (50..110).contains(&y) && ((-26..-7).contains(&dx) || (7..26).contains(&dx))
+                }
+                2 => (72..135).contains(&x) && (y - 80).abs() * 2 <= 135 - x,
+                10 => {
+                    let capsule_y = y.clamp(56, 80);
+                    let microphone = dx.pow(2) + (y - capsule_y).pow(2) <= 16_i32.pow(2);
+                    let distance = dx.pow(2) + (y - 70).pow(2);
+                    let bracket = y >= 73 && (26_i32.pow(2)..=32_i32.pow(2)).contains(&distance);
+                    microphone || bracket || (dx.abs() <= 3 && (100..=115).contains(&y))
+                        || (dx.abs() <= 16 && (112..=117).contains(&y))
+                }
+                11 => {
+                    let distance = dx.pow(2) + (y - 64).pow(2);
+                    let shackle = y <= 64 && (12_i32.pow(2)..=18_i32.pow(2)).contains(&distance);
+                    shackle || ((62..=77).contains(&y) && (12..=18).contains(&dx.abs()))
+                        || ((77..=110).contains(&y) && dx.abs() <= 26 && !(dx.abs() < 4 && y >= 87))
+                }
+                12 => (64..136).contains(&x) && (44..116).contains(&y),
+                _ => false,
+            };
+            if visible { canvas.put_pixel(x as u32, y as u32, rgba); }
+        }
+    }
+}
+
+pub fn studio_digit(digit: u8, warning: bool) -> Result<Vec<u8>> {
+    const MASKS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+    const SEGMENTS: [(i32, i32, bool); 7] =
+        [(60, 28, true), (134, 42, false), (134, 108, false),
+         (60, 158, true), (48, 108, false), (48, 42, false), (60, 93, true)];
+    let mut canvas = RgbaImage::from_pixel(200, 200, image::Rgba([7, 8, 9, 255]));
+    let color = if warning { [255, 62, 58, 255] } else { [255, 117, 43, 255] };
+    if digit == 10 {
+        for y in 0..200_i32 {
+            for x in 0..200_i32 {
+                if (x - 100).pow(2) + ((y - 76).abs().min((y - 124).abs())).pow(2) <= 121 {
+                    canvas.put_pixel(x as u32, y as u32, image::Rgba(color));
+                }
+            }
+        }
+    } else {
+        for (index, (left, top, horizontal)) in SEGMENTS.into_iter().enumerate() {
+            if MASKS[digit as usize] & (1 << index) == 0 { continue; }
+            let segment_length = if horizontal { 72 } else { 56 };
+            for length in 0..segment_length {
+                let bevel = (8 - length.min(segment_length - 1 - length)).max(0);
+                for width in bevel..(17 - bevel) {
+                    let (x, y) = if horizontal { (left + length, top + width) } else { (left + width, top + length) };
+                    canvas.put_pixel(x as u32, y as u32, image::Rgba(color));
+                }
+            }
+        }
+    }
+    studio_picture(canvas)
+}
+
+pub fn studio_panel(next: &str, recording: bool, paused: bool, italian: bool) -> Result<Vec<u8>> {
+    let mut canvas = RgbaImage::from_pixel(400, 200, image::Rgba([7, 10, 11, 255]));
+    let label = if next.is_empty() {
+        if italian { "ULTIMA SCENA".to_owned() } else { "LAST SCENE".to_owned() }
+    } else {
+        format!("{}  {}", if italian { "DOPO" } else { "NEXT" }, next.to_uppercase())
+    };
+    draw_panel_text(&mut canvas, &label, 23, 87, 33.0, [245, 246, 245]);
+    if recording {
+        let light = if paused { [255, 174, 56] } else { [255, 74, 77] };
+        for y in 126..150_i32 {
+            for x in 23..47_i32 {
+                if (x - 35).pow(2) + (y - 138).pow(2) <= 10_i32.pow(2) {
+                    canvas.put_pixel(x as u32, y as u32, image::Rgba([light[0], light[1], light[2], 255]));
+                }
+            }
+        }
+        let status = match (paused, italian) {
+            (true, true) => "REC IN PAUSA",
+            (true, false) => "REC PAUSED",
+            _ => "REC",
+        };
+        draw_panel_text(&mut canvas, status, 59, 151, 33.0, light);
+    }
+    studio_picture(canvas)
+}

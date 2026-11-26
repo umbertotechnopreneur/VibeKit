@@ -70,6 +70,7 @@ internal sealed class NativeLocalization : IDisposable
     {
         if (!attached.Add(target)) return;
         Bind(target, AutomationProperties.NameProperty);
+        Bind(target, AutomationProperties.HelpTextProperty);
         Bind(target, ToolTipService.ToolTipProperty);
         switch (target)
         {
@@ -86,6 +87,7 @@ internal sealed class NativeLocalization : IDisposable
                 Bind(target, ToggleSwitch.OnContentProperty); Bind(target, ToggleSwitch.OffContentProperty); break;
             case ComboBox combo:
                 Bind(target, ComboBox.HeaderProperty);
+                Bind(target, ComboBox.PlaceholderTextProperty);
                 foreach (object item in combo.Items) if (item is DependencyObject child) Attach(child);
                 break;
             case TabView tabs:
@@ -96,7 +98,8 @@ internal sealed class NativeLocalization : IDisposable
                 if (tab.Content is DependencyObject tabContent) Attach(tabContent);
                 break;
             case Expander expander:
-                Bind(target, Expander.HeaderProperty);
+                if (expander.Header is DependencyObject header) Attach(header);
+                else Bind(target, Expander.HeaderProperty);
                 if (expander.Content is DependencyObject expandedContent) Attach(expandedContent);
                 break;
             case ScrollViewer scroll:

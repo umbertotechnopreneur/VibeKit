@@ -143,8 +143,8 @@ public sealed partial class MainWindow
             if (icon is not null)
             {
                 AutomationProperties.SetName(button, T(label));
-                ToolTipService.SetToolTip(button, T(label));
             }
+            Help(button, T(ActionDescriptions[label]));
             button.Click += (_, _) => action();
             return button;
         }

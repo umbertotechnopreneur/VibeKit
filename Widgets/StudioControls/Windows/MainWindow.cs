@@ -120,6 +120,7 @@ public sealed partial class MainWindow : Window
         effectsTimer.Tick += async (_, _) => await FlushEffectsAsync();
         cameraTimer.Tick += async (_, _) => await FlushCameraAsync();
         localization.Attach(root);
+        InitializeDeck();
         Closed += (_, _) => Shutdown();
     }
 
@@ -132,7 +133,7 @@ public sealed partial class MainWindow : Window
         header.ColumnSpacing = 12;
         Grid.SetColumn(languageSelector, 2);
         header.Children.Add(languageSelector);
-        header.Children.Add(new TextBlock { Text = "Umberto’s Lab", FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
+        header.Children.Add(new TextBlock { Text = "Umberto’s Lab", FontSize = 28, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
         var appearance = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
             VerticalAlignment = VerticalAlignment.Bottom };
         AutomationProperties.SetName(appearance, "Appearance");
@@ -142,10 +143,13 @@ public sealed partial class MainWindow : Window
             {
                 Width = 38,
                 Height = 32,
+                Padding = new(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 Content = new FontIcon { FontFamily = new FontFamily("Segoe Fluent Icons"), Glyph = glyph, FontSize = 16 },
             };
             AutomationProperties.SetName(button, name);
-            ToolTipService.SetToolTip(button, name);
+            ActionHelp(button, name);
             button.Click += (_, _) => SelectTheme(name);
             themeButtons.Add(name, button);
             appearance.Children.Add(button);
@@ -158,12 +162,10 @@ public sealed partial class MainWindow : Window
     private FrameworkElement BuildConnection()
     {
         var content = Column();
-        var fields = Columns(3);
-        fields.Children.Add(host);
-        Grid.SetColumn(port, 1); fields.Children.Add(port);
-        Grid.SetColumn(password, 2); fields.Children.Add(password);
+        var fields = ResponsiveColumns(660, host, port, password);
+        ActionHelp(connect, "Connect");
         content.Children.Add(fields);
-        var actions = Row();
+        var actions = new ActionStrip();
         connect.Click += async (_, _) => await ConnectAsync();
         actions.Children.Add(connect);
         actions.Children.Add(ActionButton("Disconnect", async () => await DisconnectAsync()));
@@ -177,11 +179,13 @@ public sealed partial class MainWindow : Window
     private void BuildTabs()
     {
         var tabs = new TabView { IsAddTabButtonVisible = false, CanDragTabs = false, CanReorderTabs = false };
-        tabs.TabItems.Add(Tab("OBS connection & setup", BuildConnection()));
-        tabs.TabItems.Add(Tab("Camera & recording", BuildCameraAndScenes()));
-        tabs.TabItems.Add(Tab("Screen & vignettes", BuildEffects()));
-        tabs.TabItems.Add(Tab("Project & cards", BuildProject()));
-        tabs.TabItems.Add(Tab("Workflow", BuildWorkflow(), horizontalScroll: false));
+        tabs.TabItems.Add(Tab("OBS connection & setup", "\uE713", BuildConnection()));
+        tabs.TabItems.Add(Tab("Camera & recording", "\uE714", BuildCameraAndScenes()));
+        tabs.TabItems.Add(Tab("Screen & vignettes", "\uE7F4", BuildEffects()));
+        tabs.TabItems.Add(Tab("Project & cards", "\uE8B7", BuildProject()));
+        tabs.TabItems.Add(Tab("Workflow", "\uE8FD", BuildWorkflow()));
+        tabs.SizeChanged += (_, e) => tabs.TabWidthMode = e.NewSize.Width < 780
+            ? TabViewWidthMode.Compact : TabViewWidthMode.Equal;
         tabs.SelectedIndex = 0;
         Grid.SetRow(tabs, 1); root.Children.Add(tabs);
     }
@@ -191,7 +195,10 @@ public sealed partial class MainWindow : Window
         var transport = Column(8);
         transport.Children.Add(status);
         transport.Children.Add(notice);
-        var buttons = Row();
+        var buttons = new ActionStrip();
+        ActionHelp(record, "Start recording");
+        ActionHelp(stop, "■ Stop and save");
+        ActionHelp(pause, "Pause recording");
         record.Click += async (_, _) => await ManualRecordAsync();
         stop.Click += async (_, _) => await StopRecordingAsync();
         pause.Click += async (_, _) =>
@@ -206,23 +213,29 @@ public sealed partial class MainWindow : Window
         {
             var button = new Button { Content = input + " · offline", IsEnabled = false };
             button.Click += async (_, _) => await CommandAsync("audio.mute", token => service!.SetAudioMutedAsync(input, !(state?.AudioMutes.GetValueOrDefault(input) ?? false), token));
+            ActionHelp(button, input);
             audioButtons[input] = button; buttons.Children.Add(button);
         }
         transport.Children.Add(buttons);
         Grid.SetRow(transport, 2); root.Children.Add(transport);
     }
 
-    private static TabViewItem Tab(string title, UIElement content, bool horizontalScroll = true) => new()
+    private static TabViewItem Tab(string title, string glyph, UIElement content)
     {
-        Header = title, IsClosable = false,
-        Content = new ScrollViewer
+        var tab = new TabViewItem
         {
-            Content = new Border { Padding = new(18), Child = content },
-            HorizontalScrollBarVisibility = horizontalScroll ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
-            HorizontalScrollMode = horizontalScroll ? ScrollMode.Auto : ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        }
-    };
+            Header = title, IsClosable = false, IconSource = new FontIconSource { Glyph = glyph, FontSize = 16 },
+            Content = new ScrollViewer
+            {
+                Content = new Border { Padding = new(18), Child = content },
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            }
+        };
+        Help(tab, title);
+        return tab;
+    }
 
     private static StackPanel Column(double spacing = 12) => new() { Spacing = spacing };
     private static StackPanel Row() => new() { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -243,6 +256,7 @@ public sealed partial class MainWindow : Window
     private Button ActionButton(string label, Func<Task> action)
     {
         var button = new Button { Content = label };
+        ActionHelp(button, label);
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
@@ -339,6 +353,7 @@ public sealed partial class MainWindow : Window
                     return;
                 }
                 smokeTimer.Stop();
+                await VerifyDiscoverabilityUiAsync();
                 await VerifyWorkflowUiAsync();
                 UiSmoke.Complete();
             }

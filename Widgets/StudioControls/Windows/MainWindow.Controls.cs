@@ -26,15 +26,19 @@ public sealed partial class MainWindow
 
     private UIElement BuildCameraAndScenes()
     {
-        var columns = Columns(2);
-        columns.MinWidth = 900;
         var left = Column();
-        left.Children.Add(Heading("CAMERA · native Windows controls"));
-        left.Children.Add(cameras);
-        var cameraActions = Row();
+        var device = Column();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cameras, "Camera device");
+        cameras.PlaceholderText = "Choose a camera";
+        cameras.MinWidth = 0;
+        device.Children.Add(cameras);
+        var cameraActions = new ActionStrip();
         cameraActions.Children.Add(ActionButton("Refresh cameras", RefreshCamerasAsync));
         cameraActions.Children.Add(ActionButton("Open controls", OpenCameraAsync));
-        left.Children.Add(cameraActions);
+        device.Children.Add(cameraActions);
+        device.Children.Add(cameraNotice);
+        left.Children.Add(DetailSection("Camera device", "Refresh the list, choose a camera, then open its controls. Pick the video source separately in OBS.", device, open: true));
+        var framing = Column();
         foreach (var property in new[] { CameraProperty.Zoom, CameraProperty.Pan, CameraProperty.Tilt })
         {
             var slider = Slider(0, 1, 0, property + " · device units");
@@ -45,42 +49,49 @@ public sealed partial class MainWindow
                 cameraTimer.Start();
             };
             cameraSliders[property] = slider;
-            left.Children.Add(slider);
+            framing.Children.Add(slider);
         }
-        left.Children.Add(ActionButton("Reset camera framing", () => CameraFrameAsync(null)));
-        var presets = Columns(3);
-        foreach (var (name, index) in new[] { ("Wide", 0), ("Medium", 1), ("Close-up", 2) })
+        framing.Children.Add(ActionButton("Reset camera framing", () => CameraFrameAsync(null)));
+        left.Children.Add(DetailSection("Camera framing", "Zoom, pan and tilt on supported cameras.", framing));
+        var presets = Column(8);
+        foreach (string name in new[] { "Wide", "Medium", "Close-up" })
         {
-            var group = Column(6);
-            group.Children.Add(ActionButton(name, async () =>
+            var group = new ActionStrip();
+            var recall = ActionButton("Apply preset", async () =>
             {
                 if (!settings.CameraPresets.TryGetValue(name, out var frame))
                     throw new InvalidOperationException("Adjust the camera and save this preset first.");
                 await CameraFrameAsync(frame);
-            }));
-            group.Children.Add(ActionButton("Save preset", () =>
+            });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recall, "Apply preset · " + name);
+            group.Children.Add(recall);
+            var save = ActionButton("Save preset", () =>
             {
                 if (cameraValues.Count == 0) throw new InvalidOperationException("Open camera controls first.");
                 settings.CameraPresets[name] = new((int)cameraSliders[CameraProperty.Zoom].Value,
                     (int)cameraSliders[CameraProperty.Pan].Value, (int)cameraSliders[CameraProperty.Tilt].Value);
                 SavePreferences(); cameraNotice.Text = name + " camera preset saved.";
                 return Task.CompletedTask;
-            }));
-            Grid.SetColumn(group, index); presets.Children.Add(group);
+            });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(save, "Save preset · " + name);
+            group.Children.Add(save);
+            var slot = Column(4);
+            slot.Children.Add(Text(name));
+            slot.Children.Add(group);
+            presets.Children.Add(slot);
         }
-        left.Children.Add(presets);
-        left.Children.Add(cameraNotice);
-        left.Children.Add(blur);
-        left.Children.Add(blurIntensity);
+        left.Children.Add(DetailSection("Framing presets", "Adjust the camera, then click “Save preset”.", presets));
+        var blurControls = Column();
+        blurControls.Children.Add(blur);
+        blurControls.Children.Add(blurIntensity);
+        Help(blurIntensity, "1 = light, 20 = strong. Use Background blur ON/OFF to enable or disable the effect.");
+        left.Children.Add(DetailSection("Background blur", "OBS camera effect", blurControls));
         blur.Toggled += (_, _) => QueueEffect("blur", async token => SetState(await service!.SetBlurEnabledAsync(blur.IsOn, token)));
         blurIntensity.ValueChanged += (_, _) => QueueEffect("blur-intensity", async token => SetState(await service!.SetBlurIntensityAsync((int)blurIntensity.Value, token)));
-        columns.Children.Add(left);
 
         var right = Column();
         right.Children.Add(Heading("SCENES · choose what to record"));
-        var scenes = new Grid { RowSpacing = 10, ColumnSpacing = 10, MinWidth = 480 };
-        scenes.ColumnDefinitions.Add(new()); scenes.ColumnDefinitions.Add(new());
-        for (int row = 0; row < 6; row++) scenes.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var sceneTiles = new List<FrameworkElement>();
         for (int index = 0; index < SceneStyles.Length; index++)
         {
             var style = SceneStyles[index];
@@ -97,48 +108,55 @@ public sealed partial class MainWindow
             labels.Children.Add(new TextBlock { Text = style.Subtitle, TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(labels, 1); content.Children.Add(labels);
             button.Content = content;
-            ToolTipService.SetToolTip(button, definition.Title + "\n" + definition.Description);
+            AddSceneHelp(button, style, definition, "Select scene");
             button.Click += async (_, _) =>
             {
                 bool takeover = LiveCheckActive;
                 InterruptLivePlayback("Manual scene selection.");
                 await CommandAsync("scene", token => service!.SetSceneAsync(style.Name, token), takeover);
             };
-            Grid.SetRow(button, index / 2); Grid.SetColumn(button, index % 2); scenes.Children.Add(button);
+            sceneTiles.Add(button);
             sceneButtons[style.Name] = button; sceneIcons[style.Name] = icon;
         }
-        right.Children.Add(scenes);
+        right.Children.Add(ResponsiveColumns(450, 2, sceneTiles.ToArray()));
         right.Children.Add(Text("Scene changes use OBS’s configured transition. Privacy hides video; audio keeps its current mute state."));
-        Grid.SetColumn(right, 1); columns.Children.Add(right);
-        return columns;
+        return ResponsiveColumns(940, left, right);
     }
 
     private UIElement BuildEffects()
     {
-        var columns = Columns(2);
-        columns.MinWidth = 850;
+        var content = Column();
         var screen = Column();
-        screen.Children.Add(Heading("SCREEN · zoom & position"));
         screen.Children.Add(screenZoom); screen.Children.Add(screenX); screen.Children.Add(screenY);
+        Help(screenZoom, "Adjustments apply to the recorded video. Reset screen returns to the full view.");
+        Help(screenX, "Zoom in to move horizontally or vertically.");
+        Help(screenY, "Zoom in to move horizontally or vertically.");
         foreach (var slider in new[] { screenZoom, screenX, screenY }) slider.ValueChanged += (_, _) => QueueScreen();
         screen.Children.Add(ActionButton("Reset screen · 1×, centred", () => { SetScreenValues(new()); QueueScreen(); return Task.CompletedTask; }));
-        var presets = Columns(3);
-        foreach (var (name, index) in new[] { ("Overview", 0), ("Detail", 1), ("Close-up", 2) })
+        screen.Children.Add(Text("Zoom in to move horizontally or vertically."));
+        content.Children.Add(DetailSection("SCREEN · zoom & position", "Choose a scene with a captured screen.", screen, open: true));
+        var presets = Column(8);
+        foreach (string name in new[] { "Overview", "Detail", "Close-up" })
         {
-            var group = Column(6);
-            group.Children.Add(ActionButton(name, () => { SetScreenValues(settings.ScreenPresets[name]); QueueScreen(); return Task.CompletedTask; }));
-            group.Children.Add(ActionButton("Save position", () =>
+            var group = new ActionStrip();
+            var recall = ActionButton("Apply screen preset", () => { SetScreenValues(settings.ScreenPresets[name]); QueueScreen(); return Task.CompletedTask; });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recall, "Apply screen preset · " + name);
+            group.Children.Add(recall);
+            var save = ActionButton("Save position", () =>
             {
                 if (state?.Screen is null) throw new InvalidOperationException("Choose a scene with a captured screen first.");
                 settings.ScreenPresets[name] = new(screenZoom.Value, screenX.Value, screenY.Value);
                 SavePreferences(); notice.Text = name + " screen position saved.";
                 return Task.CompletedTask;
-            }));
-            Grid.SetColumn(group, index); presets.Children.Add(group);
+            });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(save, "Save position · " + name);
+            group.Children.Add(save);
+            var slot = Column(4);
+            slot.Children.Add(Text(name));
+            slot.Children.Add(group);
+            presets.Children.Add(slot);
         }
-        screen.Children.Add(presets);
-        screen.Children.Add(Text("Zoom stays between 1× and 4×. Horizontal and vertical positioning become available above 1×; presets keep the framing inside the captured screen."));
-        columns.Children.Add(screen);
+        content.Children.Add(DetailSection("Framing presets", "Screen zoom & presets", presets));
         var effects = Column();
         effects.Children.Add(Heading("VIGNETTES · independent controls"));
         foreach (var definition in StudioCatalog.Default.Vignettes)
@@ -150,11 +168,16 @@ public sealed partial class MainWindow
                 SetState(await service!.SetVignetteAsync(definition.Key, toggle.IsOn, intensity.Value, token)));
             toggle.Toggled += (_, _) => Changed();
             intensity.ValueChanged += (_, _) => Changed();
-            effects.Children.Add(toggle); effects.Children.Add(intensity);
+            var controls = Column(6);
+            controls.Children.Add(toggle);
+            controls.Children.Add(intensity);
+            Help(toggle, "Each vignette stays inside its own video box. OFF keeps the selected intensity.");
+            Help(intensity, "Vignette darkens only the edges. 0% = clear, 100% = strongest.");
+            effects.Children.Add(DetailSection(definition.Label, "Vignette darkens only the edges. 0% = clear, 100% = strongest.", controls));
         }
         effects.Children.Add(Text("Each vignette is confined to its own screen, webcam or hardware box. Switching it off keeps the chosen intensity."));
-        Grid.SetColumn(effects, 1); columns.Children.Add(effects);
-        return columns;
+        content.Children.Add(effects);
+        return content;
     }
 
     private void SetScreenValues(Framing values)

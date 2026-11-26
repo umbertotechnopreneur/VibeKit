@@ -195,6 +195,7 @@ public sealed partial class MainWindow
             CancelRecordingCue();
         ObserveWorkflowStatus(result);
         state = result;
+        if (result is { IsFresh: true, ConnectionAvailable: true }) deckObsConfirmedAt = DateTime.UtcNow;
         if (!result.ConnectionAvailable)
         {
             polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
@@ -203,6 +204,7 @@ public sealed partial class MainWindow
             + result.Timecode + " · " + result.SceneName + (result.IsFresh ? "" : " · status refresh pending");
         if (!result.ConnectionAvailable) status.Text += " · connection lost; check OBS";
         pause.Content = result.IsPaused ? "Resume" : "Pause";
+        ActionHelp(pause, result.IsPaused ? "Resume recording" : "Pause recording");
         notice.Text = string.Join(" · ", result.Warnings);
         syncing = true;
         try
@@ -231,6 +233,7 @@ public sealed partial class MainWindow
         bool countdownPending = recordingCue?.IsPending == true;
         record.IsEnabled = recordingCue is null && ready && state is { IsRecording: false, IsFresh: true };
         if (!stopPending) stop.Content = countdownPending ? "Cancel recording countdown" : "■ Stop and save";
+        ActionHelp(stop, countdownPending ? "Cancel recording countdown" : "■ Stop and save");
         stop.IsEnabled = countdownPending || (connected && !connecting && !stopPending && state?.IsRecording == true);
         pause.IsEnabled = ready && state?.IsRecording == true;
         foreach (var (name, button) in audioButtons)
@@ -352,6 +355,8 @@ public sealed partial class MainWindow
     {
         if (closed) return;
         closed = true; CancelRecordingCue(); lifetime.Cancel();
+        deckClock.Stop();
+        ClearDeckState();
         CloseWorkflow();
         polling.Stop(); effectsTimer.Stop(); cameraTimer.Stop(); smokeTimer?.Stop();
         pendingEffects.Clear(); pendingCamera.Clear();

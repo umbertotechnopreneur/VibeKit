@@ -12,9 +12,7 @@ public sealed partial class MainWindow
     private UIElement BuildProject()
     {
         var content = Column();
-        content.MinWidth = 850;
         content.Children.Add(Heading("PROJECT · intro, chapters & thank you"));
-        var columns = Columns(2);
         var left = Column(); var right = Column();
         AddField(left, "Name", "Project name", 100);
         AddField(left, "Eyebrow", "Eyebrow", 70);
@@ -27,14 +25,17 @@ public sealed partial class MainWindow
         AddField(right, "CompareA", "Comparison · left", 60);
         AddField(right, "CompareB", "Comparison · right", 60);
         right.Children.Add(logo);
-        var logoActions = Row();
+        var logoActions = new ActionStrip();
         logoActions.Children.Add(ActionButton("Choose logo…", ChooseLogoAsync));
         logoActions.Children.Add(ActionButton("Remove logo", () => { logo.Text = ""; return Task.CompletedTask; }));
         right.Children.Add(logoActions);
         right.Children.Add(vibe); right.Children.Add(sound);
         soundVolume.IsEnabled = true; right.Children.Add(soundVolume);
-        columns.Children.Add(left); Grid.SetColumn(right, 1); columns.Children.Add(right);
-        content.Children.Add(columns);
+        content.Children.Add(ResponsiveColumns(740, left, right));
+        ActionHelp(apply, "Save project & apply to OBS");
+        Help(vibe, "Show VibeWare branding on the intro, a logo and link on Thank you, and a small logo in the other scenes.");
+        ActionHelp(sound, "Intro sound");
+        ActionHelp(soundVolume, "Intro sound volume");
         apply.Click += async (_, _) => await ApplyProjectAsync();
         content.Children.Add(apply); content.Children.Add(projectNotice);
         content.Children.Add(Text("Cards render locally when you Apply. Stop recording stays available while artwork is prepared. VibeWare branding follows the project flag. The final card includes OBS credit and © 2026 Umberto Giacobbi."));

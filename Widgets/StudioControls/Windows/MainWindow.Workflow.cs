@@ -67,6 +67,7 @@ public sealed partial class MainWindow
         var heading = Column(2);
         heading.Children.Add(projectName);
         heading.Children.Add(workflowName);
+        ActionHelp(libraryButton, "Library");
         libraryButton.Click += async (_, _) => await OpenWorkflowDialogAsync(ManageLibraryAsync);
         editor.Children.Add(WithTrailing(heading, libraryButton));
 
@@ -74,6 +75,7 @@ public sealed partial class MainWindow
         var caption = Column(2);
         caption.Children.Add(Heading("Sequence"));
         caption.Children.Add(workflowSummary);
+        ActionHelp(targetButton, "Time target");
         targetButton.Click += async (_, _) => await OpenWorkflowDialogAsync(EditTargetAsync);
         board.Children.Add(WithTrailing(caption, targetButton));
         var strip = new ScrollViewer { Content = timeline, MinHeight = 178,
@@ -87,17 +89,19 @@ public sealed partial class MainWindow
         editor.Children.Add(frame);
         content.Children.Add(editor);
         content.Children.Add(BuildPlaybackPanel());
+        content.Children.Add(BuildDeck());
         var palette = new Grid { RowSpacing = 6, ColumnSpacing = 8 };
         var tiles = SceneStyles.Select(style =>
         {
-            string title = StudioCatalog.Default.Scenes.First(scene => scene.Name == style.Name).Title;
+            var definition = StudioCatalog.Default.Scenes.First(scene => scene.Name == style.Name);
+            string title = definition.Title;
             var face = Row();
             face.Children.Add(SceneIcon(style, 18));
             face.Children.Add(Text(title));
             var tile = new Button { Content = face, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new(10, 7, 10, 7) };
             AutomationProperties.SetName(tile, title);
-            ToolTipService.SetToolTip(tile, style.Subtitle);
+            AddSceneHelp(tile, style, definition, "Add scene");
             tile.Click += async (_, _) => await InsertStepAsync(style.Name, CurrentWorkflow?.Steps.Length ?? 0);
             ConfigureDrag(tile, "scene", style.Name);
             palette.Children.Add(tile);
@@ -145,10 +149,14 @@ public sealed partial class MainWindow
         return icon;
     }
 
-    private ContentDialog Dialog(string title, FrameworkElement body, string primary = "Save", string close = "Cancel") =>
-        new() { XamlRoot = root.XamlRoot, RequestedTheme = root.RequestedTheme, Title = localization.Text(title),
-            Content = body, PrimaryButtonText = localization.Text(primary), CloseButtonText = localization.Text(close),
-            DefaultButton = ContentDialogButton.Primary };
+    private ContentDialog Dialog(string title, FrameworkElement body, string primary = "Save", string close = "Cancel")
+    {
+        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = root.RequestedTheme,
+            Title = localization.Text(title), Content = body, PrimaryButtonText = localization.Text(primary),
+            CloseButtonText = localization.Text(close), DefaultButton = ContentDialogButton.Primary };
+        SetDialogHelp(dialog, primary, close);
+        return dialog;
+    }
 
     private async Task OpenWorkflowDialogAsync(Func<Task> show)
     {
@@ -197,6 +205,7 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = localization.Text("Discard unsaved card changes?"),
             PrimaryButtonText = localization.Text("Discard"), CloseButtonText = localization.Text("Cancel"),
             DefaultButton = ContentDialogButton.Close, RequestedTheme = root.RequestedTheme };
+        SetDialogHelp(dialog, "Discard", "Cancel");
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
@@ -276,6 +285,8 @@ public sealed partial class MainWindow
         var counter = Text("");
         counter.VerticalAlignment = VerticalAlignment.Center;
         var right = new Button { Content = localization.Text("Move right") };
+        Help(left, localization.Text(ActionDescriptions["Move left"]));
+        Help(right, localization.Text(ActionDescriptions["Move right"]));
         void UpdatePosition()
         {
             left.IsEnabled = position > 0;
@@ -427,7 +438,7 @@ public sealed partial class MainWindow
         var card = new Button { Width = 154, MinHeight = 144, Content = content, Padding = new(12),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(card, $"{index + 1}. {title}, {ClockText(step.Seconds)}, {startLabel}");
-        ToolTipService.SetToolTip(card, localization.Text("Edit step"));
+        Help(card, localization.Text(ActionDescriptions["Edit step"]));
         card.Click += async (_, _) => await OpenWorkflowDialogAsync(() => EditStepAsync(flow, index));
         ConfigureDrag(card, "step", step.Id);
         ConfigureDrop(card, step.Id);

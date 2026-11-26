@@ -79,13 +79,13 @@ internal static class UiSmoke
         }
     }
 
-    private static void Invoke(Button button)
+    internal static void Invoke(Button button)
     {
         var peer = new ButtonAutomationPeer(button);
         ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
     }
 
-    private static async Task WaitForAsync(Func<bool> ready)
+    internal static async Task WaitForAsync(Func<bool> ready)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!ready()) await Task.Delay(30, timeout.Token);

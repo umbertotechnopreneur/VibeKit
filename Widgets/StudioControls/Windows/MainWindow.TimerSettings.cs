@@ -69,6 +69,7 @@ public sealed partial class MainWindow
             var free = Column(6);
             freeSeconds = AddSeconds(free, "Duration (seconds)", prefs.FreeSeconds, 86400);
             FreeStart.Content = T("Start timer");
+            Help(FreeStart, T(ActionDescriptions["Start timer"]));
             FreeStart.IsEnabled = owner.CanStartFreeTimer;
             free.Children.Add(FreeStart);
             Sections.Children.Add(Section(T("Free timer"), free, false));

@@ -564,6 +564,15 @@ impl Dock {
 
     // timeout: bounded wait so the clock and Ctrl+C remain responsive.
     // Errors: USB input failure.
+    pub fn show_studio_keys(&self, frames: &[(usize, Vec<u8>)]) -> Result<()> {
+        if frames.is_empty() { return Ok(()); }
+        let (keys, images): (Vec<_>, Vec<_>) = frames.iter().cloned().unzip();
+        let archive = archive_from_pictures(&keys, &images, keys.contains(&CLOCK_KEY))?;
+        self.send_file(0x000d, &archive)?;
+        if keys.contains(&CLOCK_KEY) { self.background()?; }
+        Ok(())
+    }
+
     pub fn read_button(&self, timeout: Duration) -> Result<Option<ButtonEvent>> {
         let mut buffer = [0u8; PACKET + 1];
         let count = match self.device.read_timeout(&mut buffer, timeout.as_millis().min(i32::MAX as u128) as i32) {

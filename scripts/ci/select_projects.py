@@ -37,7 +37,7 @@ NATIVE_STUDIOS = {"crt-degauss", "retro-sound"}
 DIAGNOSTIC_APPS = {"helpme", "markvibe", "thermalright", "voiceducker", "worktrail"}
 SHARED_CONSUMERS = {
     "Build-WindowsMsi.ps1": EFFECTS | {"helpme", "voiceducker", "studio-controls"},
-    "create-widget-wix.py": EFFECTS | {"helpme", "voiceducker"},
+    "create-widget-wix.py": EFFECTS | {"helpme", "ulanzideck", "voiceducker"},
     "VibeWareDiagnostics.cs": EFFECTS | DIAGNOSTIC_APPS | {"openai-usage"},
     "ProcessMemoryWatchdog.cs": {"helpme", "markvibe", "thermalright", "worktrail",
                                 "desktop-ripple", "retro-terminal", "studio-controls"},

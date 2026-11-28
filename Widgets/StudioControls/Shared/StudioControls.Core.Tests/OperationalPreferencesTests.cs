@@ -39,6 +39,29 @@ internal static class OperationalPreferencesTests
         finally { Directory.Delete(directory, true); }
     }
 
+    internal static async Task WindowsSnapshotReader()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string directory = Directory.CreateTempSubdirectory("studio-prefs-reader-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "studio-preferences.json");
+            var model = new StudioLiveModel();
+            var prefs = model.LoadPreferences(path);
+            await model.SaveTimerAsync(prefs.Timer);
+            Task<StudioPreferences> update;
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                update = model.SavePresetAsync("Detail", new(2.5, 10, -10));
+                await Task.Delay(60);
+            }
+            var result = await update;
+            if (result.ScreenPresets["Detail"] != new Framing(2.5, 10, -10))
+                throw new Exception("A transient Windows reader prevented a valid preferences edit.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     internal static Task ActiveSelection()
     {
         var first = new Workflow(WorkflowLibrary.NewId(), "One", null, []);

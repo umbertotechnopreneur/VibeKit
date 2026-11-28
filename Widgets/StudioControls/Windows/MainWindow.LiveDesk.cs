@@ -79,29 +79,19 @@ public sealed partial class MainWindow
     private void RefreshDeskReadings()
     {
         var snapshot = liveModel.Snapshot;
-        var observed = snapshot.Status is { ConnectionAvailable: true, IsFresh: true } fresh ? fresh : null;
-        onAirScene.Text = observed is null ? "—" : SceneTitle(observed.SceneName);
+        onAirScene.Text = snapshot.OnAirScene is { } scene ? SceneTitle(scene) : "—";
         string? next = PlaybackActive ? snapshot.NextStep?.Scene : CurrentWorkflow?.Steps.FirstOrDefault()?.Scene;
         nextDeskScene.Text = next is null ? "—" : SceneTitle(next);
         remainingDeskTime.Text = PlaybackActive ? ClockText(snapshot.RemainingSeconds) : "—";
-        deskMic.Text = observed is not null && observed.AudioAvailable.GetValueOrDefault("Mic/Aux")
-            && observed.AudioMutes.TryGetValue("Mic/Aux", out bool muted)
-            ? muted ? "Microphone muted" : "Microphone open" : "Microphone unavailable";
+        deskMic.Text = snapshot.MicrophoneMessage;
     }
 
     private void RefreshStopReceipt()
     {
         var snapshot = liveModel.Snapshot;
-        string text = snapshot.StopPhase switch
-        {
-            StopPhase.Requested => localization.Text("Stop requested…"),
-            StopPhase.Sent => localization.Text("Stopping recording…"),
-            StopPhase.Confirmed => localization.Text("Recording stopped") +
-                (string.IsNullOrWhiteSpace(snapshot.SavedPath) ? "" : " · " + snapshot.SavedPath),
-            StopPhase.Failed => localization.Text("Stop failed · check OBS"),
-            StopPhase.Uncertain => localization.Text("Stop outcome unknown · check OBS"),
-            _ => ""
-        };
+        string text = localization.Text(snapshot.StopMessage);
+        if (snapshot.StopPhase == StopPhase.Confirmed && !string.IsNullOrWhiteSpace(snapshot.SavedPath))
+            text += " · " + snapshot.SavedPath;
         if (stopReceipt.Text != text) stopReceipt.Text = text;
         stopReceipt.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

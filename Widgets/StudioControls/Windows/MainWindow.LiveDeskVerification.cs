@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using VibeKit.StudioControls.Core;
 
 namespace VibeKit.StudioControls.Windows;
@@ -15,7 +17,7 @@ public sealed partial class MainWindow
         var fake = new LiveDeskTestClient();
         var recording = new StudioStatus
         {
-            SceneName = "Intro", IsRecording = true,
+            SceneName = "Software Demo", IsRecording = true,
             AudioAvailable = new Dictionary<string, bool> { ["Mic/Aux"] = true },
             AudioMutes = new Dictionary<string, bool> { ["Mic/Aux"] = false }
         };
@@ -25,13 +27,34 @@ public sealed partial class MainWindow
             SetState(recording);
             navigation.SelectedItem = deskPage;
             await UiSmoke.WaitForAsync(() => deskMic.IsLoaded && deskMic.ActualWidth > 0);
-            if (onAirScene.Text != SceneTitle("Intro") || deskMic.Text != localization.Text("Microphone open"))
+            if (onAirScene.Text != SceneTitle(recording.SceneName) || deskMic.Text != localization.Text("Microphone open"))
                 throw new InvalidOperationException("The live desk lost the confirmed scene or microphone state.");
 
             UiSmoke.Invoke(checkWorkflow);
             await UiSmoke.WaitForAsync(() => !checkingScenes && reviewStep.Visibility == Visibility.Visible);
             if (missingStep != 1 || checkedFlow != CurrentWorkflow || fake.StopCalls != 0 || PlaybackActive)
                 throw new InvalidOperationException("Read-only preflight did not identify the missing second step.");
+
+            if (UiSmoke.PreviewDirectory is { } previews)
+                await SaveElementAsync(root, previews, "live-desk-preflight.png");
+
+            ContentDialog? editStep = null;
+            UiSmoke.Invoke(reviewStep);
+            await UiSmoke.WaitForAsync(() =>
+            {
+                editStep = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                    .Select(popup => FindDialog(popup.Child)).FirstOrDefault(dialog => dialog is not null);
+                return editStep is not null;
+            });
+            try
+            {
+                if (!ReferenceEquals(navigation.SelectedItem, workflowPage) || editStep!.Content is not StackPanel body ||
+                    body.Children.FirstOrDefault() is not TextBlock heading || heading.Text != SceneTitle("Thank you"))
+                    throw new InvalidOperationException("Review step opened the wrong scene.");
+            }
+            finally { editStep!.Hide(); }
+            await UiSmoke.WaitForAsync(() => !workflowDialogOpen);
+            navigation.SelectedItem = deskPage;
 
             var sceneReply = new TaskCompletionSource<StudioStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
             var changeScene = CommandAsync("scene", _ => sceneReply.Task);
@@ -69,6 +92,14 @@ public sealed partial class MainWindow
             liveModel.Disconnect();
             UpdateEnabled(false);
         }
+    }
+
+    private static ContentDialog? FindDialog(DependencyObject? element)
+    {
+        if (element is null || element is ContentDialog) return element as ContentDialog;
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
+            if (FindDialog(VisualTreeHelper.GetChild(element, index)) is { } dialog) return dialog;
+        return null;
     }
 
     private sealed class LiveDeskTestClient : IObsClient

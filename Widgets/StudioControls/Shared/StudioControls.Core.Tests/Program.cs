@@ -6,10 +6,12 @@ var tests = new (string Name, Func<Task> Run)[]
 {
     ("both native library editors use immutable draft edits and independent copies", LibraryDraftTests.Edits),
     ("shared timer and screen slot edits across sessions", OperationalPreferencesTests.Persistence),
+    ("atomic Windows preferences writes tolerate a temporary reader", OperationalPreferencesTests.WindowsSnapshotReader),
     ("shared active workflow selection survives removal", OperationalPreferencesTests.ActiveSelection),
     ("both editors protect the same library revision", LiveSessionTests.SharedLibraryRevisions),
     ("live command availability and priority", LiveSessionTests.CommandAvailability),
     ("Stop overtakes a pending scene update and ignores double clicks", LiveSessionTests.StopDuringSceneChange),
+    ("OBS rejection is distinct from an unsent Stop", LiveSessionTests.RejectedStop),
     ("Stop has a distinct outcome before and after dispatch", LiveSessionTests.DisconnectAfterSend),
     ("workflow clock, pauses, late acknowledgements and overtime", WorkflowTests.Playback),
     ("isolated workflows, atomic saves and stale writers", WorkflowTests.Persistence),

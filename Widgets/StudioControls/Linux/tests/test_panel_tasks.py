@@ -7,16 +7,15 @@ loop boundary while the production controller methods run unchanged.
 
 import ast
 from concurrent.futures import CancelledError, Future
-import json
 from pathlib import Path
 import tempfile
 from threading import Event
+from time import monotonic
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from obs_remote import OBSConnectionError, RecordCountdown
-from panel_config import DEFAULT_SCREEN_PRESETS, load_screen_presets
+from studio_bridge import OBS, OBSConnectionError, RecordCountdown
 
 
 class Widget:
@@ -113,7 +112,7 @@ class Executor:
 
 def load_controller(loop):
     source = Path(__file__).resolve().parents[1] / "controlli-brio.py"
-    tree = ast.parse(source.read_text())
+    tree = ast.parse(source.read_text(encoding="utf-8"))
     controller = next(
         node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "BrioPanel"
     )
@@ -126,7 +125,7 @@ def load_controller(loop):
         "RecordCountdown": RecordCountdown,
         "CancelledError": CancelledError,
         "logger": Mock(),
-        "load_config": lambda path: {"logo": ""},
+        "monotonic": monotonic,
         "prepare_cards": Mock(return_value={"name": "Example"}),
     }
     exec(compile(module, str(source), "exec"), namespace)
@@ -153,14 +152,11 @@ def make_panel(loop):
         blur_syncing=False,
         blur_available=False,
         blur_enabled=False,
+        card_drafts={},
+        card_project_id="example",
         prepared_titles=None,
         prepared_timer=None,
-        obs_connected=True,
-        current_scene="Software Demo",
         screen_item=7,
-        recording=True,
-        paused=False,
-        audio_mutes={"Mic/Aux": False},
         vignette_values={},
         vignette_controls={},
         scene_buttons={"Software Demo": Widget(), "Detail": Widget()},
@@ -170,6 +166,9 @@ def make_panel(loop):
         futures=set(),
         pending={},
         worker=Executor(),
+        stop_worker=Executor(),
+        live_snapshot=status()["liveSnapshot"],
+        localizer=SimpleNamespace(text=lambda source: source, close=lambda: None),
         renderer=Executor(),
         camera_worker=Executor(),
         task_errors={},
@@ -209,13 +208,28 @@ def make_panel(loop):
         apply_titles=Mock(),
         frame_screen=Mock(),
     )
+    def model(command, **options):
+        if command in ("validateProject", "setProject"):
+            return options["project"]
+        if command == "commands":
+            ready = panel.obs_connected and not options["commandBusy"]
+            return dict(canCommand=ready, canStop=panel.recording and panel.obs_connected,
+                        canStart=ready and not panel.recording, canPause=ready and panel.recording,
+                        audioAvailable={name: True for name in panel.audio_mutes})
+        return True
+
+    panel.obs.live = Mock(side_effect=model)
+    panel.obs.cached_snapshot = None
+    panel.obs._status = OBS._status
+    panel.obs.cached_commands = lambda **options: model("commands", **options)
+    panel.obs.make_record_cue = lambda scene: RecordCountdown(panel.obs, scene)
     return panel, namespace
 
 
-def status(scene="Software Demo", screen=None):
-    return {
+def status(scene="Software Demo", screen=None, recording=True):
+    result = {
         "currentProgramSceneName": scene,
-        "outputActive": True,
+        "outputActive": recording,
         "outputPaused": False,
         "blurAvailable": False,
         "blurEnabled": False,
@@ -226,6 +240,9 @@ def status(scene="Software Demo", screen=None):
         "connectionAvailable": True,
         "statusFresh": True,
     }
+    observed = dict(result, sceneName=scene, isRecording=recording, isPaused=False, isFresh=True, timecode="")
+    result["liveSnapshot"] = {"status": observed}
+    return result
 
 
 class PanelTaskTests(unittest.TestCase):
@@ -235,12 +252,11 @@ class PanelTaskTests(unittest.TestCase):
 
     def test_recording_countdown_orders_lights_and_rejects_stale_callbacks(self):
         panel = self.panel
-        panel.recording = False
-        panel.obs.ws = object()
+        panel.live_snapshot["status"]["isRecording"] = False
         panel.obs.recording_target = Mock(return_value=("Synthetic", None))
         panel.obs.record_after_countdown = Mock()
         panel.workflow = Mock()
-        panel.workflow.timer_options.lead_in_enabled = True
+        panel.workflow.timer_options = {"recordCountdown": True}
 
         def prepare():
             panel.manual_record()
@@ -267,8 +283,67 @@ class PanelTaskTests(unittest.TestCase):
         # Client cancellation still wins if the worker was queued after the red light.
         ticket = panel.record_cue
         self.assertTrue(panel.cancel_record_cue())
-        with self.assertRaises(ValueError):
-            ticket.claim()
+        self.assertTrue(ticket.cancelled)
+        self.assertFalse(ticket.begin())
+
+    def test_stop_during_scene_is_acknowledged_once_before_worker_runs(self):
+        panel = self.panel
+        panel.action_busy = True
+        panel.active_operation = "scene"
+        stopped = status(recording=False)
+        stopped["outputPath"] = "demo.mkv"
+        stopped["liveSnapshot"].update(stopPhase="confirmed", stopMessage="Recording stopped", savedPath="demo.mkv")
+        panel.obs.record.return_value = stopped
+        panel.manual_record()
+        panel.manual_record()
+        self.assertEqual(panel.result_note.text, "Stop requested…")
+        self.assertFalse(panel.record_button.sensitive)
+        self.assertEqual(len(panel.stop_worker.tasks), 1)
+        panel.obs.record.assert_not_called()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        panel.obs.record.assert_called_once_with(False)
+        self.assertEqual(panel.result_note.text, "Recording stopped · demo.mkv")
+        self.assertTrue(panel.action_busy)
+
+    def test_disconnect_after_stop_send_reports_uncertain_without_replay(self):
+        panel = self.panel
+        panel.obs.record.side_effect = OBSConnectionError("Connection lost", True)
+        panel.request_stop()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.assertEqual(panel.result_note.text, "Stop outcome unknown · check OBS")
+        self.assertFalse(panel.obs_connected)
+        panel.request_stop()
+        self.assertFalse(panel.stop_worker.tasks)
+        panel.obs.record.assert_called_once_with(False)
+
+    def test_rejected_stop_uses_confirmed_obs_rejection_from_core(self):
+        panel = self.panel
+        error = ValueError("The output is not active")
+        error.live_snapshot = dict(panel.live_snapshot, stopPhase="rejected",
+                                   stopMessage="OBS rejected the Stop request.")
+        panel.obs.record.side_effect = error
+        panel.request_stop()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.assertEqual(panel.result_note.text, error.live_snapshot["stopMessage"])
+        panel.obs.record.assert_called_once_with(False)
+
+    def test_project_validation_precedes_render_or_obs_mutation(self):
+        panel = self.panel
+        panel.obs.live.side_effect = ValueError("Enter a project name")
+        panel.apply_titles(None)
+        panel.renderer.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.namespace["prepare_cards"].assert_not_called()
+        panel.obs.apply_titles.assert_not_called()
+        self.assertIn("Enter a project name", panel.title_note.text)
+        self.assertFalse(panel.applying_titles)
 
     def test_card_rendering_keeps_stop_available_on_obs_worker(self):
         panel = self.panel
@@ -294,9 +369,9 @@ class PanelTaskTests(unittest.TestCase):
 
     def test_initial_offline_state_invites_opening_obs_without_claiming_recording_loss(self):
         panel = self.panel
-        panel.current_scene = None
-        panel.obs_connected = False
-        panel.recording = False
+        panel.live_snapshot["status"]["sceneName"] = None
+        panel.transport_offline = True
+        panel.live_snapshot["status"]["isRecording"] = False
         panel.obs_result(None, OBSConnectionError("Not running"), "poll")
         self.assertEqual(
             panel.obs_status.text, "Waiting for OBS · open OBS with WebSocket enabled."
@@ -384,29 +459,6 @@ class PanelTaskTests(unittest.TestCase):
         future.set_result({})
         self.assertFalse(self.loop.idles)
         callback.assert_not_called()
-
-
-class PresetValidationTests(unittest.TestCase):
-    def test_wrong_root_or_nonfinite_values_fall_back_without_crashing(self):
-        bad_values = [
-            [],
-            {"Overview": [float("nan"), 0, 0]},
-            {"Overview": [1, float("inf"), 0]},
-            {"Overview": [True, 0, 0]},
-        ]
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "screen-presets.json"
-            for values in bad_values:
-                with self.subTest(values=values):
-                    path.write_text(json.dumps(values))
-                    with self.assertLogs("umberto_lab.panel_config", level="WARNING"):
-                        self.assertEqual(load_screen_presets(path), DEFAULT_SCREEN_PRESETS)
-
-    def test_out_of_range_finite_values_are_bounded(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "screen-presets.json"
-            path.write_text(json.dumps({"Overview": [99, -1000, 500]}))
-            self.assertEqual(load_screen_presets(path)["Overview"], [4, -100, 100])
 
 
 if __name__ == "__main__":

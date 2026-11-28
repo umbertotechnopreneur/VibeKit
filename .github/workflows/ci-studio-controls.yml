@@ -38,6 +38,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: Widgets/StudioControls/global.json
+      - name: Build the shared GTK core host
+        working-directory: Widgets/StudioControls
+        run: python3 -B scripts/build_core_host.py
       - name: Install native check prerequisites
         run: sudo apt-get update && sudo apt-get install -y python3-gi python3-pil python3-cairo python3-gi-cairo gir1.2-gtk-4.0 xvfb xauth dbus-x11 fonts-dejavu-core fonts-noto-cjk
       - name: Check pure Python logic and prepared scenes
@@ -45,7 +51,7 @@ jobs:
         run: python3 -B -m unittest discover -v
       - name: Check native GTK on a private display with fake devices
         run: python3 -B Widgets/StudioControls/Linux/tests/run_gui_smoke.py
-      - name: Build and inspect the Debian package without installing it
+      - name: Build and inspect the Debian package
         working-directory: Widgets/StudioControls
         env:
           PACKAGE_DIRECTORY: ${{ runner.temp }}/studio-controls-linux
@@ -55,6 +61,12 @@ jobs:
           dpkg-deb --info "$PACKAGE_DIRECTORY/studio-controls_${version}_all.deb"
           dpkg-deb --contents "$PACKAGE_DIRECTORY/studio-controls_${version}_all.deb"
           cp "$PACKAGE_DIRECTORY/studio-controls_${version}_all.deb" "$PACKAGE_DIRECTORY/StudioControls-linux-all.deb"
+      - name: Install the Debian package and exercise the packaged live desk
+        env:
+          STUDIO_GTK_SMOKE_ROOT: /usr/lib/studio-controls/Linux
+        run: |
+          sudo apt-get install -y --no-install-recommends "${{ runner.temp }}/studio-controls-linux/StudioControls-linux-all.deb"
+          /usr/bin/python3 -B Widgets/StudioControls/Linux/tests/run_gui_smoke.py
       - uses: actions/upload-artifact@v6
         with:
           name: studio-controls-linux-deb
@@ -128,9 +140,11 @@ jobs:
           $result = Get-Content -LiteralPath $report -Raw
           Write-Output $result
           if ($result -notmatch '^PASS:' -or $process.ExitCode -ne 0) { throw "Native UI smoke failed: $($process.ExitCode)" }
-          $preview = Get-Item -LiteralPath (Join-Path $env:STUDIO_TIMER_PREVIEW_DIR 'workflow-editor.png') -ErrorAction Stop
-          if ($preview.Length -eq 0) { throw 'The workflow editor screenshot is empty.' }
-          Write-Output "Workflow editor screenshot captured from $exe ($($preview.Length) bytes)."
+          foreach ($page in 'workflow-editor.png', 'live-desk-uncertain.png') {
+            $preview = Get-Item -LiteralPath (Join-Path $env:STUDIO_TIMER_PREVIEW_DIR $page) -ErrorAction Stop
+            if ($preview.Length -eq 0) { throw "Empty WinUI screenshot: $page" }
+            Write-Output "Captured $page from $exe ($($preview.Length) bytes)."
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: studio-controls-windows-timer-previews

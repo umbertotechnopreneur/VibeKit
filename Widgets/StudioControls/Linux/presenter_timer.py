@@ -3,7 +3,6 @@
 import gi
 
 from studio_paths import bundled_assets
-from timer_options import TimerOptions
 from workflow_widgets import add, box, button, icon, icon_button, margins, text, timecode
 
 gi.require_version("Gtk", "4.0")
@@ -153,13 +152,14 @@ class PresenterTimer(Gtk.Window):
 
     def configure(self):
         opts = self.flow.timer_options
-        if self.layout_size == opts.size:
+        size = "large" if opts["large"] else "compact"
+        if self.layout_size == size:
             return
         if self.layout_size is not None:
             self.remove_css_class("presenter-" + self.layout_size)
-        self.layout_size = opts.size
-        self.add_css_class("presenter-" + opts.size)
-        large = opts.size == "large"
+        self.layout_size = size
+        self.add_css_class("presenter-" + size)
+        large = opts["large"]
         self.set_default_size(710 if large else 458, 442 if large else 296)
         self.signal.set_size_request(74 if large else 42, 146 if large else 82)
         margins(self.body, 18 if large else 12)
@@ -222,34 +222,34 @@ class PresenterTimer(Gtk.Window):
         self.total_caption.set_label(tr("Workflow remaining"))
         total = player.total_remaining if clock_active else sum(s["seconds"] for s in steps[index:])
         self.total.set_label(clock_text(total))
-        self.total_block.set_visible(opts.show_total and not free and cue is None and bool(steps))
+        self.total_block.set_visible(opts["showTotal"] and not free and cue is None and bool(steps))
         self.route.set_visible(not free and bool(current) and cue is None)
         self.current_caption.set_label(tr("Current scene"))
         self.current_name.set_label(flow.scene_title(current["scene"]) if current else "")
         self.next_caption.set_label(tr("Next scene"))
         self.next_name.set_label(flow.scene_title(upcoming["scene"]) if upcoming else "—")
-        self.next_block.set_visible(opts.show_next)
-        self.arrow.set_visible(opts.show_next)
+        self.next_block.set_visible(opts["showNext"])
+        self.arrow.set_visible(opts["showNext"])
         note = current["note"] if current else ""
         self.note.set_label(note)
         self.note.set_tooltip_text(note or None)
-        self.note.set_visible(opts.show_note and bool(note) and cue is None)
+        self.note.set_visible(opts["showNote"] and bool(note) and cue is None)
         warning = (
-            opts.end_warning
+            opts["endWarning"]
             and clock_active
             and player.state == "running"
-            and 0 < remaining <= opts.warning_seconds
+            and 0 < remaining <= opts["warningSeconds"]
         )
         signal = cue[0] if cue else "green" if warning else "off"
-        self.signal.set_visible(opts.lead_in_enabled or opts.end_warning)
+        self.signal.set_visible(opts["recordCountdown"] or opts["endWarning"])
         self.signal.update(
             signal, tr("Recording countdown" if cue else "End warning" if warning else "Signals")
         )
         status = flow.panel.obs_status.get_label()
         if player.reason:
-            status = tr(player.reason) + (" · " + status if opts.show_obs else "")
+            status = tr(player.reason) + (" · " + status if opts["showObs"] else "")
         self.obs.set_label(status)
-        self.obs.set_visible((opts.show_obs and bool(status)) or bool(player.reason))
+        self.obs.set_visible((opts["showObs"] and bool(status)) or bool(player.reason))
         self.obs.set_tooltip_text(status)
         paused = player.state == "paused"
         pause_icon = "media-playback-start-symbolic" if paused else "media-playback-pause-symbolic"
@@ -308,24 +308,24 @@ class TimerSettings(Gtk.Window):
         opts = self.flow.timer_options
         display = self.section("Display", True)
         self.size = Gtk.DropDown.new_from_strings([self.tr("Compact"), self.tr("Large")])
-        self.size.set_selected(("compact", "large").index(opts.size))
+        self.size.set_selected(int(opts["large"]))
         self.row(display, "Timer size", self.size)
         for key, caption in (
-            ("show_next", "Show next scene"),
-            ("show_total", "Show total remaining"),
-            ("show_note", "Show scene note"),
-            ("show_obs", "Show OBS status"),
+            ("showNext", "Show next scene"),
+            ("showTotal", "Show total remaining"),
+            ("showNote", "Show scene note"),
+            ("showObs", "Show OBS status"),
         ):
             self.switch(display, key, caption)
         signals = self.section("Signals", False)
-        self.switch(signals, "lead_in_enabled", "Recording countdown")
-        self.switch(signals, "end_warning", "End warning")
-        self.warning = self.spin(signals, "Warning (seconds)", 60, opts.warning_seconds)
-        self.values["end_warning"].bind_property(
+        self.switch(signals, "recordCountdown", "Recording countdown")
+        self.switch(signals, "endWarning", "End warning")
+        self.warning = self.spin(signals, "Warning (seconds)", 60, opts["warningSeconds"])
+        self.values["endWarning"].bind_property(
             "active", self.warning, "sensitive", GObject.BindingFlags.SYNC_CREATE
         )
         free = self.section("Free timer", False)
-        self.free = self.spin(free, "Free timer (seconds)", 86400, opts.free_seconds)
+        self.free = self.spin(free, "Free timer (seconds)", 86400, opts["freeSeconds"])
         self.start = button(self.tr("Start timer"), lambda: self.save(True))
         self.start.set_halign(Gtk.Align.END)
         self.start.set_sensitive(not self.flow.active and self.flow.record_cue is None)
@@ -365,7 +365,7 @@ class TimerSettings(Gtk.Window):
         body.append(row)
 
     def switch(self, section, key, name):
-        control = Gtk.Switch(active=getattr(self.flow.timer_options, key))
+        control = Gtk.Switch(active=self.flow.timer_options[key])
         self.values[key] = control
         self.row(section, name, control)
 
@@ -382,10 +382,10 @@ class TimerSettings(Gtk.Window):
         self.warning.update()
         self.free.update()
         try:
-            opts = TimerOptions(
-                size=("compact", "large")[self.size.get_selected()],
-                warning_seconds=self.warning.get_value_as_int(),
-                free_seconds=self.free.get_value_as_int(),
+            opts = dict(
+                large=self.size.get_selected() == 1,
+                warningSeconds=self.warning.get_value_as_int(),
+                freeSeconds=self.free.get_value_as_int(),
                 **{key: ctrl.get_active() for key, ctrl in self.values.items()},
             )
             self.flow.apply_timer_options(opts)

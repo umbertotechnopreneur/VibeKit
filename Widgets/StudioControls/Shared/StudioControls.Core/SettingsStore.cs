@@ -17,7 +17,7 @@ public static class SettingsStore
         if (!File.Exists(path)) return new T();
         try
         {
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Settings file is too large.");
             byte[] bytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
@@ -52,7 +52,17 @@ public static class SettingsStore
                 stream.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(staged, destination, overwrite: true);
+            // Windows can briefly deny replacement while a scanner or another reader has
+            // the previous file open. Only retry the atomic rename of these same bytes.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(staged, destination, overwrite: true); break; }
+                catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 5 &&
+                    error is IOException or UnauthorizedAccessException && (error.HResult & 0xffff) is 5 or 32 or 33)
+                {
+                    await Task.Delay(15 << attempt, cancellationToken).ConfigureAwait(false);
+                }
+            }
         }
         finally
         {

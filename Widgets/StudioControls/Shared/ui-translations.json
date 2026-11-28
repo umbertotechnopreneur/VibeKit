@@ -10,6 +10,126 @@
     "ja"
   ],
   "strings": {
+    "OBS link lost": [
+      "Connessione OBS persa",
+      "OBS link lost",
+      "Mất kết nối OBS",
+      "Connexion OBS perdue",
+      "OBS-Verbindung verloren",
+      "OBS 연결 끊김",
+      "OBS 连接中断",
+      "OBS 接続切断"
+    ],
+    "OBS online": [
+      "OBS connesso",
+      "OBS online",
+      "Đã kết nối OBS",
+      "OBS connecté",
+      "OBS verbunden",
+      "OBS 연결됨",
+      "OBS 已连接",
+      "OBS 接続済み"
+    ],
+    "OBS offline": [
+      "OBS scollegato",
+      "OBS offline",
+      "OBS ngoại tuyến",
+      "OBS déconnecté",
+      "OBS getrennt",
+      "OBS 오프라인",
+      "OBS 未连接",
+      "OBS 未接続"
+    ],
+    "Recording unconfirmed": [
+      "Registrazione incerta",
+      "Recording unconfirmed",
+      "Chưa rõ trạng thái ghi",
+      "Enregistrement incertain",
+      "Aufnahmestatus unklar",
+      "녹화 상태 미확인",
+      "录制状态待确认",
+      "録画状態未確認"
+    ],
+    "Reconnect": [
+      "Riconnetti",
+      "Reconnect",
+      "Kết nối lại",
+      "Reconnecter",
+      "Erneut verbinden",
+      "다시 연결",
+      "重新连接",
+      "再接続"
+    ],
+    "OBS connection details": [
+      "Dettagli connessione OBS",
+      "OBS connection details",
+      "Chi tiết kết nối OBS",
+      "Détails de la connexion OBS",
+      "OBS-Verbindungsdetails",
+      "OBS 연결 세부 정보",
+      "OBS 连接详情",
+      "OBS 接続の詳細"
+    ],
+    "Check recording directly in OBS. Reconnect to read its current state.": [
+      "Controlla in OBS se la registrazione è ancora in corso. Riconnetti per aggiornare lo stato.",
+      "Check recording directly in OBS. Reconnect to read its current state.",
+      "Kiểm tra việc ghi trực tiếp trong OBS. Kết nối lại để cập nhật trạng thái.",
+      "Vérifiez l’enregistrement dans OBS. Reconnectez-vous pour actualiser son état.",
+      "Prüfe die Aufnahme direkt in OBS. Verbinde dich erneut, um den Status zu aktualisieren.",
+      "OBS에서 녹화 여부를 확인하세요. 다시 연결하면 상태가 갱신됩니다.",
+      "请在 OBS 中检查是否正在录制。重新连接即可更新状态。",
+      "OBS で録画状況を確認してください。再接続すると状態が更新されます。"
+    ],
+    "Check the server password in OBS and enter it under Manual connection.": [
+      "Controlla la password del server in OBS e inseriscila in Connessione manuale.",
+      "Check the server password in OBS and enter it under Manual connection.",
+      "Kiểm tra mật khẩu máy chủ trong OBS rồi nhập vào phần Kết nối thủ công.",
+      "Vérifiez le mot de passe du serveur dans OBS et saisissez-le dans Connexion manuelle.",
+      "Prüfe das Serverpasswort in OBS und gib es unter Manuelle Verbindung ein.",
+      "OBS에서 서버 비밀번호를 확인한 후 수동 연결에 입력하세요.",
+      "请在 OBS 中查看服务器密码，然后在手动连接中输入。",
+      "OBS のサーバーパスワードを確認し、手動接続に入力してください。"
+    ],
+    "No server answered on this port. Check the port and enable the WebSocket server in OBS.": [
+      "Nessuna risposta su questa porta. Verifica il numero e attiva il server WebSocket in OBS.",
+      "No server answered on this port. Check the port and enable the WebSocket server in OBS.",
+      "Không có máy chủ trả lời trên cổng này. Kiểm tra cổng và bật máy chủ WebSocket trong OBS.",
+      "Aucune réponse sur ce port. Vérifiez le numéro et activez le serveur WebSocket dans OBS.",
+      "Auf diesem Port antwortet kein Server. Prüfe den Port und aktiviere den WebSocket-Server in OBS.",
+      "이 포트에서 응답이 없습니다. 포트를 확인하고 OBS에서 WebSocket 서버를 켜세요.",
+      "此端口没有响应。请检查端口并在 OBS 中启用 WebSocket 服务器。",
+      "このポートから応答がありません。ポート番号を確認し、OBS の WebSocket サーバーを有効にしてください。"
+    ],
+    "Open OBS and enable its WebSocket server, then reconnect.": [
+      "Apri OBS e attiva il server WebSocket, poi riconnetti.",
+      "Open OBS and enable its WebSocket server, then reconnect.",
+      "Mở OBS, bật máy chủ WebSocket rồi kết nối lại.",
+      "Ouvrez OBS, activez son serveur WebSocket, puis reconnectez-vous.",
+      "Öffne OBS, aktiviere den WebSocket-Server und verbinde dich erneut.",
+      "OBS를 열어 WebSocket 서버를 켠 후 다시 연결하세요.",
+      "请打开 OBS，启用 WebSocket 服务器，然后重新连接。",
+      "OBS を開き、WebSocket サーバーを有効にしてから再接続してください。"
+    ],
+    "Enter a whole port number from 1 to 65535.": [
+      "Inserisci un numero di porta intero tra 1 e 65535.",
+      "Enter a whole port number from 1 to 65535.",
+      "Nhập số cổng nguyên từ 1 đến 65535.",
+      "Saisissez un port entier entre 1 et 65535.",
+      "Gib eine ganze Portnummer zwischen 1 und 65535 ein.",
+      "1에서 65535 사이의 정수 포트 번호를 입력하세요.",
+      "请输入 1 到 65535 之间的整数端口号。",
+      "1 から 65535 の整数でポート番号を入力してください。"
+    ],
+    "Use localhost or an IP address of this PC.": [
+      "Usa localhost o un indirizzo IP di questo PC.",
+      "Use localhost or an IP address of this PC.",
+      "Dùng localhost hoặc địa chỉ IP của máy tính này.",
+      "Utilisez localhost ou une adresse IP de ce PC.",
+      "Verwende localhost oder eine IP-Adresse dieses PCs.",
+      "localhost 또는 이 PC의 IP 주소를 사용하세요.",
+      "请使用 localhost 或此电脑的 IP 地址。",
+      "localhost またはこの PC の IP アドレスを使用してください。"
+    ],
     "Language": [
       "Lingua",
       "Language",
@@ -5189,6 +5309,526 @@
       "정보",
       "关于",
       "このアプリについて"
+    ],
+    "Live desk": [
+      "Regia live",
+      "Live desk",
+      "Bàn điều khiển trực tiếp",
+      "Régie en direct",
+      "Live-Regie",
+      "라이브 제어실",
+      "直播控制台",
+      "ライブ操作卓"
+    ],
+    "On air": [
+      "In onda",
+      "On air",
+      "Đang phát",
+      "À l’antenne",
+      "Auf Sendung",
+      "방송 중",
+      "播出中",
+      "本番中"
+    ],
+    "Hide video": [
+      "Nascondi video",
+      "Hide video",
+      "Ẩn hình ảnh",
+      "Masquer la vidéo",
+      "Video ausblenden",
+      "영상 숨기기",
+      "隐藏视频",
+      "映像を隠す"
+    ],
+    "Check workflow": [
+      "Verifica scaletta",
+      "Check workflow",
+      "Kiểm tra kịch bản",
+      "Vérifier le déroulé",
+      "Ablauf prüfen",
+      "진행 순서 확인",
+      "检查流程",
+      "進行を確認"
+    ],
+    "Workflow ready": [
+      "Scaletta pronta",
+      "Workflow ready",
+      "Kịch bản đã sẵn sàng",
+      "Déroulé prêt",
+      "Ablauf bereit",
+      "진행 준비 완료",
+      "流程已就绪",
+      "進行の準備完了"
+    ],
+    "Recording stopped": [
+      "Registrazione fermata",
+      "Recording stopped",
+      "Đã dừng ghi",
+      "Enregistrement arrêté",
+      "Aufnahme beendet",
+      "녹화 중지됨",
+      "录制已停止",
+      "録画を停止しました"
+    ],
+    "Stop outcome unknown · check OBS": [
+      "Esito dello stop sconosciuto · controlla OBS",
+      "Stop outcome unknown · check OBS",
+      "Chưa rõ kết quả dừng ghi · kiểm tra OBS",
+      "Arrêt non confirmé · vérifier OBS",
+      "Stopp unbestätigt · OBS prüfen",
+      "중지 확인 불가 · OBS 확인",
+      "停止结果未知 · 请检查 OBS",
+      "停止結果不明 · OBS を確認"
+    ],
+    "Stop was not sent.": [
+      "Il comando di arresto non è stato inviato.",
+      "Stop was not sent.",
+      "Chưa gửi lệnh dừng.",
+      "La commande d’arrêt n’a pas été envoyée.",
+      "Stoppbefehl wurde nicht gesendet.",
+      "중지 명령을 보내지 않았습니다.",
+      "未发送停止命令。",
+      "停止コマンドは送信されませんでした。"
+    ],
+    "Microphone open": [
+      "Microfono aperto",
+      "Microphone open",
+      "Micrô đang bật",
+      "Micro ouvert",
+      "Mikrofon offen",
+      "마이크 켜짐",
+      "麦克风已开启",
+      "マイクはオン"
+    ],
+    "Microphone muted": [
+      "Microfono disattivato",
+      "Microphone muted",
+      "Micrô đã tắt tiếng",
+      "Micro coupé",
+      "Mikrofon stumm",
+      "마이크 음소거",
+      "麦克风已静音",
+      "マイクはミュート"
+    ],
+    "Unknown": [
+      "Sconosciuto",
+      "Unknown",
+      "Chưa rõ",
+      "Inconnu",
+      "Unbekannt",
+      "알 수 없음",
+      "未知",
+      "不明"
+    ],
+    "Review step": [
+      "Vai al passo",
+      "Review step",
+      "Xem lại bước",
+      "Revoir l’étape",
+      "Schritt prüfen",
+      "단계 확인",
+      "查看步骤",
+      "ステップを確認"
+    ],
+    "Stop sent · waiting for OBS": [
+      "Arresto inviato · attendo OBS",
+      "Stop sent · waiting for OBS",
+      "Đã gửi lệnh dừng · đang chờ OBS",
+      "Arrêt envoyé · en attente d’OBS",
+      "Stopp gesendet · warte auf OBS",
+      "중지 전송됨 · OBS 응답 대기",
+      "已发送停止命令 · 等待 OBS",
+      "停止を送信 · OBS の応答待ち"
+    ],
+    "Stop failed · check OBS": [
+      "Arresto fallito · controlla OBS",
+      "Stop failed · check OBS",
+      "Dừng ghi thất bại · kiểm tra OBS",
+      "Échec de l’arrêt · vérifier OBS",
+      "Stopp fehlgeschlagen · OBS prüfen",
+      "중지 실패 · OBS 확인",
+      "停止失败 · 请检查 OBS",
+      "停止失敗 · OBS を確認"
+    ],
+    "Microphone unavailable": [
+      "Microfono non disponibile",
+      "Microphone unavailable",
+      "Micrô không khả dụng",
+      "Micro indisponible",
+      "Mikrofon nicht verfügbar",
+      "마이크 사용 불가",
+      "麦克风不可用",
+      "マイクを使用できません"
+    ],
+    "Run workflow checks without switching scenes or starting recording.": [
+      "Verifica la scaletta mantenendo la scena e lo stato della registrazione.",
+      "Run workflow checks without switching scenes or starting recording.",
+      "Kiểm tra kịch bản mà không chuyển cảnh hoặc bắt đầu ghi.",
+      "Vérifie le déroulé sans changer de scène ni lancer l’enregistrement.",
+      "Prüft den Ablauf ohne Szenenwechsel oder Aufnahmestart.",
+      "장면을 전환하거나 녹화를 시작하지 않고 진행 순서를 확인합니다.",
+      "检查流程，不切换场景或开始录制。",
+      "シーンの切り替えや録画開始をせずに進行を確認します。"
+    ],
+    "Missing scene:": [
+      "Scena mancante:",
+      "Missing scene:",
+      "Thiếu cảnh:",
+      "Scène manquante :",
+      "Fehlende Szene:",
+      "누락된 장면:",
+      "缺少场景：",
+      "見つからないシーン："
+    ],
+    "Stopping recording…": [
+      "Arresto registrazione…",
+      "Stopping recording…",
+      "Đang dừng ghi…",
+      "Arrêt de l’enregistrement…",
+      "Aufnahme wird beendet…",
+      "녹화 중지 중…",
+      "正在停止录制…",
+      "録画を停止中…"
+    ],
+    "Project settings could not be read.": [
+      "Impossibile leggere le impostazioni del progetto.",
+      "Project settings could not be read.",
+      "Không đọc được cài đặt dự án.",
+      "Impossible de lire les paramètres du projet.",
+      "Projekteinstellungen konnten nicht gelesen werden.",
+      "프로젝트 설정을 읽을 수 없습니다.",
+      "无法读取项目设置。",
+      "プロジェクト設定を読み込めませんでした。"
+    ],
+    "Part of the VibeWare movement": [
+      "Parte del movimento VibeWare",
+      "Part of the VibeWare movement",
+      "Một phần của phong trào VibeWare",
+      "Membre du mouvement VibeWare",
+      "Teil der VibeWare-Bewegung",
+      "VibeWare 운동의 일부",
+      "VibeWare 运动的一部分",
+      "VibeWare ムーブメントの一員"
+    ],
+    "VibeWare manifesto": [
+      "Manifesto VibeWare",
+      "VibeWare manifesto",
+      "Tuyên ngôn VibeWare",
+      "Manifeste VibeWare",
+      "VibeWare-Manifest",
+      "VibeWare 선언문",
+      "VibeWare 宣言",
+      "VibeWare マニフェスト"
+    ],
+    "Connect manually": [
+      "Connetti manualmente",
+      "Connect manually",
+      "Kết nối thủ công",
+      "Se connecter manuellement",
+      "Manuell verbinden",
+      "수동으로 연결",
+      "手动连接",
+      "手動で接続"
+    ],
+    "Manual connection": [
+      "Connessione manuale",
+      "Manual connection",
+      "Kết nối thủ công",
+      "Connexion manuelle",
+      "Manuelle Verbindung",
+      "수동 연결",
+      "手动连接设置",
+      "手動接続"
+    ],
+    "Connect uses the local OBS WebSocket settings.": [
+      "Connetti usa le impostazioni WebSocket di OBS su questo PC.",
+      "Connect uses the local OBS WebSocket settings.",
+      "Kết nối dùng cài đặt WebSocket của OBS trên máy này.",
+      "La connexion utilise les réglages WebSocket locaux d’OBS.",
+      "Verbinden verwendet die lokalen OBS-WebSocket-Einstellungen.",
+      "연결은 이 PC의 OBS WebSocket 설정을 사용합니다.",
+      "连接将使用本机的 OBS WebSocket 设置。",
+      "接続にはこの PC の OBS WebSocket 設定を使用します。"
+    ],
+    "Disconnected from OBS.": [
+      "Disconnesso da OBS.",
+      "Disconnected from OBS.",
+      "Đã ngắt kết nối OBS.",
+      "OBS déconnecté.",
+      "Verbindung zu OBS getrennt.",
+      "OBS 연결이 해제되었습니다.",
+      "已断开与 OBS 的连接。",
+      "OBS から切断しました。"
+    ],
+    "Connected to OBS.": [
+      "Connesso a OBS.",
+      "Connected to OBS.",
+      "Đã kết nối OBS.",
+      "Connecté à OBS.",
+      "Mit OBS verbunden.",
+      "OBS에 연결되었습니다.",
+      "已连接到 OBS。",
+      "OBS に接続しました。"
+    ],
+    "Could not connect. Check OBS WebSocket settings and try again.": [
+      "Connessione non riuscita. Controlla le impostazioni WebSocket di OBS e riprova.",
+      "Could not connect. Check OBS WebSocket settings and try again.",
+      "Không thể kết nối. Kiểm tra cài đặt WebSocket của OBS rồi thử lại.",
+      "Connexion impossible. Vérifiez les réglages WebSocket d’OBS et réessayez.",
+      "Verbindung fehlgeschlagen. Prüfe die OBS-WebSocket-Einstellungen und versuche es erneut.",
+      "연결하지 못했습니다. OBS WebSocket 설정을 확인하고 다시 시도하세요.",
+      "连接失败。请检查 OBS WebSocket 设置后重试。",
+      "接続できませんでした。OBS WebSocket の設定を確認して再試行してください。"
+    ],
+    "In OBS, open Tools → WebSocket Server Settings and enable the server. Then choose Connect.": [
+      "In OBS apri Strumenti → Impostazioni server WebSocket e attiva il server. Poi premi Connetti.",
+      "In OBS, open Tools → WebSocket Server Settings and enable the server. Then choose Connect.",
+      "Trong OBS, mở Công cụ → Cài đặt máy chủ WebSocket và bật máy chủ. Sau đó chọn Kết nối.",
+      "Dans OBS, ouvrez Outils → Paramètres du serveur WebSocket et activez le serveur. Puis choisissez Connecter.",
+      "Öffne in OBS Werkzeuge → WebSocket-Servereinstellungen und aktiviere den Server. Wähle dann Verbinden.",
+      "OBS에서 도구 → WebSocket 서버 설정을 열어 서버를 켠 뒤 연결을 선택하세요.",
+      "在 OBS 中打开工具 → WebSocket 服务器设置并启用服务器，然后选择连接。",
+      "OBS のツール → WebSocket サーバー設定でサーバーを有効にし、接続を選んでください。"
+    ],
+    "Open OBS and enable its WebSocket server, or use Manual connection for portable OBS.": [
+      "Apri OBS e attiva il server WebSocket. Per OBS portatile usa Connessione manuale.",
+      "Open OBS and enable its WebSocket server, or use Manual connection for portable OBS.",
+      "Mở OBS và bật máy chủ WebSocket, hoặc dùng kết nối thủ công cho bản portable.",
+      "Ouvrez OBS et activez le serveur WebSocket, ou utilisez la connexion manuelle pour OBS portable.",
+      "Öffne OBS und aktiviere den WebSocket-Server. Verwende für portables OBS die manuelle Verbindung.",
+      "OBS를 열고 WebSocket 서버를 켜세요. 포터블 OBS는 수동 연결을 사용하세요.",
+      "打开 OBS 并启用 WebSocket 服务器。便携版 OBS 请使用手动连接。",
+      "OBS を開いて WebSocket サーバーを有効にしてください。ポータブル版は手動接続を使用してください。"
+    ],
+    "OBS requires a WebSocket password. Set it in OBS or use Manual connection.": [
+      "OBS richiede una password WebSocket. Impostala in OBS o usa Connessione manuale.",
+      "OBS requires a WebSocket password. Set it in OBS or use Manual connection.",
+      "OBS yêu cầu mật khẩu WebSocket. Đặt trong OBS hoặc dùng kết nối thủ công.",
+      "OBS exige un mot de passe WebSocket. Définissez-le dans OBS ou utilisez la connexion manuelle.",
+      "OBS benötigt ein WebSocket-Passwort. Lege es in OBS fest oder verwende die manuelle Verbindung.",
+      "OBS에 WebSocket 암호가 필요합니다. OBS에서 설정하거나 수동 연결을 사용하세요.",
+      "OBS 需要 WebSocket 密码。请在 OBS 中设置或使用手动连接。",
+      "OBS の WebSocket パスワードを設定するか、手動接続を使用してください。"
+    ],
+    "Could not read OBS connection settings. Check OBS or use Manual connection.": [
+      "Impossibile leggere le impostazioni di OBS. Controlla OBS o usa Connessione manuale.",
+      "Could not read OBS connection settings. Check OBS or use Manual connection.",
+      "Không đọc được cài đặt OBS. Kiểm tra OBS hoặc dùng kết nối thủ công.",
+      "Impossible de lire les réglages OBS. Vérifiez OBS ou utilisez la connexion manuelle.",
+      "OBS-Einstellungen konnten nicht gelesen werden. Prüfe OBS oder verwende die manuelle Verbindung.",
+      "OBS 설정을 읽지 못했습니다. OBS를 확인하거나 수동 연결을 사용하세요.",
+      "无法读取 OBS 设置。请检查 OBS 或使用手动连接。",
+      "OBS 設定を読み取れませんでした。OBS を確認するか、手動接続を使用してください。"
+    ],
+    "Time remaining: {0} s": [
+      "Tempo rimanente: {0} s",
+      "Time remaining: {0} s",
+      "Còn lại: {0} giây",
+      "Temps restant : {0} s",
+      "Verbleibende Zeit: {0} s",
+      "남은 시간: {0}초",
+      "剩余时间：{0} 秒",
+      "残り時間：{0} 秒"
+    ],
+    "OBS connection cancelled.": [
+      "Connessione a OBS annullata.",
+      "OBS connection cancelled.",
+      "Đã hủy kết nối OBS.",
+      "Connexion à OBS annulée.",
+      "Verbindung zu OBS abgebrochen.",
+      "OBS 연결을 취소했습니다.",
+      "已取消连接 OBS。",
+      "OBS への接続をキャンセルしました。"
+    ],
+    "OBS connection timed out": [
+      "Tempo scaduto per la connessione a OBS",
+      "OBS connection timed out",
+      "Hết thời gian kết nối OBS",
+      "Délai de connexion à OBS dépassé",
+      "Zeitlimit für OBS-Verbindung erreicht",
+      "OBS 연결 시간 초과",
+      "OBS 连接超时",
+      "OBS への接続がタイムアウトしました"
+    ],
+    "OBS connection timed out. Check the WebSocket server and try again.": [
+      "Tempo scaduto. Controlla il server WebSocket di OBS e riprova.",
+      "OBS connection timed out. Check the WebSocket server and try again.",
+      "Kết nối OBS hết thời gian. Kiểm tra máy chủ WebSocket rồi thử lại.",
+      "Le délai de connexion à OBS est dépassé. Vérifiez le serveur WebSocket et réessayez.",
+      "Zeitlimit erreicht. Prüfe den OBS-WebSocket-Server und versuche es erneut.",
+      "연결 시간이 초과되었습니다. OBS WebSocket 서버를 확인하고 다시 시도하세요.",
+      "OBS 连接超时。请检查 WebSocket 服务器后重试。",
+      "接続がタイムアウトしました。OBS の WebSocket サーバーを確認して再試行してください。"
+    ],
+    "Connect automatically": [
+      "Connetti in automatico",
+      "Connect automatically",
+      "Kết nối tự động",
+      "Connexion automatique",
+      "Automatisch verbinden",
+      "자동 연결",
+      "自动连接",
+      "自動接続"
+    ],
+    "For portable OBS or custom settings, enter the WebSocket details shown in OBS on this PC.": [
+      "Per OBS portatile o una configurazione personalizzata, inserisci i dati WebSocket che vedi in OBS su questo PC.",
+      "For portable OBS or custom settings, enter the WebSocket details shown in OBS on this PC.",
+      "Với OBS di động hoặc cấu hình tùy chỉnh, hãy nhập thông tin WebSocket hiển thị trong OBS trên máy này.",
+      "Pour OBS portable ou une configuration personnalisée, saisissez les paramètres WebSocket affichés dans OBS sur ce PC.",
+      "Für portables OBS oder eine eigene Konfiguration hier die in OBS auf diesem PC angezeigten WebSocket-Daten eingeben.",
+      "포터블 OBS나 사용자 지정 설정을 사용할 때는 이 PC의 OBS에 표시된 WebSocket 정보를 입력하세요.",
+      "使用便携版 OBS 或自定义配置时，请输入本机 OBS 中显示的 WebSocket 连接信息。",
+      "ポータブル版 OBS や独自の設定を使う場合は、この PC の OBS に表示される WebSocket 接続情報を入力してください。"
+    ],
+    "Use localhost or this PC’s address from OBS. Remote computers are not supported.": [
+      "Usa localhost oppure l’indirizzo di questo PC mostrato da OBS. Sono supportate solo le connessioni a questo computer.",
+      "Use localhost or this PC’s address from OBS. Remote computers are not supported.",
+      "Dùng localhost hoặc địa chỉ của máy này hiển thị trong OBS. Không hỗ trợ máy từ xa.",
+      "Utilisez localhost ou l’adresse de ce PC affichée dans OBS. Les ordinateurs distants ne sont pas pris en charge.",
+      "localhost oder die in OBS angezeigte Adresse dieses PCs verwenden. Verbindungen zu anderen Computern werden nicht unterstützt.",
+      "localhost 또는 OBS에 표시된 이 PC의 주소를 사용하세요. 원격 컴퓨터는 지원하지 않습니다.",
+      "请使用 localhost 或本机 OBS 显示的本机地址。不支持远程计算机。",
+      "localhost または OBS に表示されるこの PC のアドレスを指定してください。別の PC への接続には対応していません。"
+    ],
+    "Disconnecting from OBS…": [
+      "Disconnessione da OBS…",
+      "Disconnecting from OBS…",
+      "Đang ngắt kết nối OBS…",
+      "Déconnexion d’OBS…",
+      "Verbindung zu OBS wird getrennt…",
+      "OBS 연결 해제 중…",
+      "正在断开与 OBS 的连接…",
+      "OBS との接続を切断中…"
+    ],
+    "Waiting for current OBS status": [
+      "In attesa dello stato aggiornato di OBS",
+      "Waiting for current OBS status",
+      "Đang chờ trạng thái mới nhất từ OBS",
+      "En attente de l’état actuel d’OBS",
+      "Aktueller OBS-Status wird abgerufen",
+      "OBS의 최신 상태를 기다리는 중",
+      "正在等待 OBS 的最新状态",
+      "OBS の最新状態を待機中"
+    ],
+    "Connected to OBS": [
+      "Connesso a OBS",
+      "Connected to OBS",
+      "Đã kết nối với OBS",
+      "Connecté à OBS",
+      "Mit OBS verbunden",
+      "OBS에 연결됨",
+      "已连接到 OBS",
+      "OBS に接続済み"
+    ],
+    "OBS connection lost": [
+      "Connessione a OBS interrotta",
+      "OBS connection lost",
+      "Mất kết nối với OBS",
+      "Connexion à OBS perdue",
+      "Verbindung zu OBS unterbrochen",
+      "OBS 연결 끊김",
+      "与 OBS 的连接中断",
+      "OBS との接続が切れました"
+    ],
+    "Check the recording in OBS before reconnecting.": [
+      "Controlla lo stato della registrazione in OBS prima di riconnetterti.",
+      "Check the recording in OBS before reconnecting.",
+      "Kiểm tra trạng thái ghi trong OBS trước khi kết nối lại.",
+      "Vérifiez l’état de l’enregistrement dans OBS avant de vous reconnecter.",
+      "Vor dem erneuten Verbinden den Aufnahmestatus in OBS prüfen.",
+      "다시 연결하기 전에 OBS에서 녹화 상태를 확인하세요.",
+      "重新连接前，请在 OBS 中确认录制状态。",
+      "再接続する前に、OBS で録画状態を確認してください。"
+    ],
+    "Not connected to OBS": [
+      "Disconnesso da OBS",
+      "Not connected to OBS",
+      "Chưa kết nối với OBS",
+      "Déconnecté d’OBS",
+      "Nicht mit OBS verbunden",
+      "OBS에 연결되지 않음",
+      "未连接到 OBS",
+      "OBS に未接続"
+    ],
+    "Open OBS and enable its WebSocket server. Studio Controls reads the local port and password.": [
+      "Apri OBS e attiva il server WebSocket. Studio Controls recupera porta e password da questo PC.",
+      "Open OBS and enable its WebSocket server. Studio Controls reads the local port and password.",
+      "Mở OBS và bật máy chủ WebSocket. Studio Controls tự đọc cổng và mật khẩu trên máy này.",
+      "Ouvrez OBS et activez son serveur WebSocket. Studio Controls récupère le port et le mot de passe sur ce PC.",
+      "OBS öffnen und den WebSocket-Server aktivieren. Studio Controls liest Port und Passwort auf diesem PC aus.",
+      "OBS를 열고 WebSocket 서버를 켜세요. Studio Controls가 이 PC에 설정된 포트와 비밀번호를 읽습니다.",
+      "请打开 OBS 并启用 WebSocket 服务器。Studio Controls 会读取本机配置的端口和密码。",
+      "OBS を開き、WebSocket サーバーを有効にしてください。Studio Controls がこの PC のポートとパスワードを読み取ります。"
+    ],
+    "Manual connection · {0}": [
+      "Connessione manuale · {0}",
+      "Manual connection · {0}",
+      "Kết nối thủ công · {0}",
+      "Connexion manuelle · {0}",
+      "Manuelle Verbindung · {0}",
+      "수동 연결 · {0}",
+      "手动连接 · {0}",
+      "手動接続 · {0}"
+    ],
+    "Automatic connection · {0}": [
+      "Connessione automatica · {0}",
+      "Automatic connection · {0}",
+      "Kết nối tự động · {0}",
+      "Connexion automatique · {0}",
+      "Automatische Verbindung · {0}",
+      "자동 연결 · {0}",
+      "自动连接 · {0}",
+      "自動接続 · {0}"
+    ],
+    "Unavailable OBS controls ({0})": [
+      "Controlli OBS non disponibili ({0})",
+      "Unavailable OBS controls ({0})",
+      "Điều khiển OBS không khả dụng ({0})",
+      "Commandes OBS indisponibles ({0})",
+      "Nicht verfügbare OBS-Steuerungen ({0})",
+      "사용할 수 없는 OBS 컨트롤 ({0})",
+      "不可用的 OBS 控件（{0}）",
+      "利用できない OBS コントロール（{0}）"
+    ],
+    "Screen vignette": [
+      "Vignettatura schermo",
+      "Screen vignette",
+      "Làm tối viền màn hình",
+      "Vignettage de l’écran",
+      "Bildschirmvignette",
+      "화면 비네팅",
+      "屏幕暗角",
+      "画面の周辺減光"
+    ],
+    "Webcam vignette": [
+      "Vignettatura webcam",
+      "Webcam vignette",
+      "Làm tối viền webcam",
+      "Vignettage de la webcam",
+      "Webcam-Vignette",
+      "웹캠 비네팅",
+      "摄像头暗角",
+      "Web カメラの周辺減光"
+    ],
+    "Hardware vignette": [
+      "Vignettatura hardware",
+      "Hardware vignette",
+      "Làm tối viền nguồn phần cứng",
+      "Vignettage de la source matérielle",
+      "Hardware-Vignette",
+      "하드웨어 소스 비네팅",
+      "硬件源暗角",
+      "ハードウェア映像の周辺減光"
+    ],
+    "Could not connect to OBS": [
+      "Connessione a OBS non riuscita",
+      "Could not connect to OBS",
+      "Không thể kết nối OBS",
+      "Connexion à OBS impossible",
+      "Verbindung zu OBS fehlgeschlagen",
+      "OBS에 연결할 수 없습니다",
+      "无法连接 OBS",
+      "OBS に接続できませんでした"
     ]
   }
 }

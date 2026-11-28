@@ -122,6 +122,11 @@ class PreparationTests(unittest.TestCase):
         self.patch_root = patch.object(preparer, "PROJECT_ROOT", self.templates)
         self.patch_root.start()
         self.addCleanup(self.patch_root.stop)
+        # This fixture exercises installation/rollback boundaries. The archive tests publish
+        # and launch the real host from the extracted Debian package.
+        publish = patch.object(installer, "publish_host", side_effect=lambda path, _: path.mkdir())
+        publish.start()
+        self.addCleanup(publish.stop)
 
     def test_prepared_asset_paths_resolve_and_template_is_unchanged(self):
         self.assertEqual(preparer.prepare("linux", self.assets, self.output), self.output)
@@ -188,6 +193,11 @@ class InstallerTests(unittest.TestCase):
         self.patch_root = patch.object(installer, "PROJECT", self.fixture)
         self.patch_root.start()
         self.addCleanup(self.patch_root.stop)
+        # This fixture exercises installation/rollback boundaries. The archive tests publish
+        # and launch the real host from the extracted Debian package.
+        publish = patch.object(installer, "publish_host", side_effect=lambda path, _: path.mkdir())
+        publish.start()
+        self.addCleanup(publish.stop)
 
     def test_versioned_install_and_launcher_use_only_requested_storage(self):
         with patch("subprocess.Popen", side_effect=AssertionError("No program may be launched")):

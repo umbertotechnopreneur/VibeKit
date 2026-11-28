@@ -70,18 +70,22 @@ public sealed partial class MainWindow
         return Field(field, label, help);
     }
 
+    // The form pads optional links and trims input. Compare its displayed baseline
+    // when prompting to discard edits; the model retains the canonical project.
+    private string displayedProjectBaseline = "";
     private void LoadProject()
     {
         ProjectSettings values = new();
         try
         {
             string path = Path.Combine(CurrentAssetsDirectory, "project.json");
-            values = File.Exists(path) ? SettingsStore.Load<ProjectSettings>(path) : new ProjectSettings { Name = CurrentProject?.Name ?? values.Name };
+            values = liveModel.LoadProject(path, CurrentProject?.Name ?? values.Name);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
         {
             Diagnostics.Record("project.load", error);
             values = new();
+            liveModel.SetProject(values);
             projectNotice.Text = "The saved project could not be read. Defaults are shown; Apply explicitly replaces the saved project.";
         }
         projectFields["Name"].Text = values.Name; projectFields["Eyebrow"].Text = values.Eyebrow;
@@ -90,7 +94,7 @@ public sealed partial class MainWindow
         projectFields["CompareA"].Text = values.CompareA; projectFields["CompareB"].Text = values.CompareB;
         for (int index = 0; index < 3; index++) projectFields["Link" + index].Text = values.Links.ElementAtOrDefault(index) ?? "";
         logo.Text = values.Logo; vibe.IsOn = values.VibeWare; sound.IsOn = values.SoundEnabled; soundVolume.Value = values.SoundVolume;
-        savedProjectForm = JsonSerializer.Serialize(ReadProject());
+        displayedProjectBaseline = JsonSerializer.Serialize(ReadProject());
     }
 
     private ProjectSettings ReadProject() => new()
@@ -118,8 +122,9 @@ public sealed partial class MainWindow
             values = await Task.Run(() => CardRenderer.Prepare(values, lifetime.Token, assetsDirectory), lifetime.Token);
             saved = true;
             if (closed) return;
+            liveModel.SetProject(values);
             logo.Text = values.Logo;
-            savedProjectForm = JsonSerializer.Serialize(values);
+            displayedProjectBaseline = JsonSerializer.Serialize(values);
             if (service is null || state?.ConnectionAvailable != true)
             {
                 projectNotice.Text = "Project saved locally. Connect to OBS, then Apply again to update its sources.";

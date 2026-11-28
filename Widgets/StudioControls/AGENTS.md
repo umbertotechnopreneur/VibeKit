@@ -14,7 +14,7 @@
 
 ## Local Windows development signing
 
-- Sign local Windows development builds with the shared VibeWare development certificate and the [repository signing script](../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1) for `CN=Umberto Giacobbi`. Reuse the imported Desktop kit and follow the established release signing rules.
+- Sign local Windows development builds with the [shared VibeWare development certificate](../../docs/windows-development-signing.md) for `CN=Umberto Giacobbi`. Reuse the imported Desktop kit and follow the established release signing rules.
 
 > **File name** `AGENTS.md`<br>
 > **Full path** `E:\vibekit\Widgets\StudioControls\AGENTS.md`<br>

@@ -9,11 +9,16 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_core_host import publish as publish_host
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((PROJECT_ROOT / "Linux/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 PACKAGE = "studio-controls"
 PREFIX = Path("usr/lib/studio-controls")
 ASSET_NAMES = (
@@ -51,12 +56,10 @@ RUNTIME_FILES = (
     "memory_watchdog.py",
     "lab_catalog.py",
     "lab_titles.py",
-    "obs_remote.py",
-    "panel_config.py",
+    "studio_bridge.py",
     "panel_theme.py",
     "presenter_timer.py",
     "screen_framing.py",
-    "timer_options.py",
     "studio_paths.py",
     "workflow_dialogs.py",
     "workflow_panel.py",
@@ -65,6 +68,7 @@ RUNTIME_FILES = (
     "window_placement.py",
 )
 DEPENDENCIES = (
+    "dotnet-runtime-10.0",
     "python3 (>= 3.11)",
     "python3-gi",
     "python3-pil (>= 10)",
@@ -117,7 +121,7 @@ def _validate_metadata(version, epoch, maintainer):
 
 
 def stage_package(
-    destination, *, project=PROJECT_ROOT, version="0.3.1", epoch=0, maintainer="Umberto Giacobbi"
+    destination, *, project=PROJECT_ROOT, version=VERSION, epoch=0, maintainer="Umberto Giacobbi"
 ):
     """Create a fresh package tree; never inspect or modify installed application data."""
     _validate_metadata(version, epoch, maintainer)
@@ -126,16 +130,7 @@ def stage_package(
     application = destination / PREFIX
     for name in RUNTIME_FILES:
         _copy(project / "Linux" / name, application / "Linux" / name)
-    vendor = project / "Linux/_vendor"
-    for required in ("websocket/__init__.py", "websocket_client-1.9.2.dist-info/licenses/LICENSE"):
-        if not (vendor / required).is_file():
-            raise FileNotFoundError("The licensed websocket-client runtime is missing: " + required)
-    for source in sorted(vendor.rglob("*")):
-        relative = source.relative_to(vendor)
-        if any(part in {"tests", "__pycache__", ".pytest_cache"} for part in relative.parts):
-            continue
-        if source.is_file() and source.suffix != ".pyc":
-            _copy(source, application / "Linux/_vendor" / relative)
+    publish_host(application / "CoreHost", project)
     for name in ASSET_NAMES:
         _copy(project / "Assets" / name, application / "Assets" / name)
     for platform in ("linux", "windows"):
@@ -213,7 +208,7 @@ Description: native control desk for local OBS Studio demonstrations
 
 
 def build(
-    *, project=PROJECT_ROOT, output_dir=None, version="0.3.1", epoch=0, maintainer="Umberto Giacobbi", channel="local"
+    *, project=PROJECT_ROOT, output_dir=None, version=VERSION, epoch=0, maintainer="Umberto Giacobbi", channel="local"
 ):
     _validate_metadata(version, epoch, maintainer)
     executable = shutil.which("dpkg-deb")
@@ -289,9 +284,7 @@ def build(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    with (PROJECT_ROOT / "Linux/pyproject.toml").open("rb") as stream:
-        default_version = tomllib.load(stream)["project"]["version"]
-    parser.add_argument("--version", default=default_version)
+    parser.add_argument("--version", default=VERSION)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--channel", choices=("local", "public"), default="local")
     parser.add_argument("--epoch", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH", "0")))

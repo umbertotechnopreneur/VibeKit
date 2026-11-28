@@ -1,3 +1,7 @@
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\Linux\README.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/Linux/README.md`
+
 # Umberto's Lab Controls
 
 Native Linux GTK 4 control panel for the packaged OBS scenes, camera framing,
@@ -15,7 +19,7 @@ Required components:
 
 - Python 3.11 or newer; GTK 4 and its PyGObject introspection bindings.
 - Pillow and DejaVu Sans/Serif fonts for title cards.
-- websocket-client 1.9.2; the existing licensed copy is under `_vendor`.
+- Microsoft .NET Runtime 10 for the Linux architecture in use. Install it separately or use your existing compatible runtime. [Microsoft runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - Linux V4L2 for Brio hardware controls, X11/XWayland and `libX11` for optional
   window positioning. `xrandr` is used only for that positioning.
 - The packaged OBS scene collection, its named sources and media assets, or a
@@ -38,7 +42,7 @@ project cards are prepared, missing defaults are copied to
 `$XDG_DATA_HOME/VibeWare/StudioControls/working-assets`, with
 `~/.local/share` as the fallback. Existing artwork is preserved. Empty or relative
 XDG data/state paths are ignored so they cannot accidentally target the checkout.
-An original flat installation retains its existing adjacent artwork location.
+Packaged defaults are read-only. Editable artwork lives in the user data directory.
 Constructing the OBS client or reading status does not create working assets.
 
 CI can also build a Debian package with `../scripts/build-linux-deb.py`. See
@@ -50,9 +54,11 @@ Linux/Windows release checks. Package construction never installs or starts the 
 From this directory:
 
 ```sh
+/usr/bin/python3 ../scripts/build_core_host.py
 PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m unittest discover -v
-PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m py_compile controlli-brio.py obs_remote.py screen_framing.py lab_titles.py configure_lab.py diagnostics.py
+PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m py_compile controlli-brio.py studio_bridge.py screen_framing.py lab_titles.py configure_lab.py diagnostics.py
 /usr/bin/python3 tests/run_gui_smoke.py
+/usr/bin/python3 tests/run_gui_smoke.py --offline
 ```
 
 The unit tests use temporary files and fake OBS responses. The GUI runner requires
@@ -80,14 +86,17 @@ Logs live in `$XDG_STATE_HOME/umberto-lab`, or `~/.local/state/umberto-lab`
 when that variable is unset. On the present portable installation the home
 directory is on the USB system. No internal-disk storage is selected automatically.
 
-`panel.log` rotates at 1 MiB with three backups. Worker errors retain tracebacks;
-uncaught Python and thread exceptions use the same logger. `crash.log` records
+`panel-serilog.log` records GTK events through Serilog. The shared model writes
+`host.log` in the same directory. Both retain a limited number of rotated logs.
+GTK forwards event names and exception types through a bounded queue so diagnostic
+output cannot delay controls. If the .NET host is unavailable at startup, GTK
+falls back to its rotating `panel.log`. `crash.log` records
 Python stack information for fatal native signals through `faulthandler`; one
 previous crash report, capped at 1 MiB on the next launch, is retained. This is
 local diagnostics, not Crashpad or a full native minidump. Fatal reports cannot
 identify every native failure and no automatic restart follows a crash.
 
-Log operation names and outcomes; add measured durations when profiling a specific issue. Do not log OBS request/response
+Log operation names and outcomes. Add measured durations when profiling a specific issue. Do not log OBS request/response
 bodies, credentials, project descriptions, entered URLs or captured media.
 The formatter additionally redacts common secret fields, authorization tokens
 and URL query strings. Diagnostic export includes only these application logs
@@ -103,3 +112,7 @@ runtime logs or backups. The source project is maintained in VibeKit under Widge
 Keep the per-user working assets and preferences outside this checkout.
 
 See `QUICK-START.txt` for controls and `../Assets/CREDITS.txt` for third-party media credits.
+
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\Linux\README.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/Linux/README.md`

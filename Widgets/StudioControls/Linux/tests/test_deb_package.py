@@ -120,11 +120,11 @@ class DebArchiveTests(unittest.TestCase):
                    for path in (application / "Assets").rglob("*") if path.is_file()),
             sorted(builder.ASSET_NAMES),
         )
-        self.assertTrue(
-            (
-                application / "Linux/_vendor/websocket_client-1.9.2.dist-info/licenses/LICENSE"
-            ).is_file()
-        )
+        self.assertEqual(sorted(p.name for p in (application / "CoreHost").iterdir()), sorted((
+            "StudioControls.Host.dll", "StudioControls.Core.dll", "StudioControls.Host.deps.json",
+            "StudioControls.Host.runtimeconfig.json", "Serilog.dll", "Serilog.Sinks.File.dll",
+        )))
+        self.assertFalse((application / "Linux/_vendor").exists())
         self.assertTrue((self.extracted / "usr/share/doc/studio-controls/copyright").is_file())
         self.assertTrue(
             (self.extracted / "usr/share/pixmaps/biz.vibeware.StudioControls.png").is_file()
@@ -179,9 +179,10 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 import studio_paths
-from obs_remote import OBS
-with patch('obs_remote.working_assets', side_effect=AssertionError('read-only client wrote assets')):
-    OBS(config_path='unused-synthetic-config.json')
+from studio_bridge import OBS
+obs = OBS(config_path='unused-synthetic-config.json', synthetic=True)
+assert obs.live("snapshot")["stopPhase"] == "idle"
+obs.close()
 print(json.dumps({'bundled':str(studio_paths.bundled_assets()), 'working':str(studio_paths.working_assets())}))
 """
         result = subprocess.run(

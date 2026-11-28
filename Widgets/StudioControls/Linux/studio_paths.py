@@ -15,16 +15,12 @@ def user_data_home():
 
 def bundled_assets():
     module = Path(__file__).resolve().parent
-    packaged = module.parent / "Assets"
-    return packaged if packaged.is_dir() else module
+    return module.parent / "Assets"
 
 
 def working_assets():
     """Copy missing defaults only; existing project artwork remains user-owned."""
     source = bundled_assets()
-    # Retain compatibility with the original, already-installed flat panel.
-    if source == Path(__file__).resolve().parent and (source / "Intro-card.png").is_file():
-        return source
     target = user_data_home() / "VibeWare/StudioControls/working-assets"
     target.mkdir(parents=True, exist_ok=True)
     for asset in source.iterdir():

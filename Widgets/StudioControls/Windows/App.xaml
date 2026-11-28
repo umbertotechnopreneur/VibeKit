@@ -11,5 +11,14 @@
    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
   </Style>
+  <Style x:Key="TransportIdle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/></Style>
+  <Style x:Key="TransportGood" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SystemFillColorSuccessBackgroundBrush}"/></Style>
+  <Style x:Key="TransportWarning" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}"/></Style>
+  <Style x:Key="TransportAlert" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}"/></Style>
+  <Style x:Key="TransportGlyphIdle" TargetType="SymbolIcon"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+  <Style x:Key="TransportGlyphGood" TargetType="SymbolIcon"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}"/></Style>
+  <Style x:Key="TransportGlyphWarning" TargetType="SymbolIcon"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}"/></Style>
+  <Style x:Key="TransportGlyphAlert" TargetType="SymbolIcon"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}"/></Style>
+  <Style x:Key="TransportRecordingLight" TargetType="Ellipse"><Setter Property="Fill" Value="{ThemeResource SystemFillColorCriticalBrush}"/></Style>
  </ResourceDictionary></Application.Resources>
 </Application>

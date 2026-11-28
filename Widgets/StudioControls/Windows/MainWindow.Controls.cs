@@ -65,7 +65,7 @@ public sealed partial class MainWindow
         framing.Children.Add(ActionButton("Reset camera framing", () => CameraFrameAsync(null)));
         left.Children.Add(DetailSection("Camera framing", "Zoom, pan and tilt on supported cameras.", framing));
         left.Children.Add(Card(BuildPresetPicker("Camera presets", ["Wide", "Medium", "Close-up"],
-            settings.CameraPresets, "Apply preset", "Save preset",
+            () => settings.CameraPresets, SaveCameraPreset, "Apply preset", "Save preset",
             () => !cameraBusy && !cameraSuspended && cameraSliders.Values.Any(slider => slider.IsEnabled),
             () => new((int)cameraSliders[CameraProperty.Zoom].Value, (int)cameraSliders[CameraProperty.Pan].Value,
                 (int)cameraSliders[CameraProperty.Tilt].Value),
@@ -101,12 +101,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(labels, 1); content.Children.Add(labels);
             button.Content = content;
             AddSceneHelp(button, style, definition, "Select scene");
-            button.Click += async (_, _) =>
-            {
-                bool takeover = LiveCheckActive;
-                InterruptLivePlayback("Manual scene selection.");
-                await CommandAsync("scene", token => service!.SetSceneAsync(style.Name, token), takeover);
-            };
+            button.Click += async (_, _) => await SelectSceneAsync(style.Name);
             sceneTiles.Add(button);
             sceneButtons[style.Name] = button; sceneIcons[style.Name] = icon;
         }
@@ -127,8 +122,8 @@ public sealed partial class MainWindow
         screenZoom.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => reset.IsEnabled = screenZoom.IsEnabled);
         reset.IsEnabled = screenZoom.IsEnabled;
         var screen = ResponsiveColumns(415, 3, zoom, x, y);
-        var presets = BuildPresetPicker("Screen presets", ["Overview", "Detail", "Close-up"],
-            settings.ScreenPresets, "Apply screen preset", "Save position", () => screenZoom.IsEnabled,
+        var presets = BuildPresetPicker<Framing>("Screen presets", StudioPreferences.PresetNames,
+            () => liveModel.Preferences.ScreenPresets, (name, frame) => liveModel.SavePresetAsync(name, frame, lifetime.Token), "Apply screen preset", "Save position", () => screenZoom.IsEnabled,
             () => new(screenZoom.Value, screenX.Value, screenY.Value),
             frame => { SetScreenValues(frame); QueueScreen(); return Task.CompletedTask; },
             frame => $"Zoom {frame.Zoom:0.##}× · X {frame.X:0}% · Y {frame.Y:0}%", out refreshScreenPresets);
@@ -156,7 +151,18 @@ public sealed partial class MainWindow
         return content;
     }
 
-    private StackPanel BuildPresetPicker<T>(string label, string[] names, Dictionary<string, T> slots,
+    private Task SaveCameraPreset(string name, CameraFraming value)
+    {
+        var updated = new Dictionary<string, CameraFraming>(settings.CameraPresets) { [name] = value };
+        var previous = settings.CameraPresets;
+        settings.CameraPresets = updated;
+        try { LocalSettings.Save(settings); }
+        catch { settings.CameraPresets = previous; throw; }
+        return Task.CompletedTask;
+    }
+
+    private StackPanel BuildPresetPicker<T>(string label, IReadOnlyList<string> names,
+        Func<IReadOnlyDictionary<string, T>> slots, Func<string, T, Task> save,
         string recallAction, string saveAction, Func<bool> ready, Func<T> current, Func<T, Task> recall,
         Func<T, string> describe, out Action refresh) where T : class
     {
@@ -182,7 +188,7 @@ public sealed partial class MainWindow
         {
             if (select.SelectedIndex < 0) return;
             string name = names[select.SelectedIndex];
-            bool saved = slots.TryGetValue(name, out var frame);
+            bool saved = slots().TryGetValue(name, out var frame);
             summary.Text = saved ? describe(frame!) : "No framing saved yet.";
             saveFrame.Content = saved ? "Replace with current" : "Save current framing";
             applyFrame.IsEnabled = ready() && saved && !applying;
@@ -190,7 +196,7 @@ public sealed partial class MainWindow
         }
         applyFrame.Click += async (_, _) =>
         {
-            if (!ready() || select.SelectedIndex < 0 || !slots.TryGetValue(names[select.SelectedIndex], out var frame)) return;
+            if (!ready() || select.SelectedIndex < 0 || !slots().TryGetValue(names[select.SelectedIndex], out var frame)) return;
             applying = true;
             Refresh();
             try { await recall(frame); }
@@ -198,24 +204,17 @@ public sealed partial class MainWindow
             catch (Exception error) { Fail("preset.recall", error); }
             finally { applying = false; if (!closed) Refresh(); }
         };
-        saveFrame.Click += (_, _) =>
+        saveFrame.Click += async (_, _) =>
         {
-            if (!ready() || select.SelectedIndex < 0) return;
+            if (applying || !ready() || select.SelectedIndex < 0) return;
             string name = names[select.SelectedIndex];
-            slots.TryGetValue(name, out var previous);
-            slots[name] = current();
-            try
-            {
-                LocalSettings.Save(settings);
-                notice.Text = "Preset saved:" + " " + localization.Text(name);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                if (previous is null) slots.Remove(name);
-                else slots[name] = previous;
-                Fail("preset.save", error);
-            }
+            applying = true;
             Refresh();
+            try { await save(name, current()); }
+            catch (OperationCanceledException) when (closed) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            { Fail("preset.save", error); }
+            finally { applying = false; if (!closed) Refresh(); }
         };
         select.SelectionChanged += (_, _) => Refresh();
         refresh = Refresh;

@@ -13,13 +13,13 @@ edits or automatic application launches.
 
 ## Build and inspect without installing
 
-From the project root, with Python 3.11+ and `dpkg-deb` available:
+From the project root, with the .NET 10 SDK, Python 3.11+ and `dpkg-deb` available:
 
 ```sh
-python3 -B scripts/build-linux-deb.py --version 0.3.0 --epoch 1794873600
-dpkg-deb --info artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb
-dpkg-deb --contents artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb
-dpkg-deb --extract artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb /tmp/studio-controls-package-inspection
+python3 -B scripts/build-linux-deb.py --epoch 1794873600
+dpkg-deb --info artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb
+dpkg-deb --contents artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb
+dpkg-deb --extract artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb /tmp/studio-controls-package-inspection
 ```
 
 CI should pass the source commit timestamp as `SOURCE_DATE_EPOCH` or `--epoch`.
@@ -31,16 +31,18 @@ and packaging toolchain produce the same archive bytes; hashes can change betwee
 toolchain versions. A release may additionally publish the stable download name
 `StudioControls-linux-all.deb` for the same package bytes.
 
-`Architecture: all` describes the Python application and assets. Native GTK,
+`Architecture: all` describes the Python application, portable managed assemblies and assets. Native GTK,
 Pillow and X11 libraries come from the user's distribution. Required packages are
 `python3 (>= 3.11)`, `python3-gi`, `python3-pil (>= 10)`, `gir1.2-gtk-4.0`,
-`fonts-dejavu-core` and `libx11-6`. `x11-xserver-utils` and `xwayland` are recommended
+`fonts-dejavu-core`, `libx11-6` and `dotnet-runtime-10.0`. `x11-xserver-utils` and `xwayland` are recommended
 for X11/XWayland operation and optional window placement; `obs-studio` is suggested.
 The runtime does not import Python Cairo; GTK's native Cairo dependencies are
 provided by the distribution's GTK packages. Ubuntu 24.04 or a newer compatible
 Debian-family distribution can satisfy these declared version requirements.
 
-The archive bundles the pinned, licensed websocket-client source, generic media,
+Install Microsoft .NET Runtime 10 separately for the architecture of the running Linux system. Users with a compatible runtime can use the package immediately. [Microsoft runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+
+The archive includes the managed host and Studio Controls core, generic media,
 both sanitized scene templates, the shared scene catalog and the manual preparation
 helper. Application launchers use `python3 -B` so installed code never needs writable
 bytecode/cache directories. Licenses and media credits are retained in the application

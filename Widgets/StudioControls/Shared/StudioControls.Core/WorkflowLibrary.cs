@@ -47,8 +47,10 @@ public sealed record WorkflowLibrary(int Version, string ActiveProjectId, Workfl
     private readonly DiskRevision revision = new();
     public static string NewId() => Guid.NewGuid().ToString("D");
 
+    internal static Workflow EmptyWorkflow(string name, int? target = 180) => new(NewId(), name, target, []);
+
     public static WorkflowLibrary Create(string name) => new(1, DefaultProjectId,
-        [new(DefaultProjectId, name, [new(NewId(), "Workflow 1", 180, [])])]);
+        [new(DefaultProjectId, name, [EmptyWorkflow("Workflow 1")])]);
 
     internal static void CheckId(string id)
     {

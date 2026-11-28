@@ -1,6 +1,10 @@
+> - **File name** `README.md`
+> - **Full path** `E:\vibekit\Widgets\StudioControls\Shared\README.md`
+> - **Path relative to the VibeKit repository root** `Widgets/StudioControls/Shared/README.md`
+
 # Studio Controls shared core
 
-This dependency-free .NET 10 library implements the OBS websocket v5 protocol and the studio action model. Windows uses it directly; the Linux controller uses the matching source names and scene definitions in `scene-catalog.json`.
+This dependency-free .NET 10 library implements the OBS websocket v5 protocol and the studio action model. Windows uses it directly. GTK runs the same library in the Studio Controls host process.
 
 Build and run the cross-platform tests from this directory:
 
@@ -10,6 +14,59 @@ dotnet run --project StudioControls.Core.Tests/StudioControls.Core.Tests.csproj
 ```
 
 The console harness returns a nonzero exit code on failure and gives each test an eight-second timeout. Its synthetic transports and temporary files do not connect to OBS, enumerate devices, access the user's OBS configuration, capture media or require test packages. A passing test run validates protocol and action semantics; it does not establish that a Windows camera, capture device, driver or plugin works on a particular computer.
+
+## Session ownership
+
+```mermaid
+flowchart TB
+    subgraph Presentations["Native presentation and device access"]
+        W["Windows · WinUI, keyboard and deck"]
+        G["Linux · GTK, keyboard and device adapters"]
+    end
+    subgraph Session["One session per running controller"]
+        H["Linux host · private stdin/stdout"]
+        M["StudioLiveModel · command availability, Stop receipt, project and active workflow"]
+        P["WorkflowPlayer · sequence, ticket, monotonic clock"]
+        S["StudioService and ObsClient · validated OBS operations and deadlines"]
+        L["WorkflowLibrary · validation, atomic save and disk revision"]
+    end
+    W -->|intent or status result| M
+    G <-->|request ID, intent, result or snapshot| H
+    H -->|intent or status result| M
+    M -->|playback actions| P
+    M -->|accepted Stop| S
+    M -->|load or save a revision| L
+    S <-->|loopback WebSocket v5| OBS["OBS · authoritative scene, audio and recording"]
+    L <-->|workflow document| F["Per-user storage"]
+```
+
+The .NET model runs inside WinUI on Windows. GTK starts the same model in a child process and exchanges messages over private pipes. A separate request ID ties each reply to the caller. A dropped reply after a mutation can mean OBS already completed the operation. The model retains an uncertain Stop and requires a fresh observation before another explicit attempt. Camera drivers, credential storage, file pickers and window geometry belong to the native adapters.
+
+### Stop during a scene change
+
+```mermaid
+sequenceDiagram
+    actor Operator
+    participant UI as Native desk
+    participant M as Session model
+    participant S as OBS command worker
+    participant O as OBS
+    Operator->>UI: Press Stop
+    UI->>M: Reserve Stop once
+    M-->>UI: Requested
+    Note over UI,S: Display feedback while the current OBS operation finishes
+    S->>O: StopRecord
+    alt OBS confirms
+        O-->>S: Recording stopped, optional file path
+        S->>M: Confirmed receipt
+        M-->>UI: Display outcome and available path
+    else Connection fails after dispatch
+        S->>M: Outcome uncertain
+        M-->>UI: Ask operator to check OBS
+    end
+```
+
+Keep click-to-feedback timing separate from the duration of the StopRecord request. The client measures the latter from its service call to the OBS reply. Neither includes an operator manually checking the saved video. Scene, filter and audio polling runs separately from a confirmed Stop receipt.
 
 ## Integration
 
@@ -30,3 +87,7 @@ Render and save project cards before calling `ApplyProjectSettingsAsync`. Six ca
 ## Versioned content
 
 Commit the library, harness, shared metadata and sanitized scene template. Exclude build output, private settings, protected credential files, diagnostics, prepared machine-specific import files, recordings and captured media. Keep source aliases stable across operating systems; customize the catalog deliberately when adapting an existing scene collection.
+
+> - **File name** `README.md`
+> - **Full path** `E:\vibekit\Widgets\StudioControls\Shared\README.md`
+> - **Path relative to the VibeKit repository root** `Widgets/StudioControls/Shared/README.md`

@@ -137,9 +137,9 @@ public sealed partial class MainWindow
                 sceneActive && player.NextStep is { } next ? italian ? SceneTitle(next.Scene) : next.Scene : "",
                 italian, sceneActive && player.State == WorkflowState.Paused,
                 sceneActive && player.CanExtendCurrent, recording, recording && state!.IsPaused,
-                liveObs && state!.AudioAvailable.GetValueOrDefault("Mic/Aux")
-                    ? state.AudioMutes.GetValueOrDefault("Mic/Aux") : null,
-                liveObs);
+                liveObs && AvailableCommands.CanMute("Mic/Aux") && state!.AudioMutes.TryGetValue("Mic/Aux", out bool muted)
+                    ? muted : null,
+                liveObs && AvailableCommands.CanTakeOver);
             if (snapshot != previousDeckState || DateTime.UtcNow - deckPublishedAt >= TimeSpan.FromSeconds(1))
             {
                 string staged = DeckStatePath + ".tmp";
@@ -201,19 +201,13 @@ public sealed partial class MainWindow
                 player.Next();
                 await AdvanceWorkflowAsync();
                 break;
-            case "mic" when deckLiveWorkflow && FreshDeckObs &&
-                state is { IsFresh: true, ConnectionAvailable: true } status &&
-                status.AudioAvailable.GetValueOrDefault("Mic/Aux"):
-                await CommandAsync("audio.mute", token => service!.SetAudioMutedAsync("Mic/Aux",
-                    !status.AudioMutes.GetValueOrDefault("Mic/Aux"), token));
+            case "mic" when deckLiveWorkflow && FreshDeckObs:
+                await ToggleAudioAsync("Mic/Aux");
                 break;
             case "privacy" when deckLiveWorkflow && FreshDeckObs:
-                bool takeover = LiveCheckActive;
-                InterruptLivePlayback("Manual scene selection.");
-                await CommandAsync("scene", token => service!.SetSceneAsync("Privacy", token), takeover);
+                await SelectSceneAsync("Privacy");
                 break;
-            case "stop" when deckLiveWorkflow && FreshDeckObs &&
-                state is { IsFresh: true, ConnectionAvailable: true, IsRecording: true }:
+            case "stop" when deckLiveWorkflow && FreshDeckObs && AvailableCommands.CanStop:
                 await StopRecordingAsync();
                 break;
         }

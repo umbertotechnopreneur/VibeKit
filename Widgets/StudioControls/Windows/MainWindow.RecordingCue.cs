@@ -25,15 +25,15 @@ public sealed partial class MainWindow
     private async Task ManualRecordAsync()
     {
         if (recordingCue is not null) { CancelRecordingCue(); return; }
-        if (closed || connecting || stopPending || commandBusy || client is null || service is not { } connected ||
-            state is not { ConnectionAvailable: true, IsFresh: true, IsRecording: false, IsPaused: false }) return;
-        if (!settings.Timer.RecordCountdown)
+        if (closed || !AvailableCommands.CanStart || client is null || service is not { } connected ||
+            state is not { } observed) return;
+        if (!liveModel.Preferences.Timer.RecordCountdown)
         {
             await CommandAsync("record.start", token => connected.SetRecordingAsync(true, token));
             return;
         }
 
-        var cue = new RecordCountdown(client.ConnectionGeneration, state.SceneName);
+        var cue = new RecordCountdown(client.ConnectionGeneration, observed.SceneName);
         using var delay = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         recordingCueDelay = delay;
         recordingCue = cue;

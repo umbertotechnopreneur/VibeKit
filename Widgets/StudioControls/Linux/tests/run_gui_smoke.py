@@ -9,10 +9,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Event
+from time import perf_counter
 import traceback
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("STUDIO_GTK_SMOKE_ROOT", Path(__file__).resolve().parents[1]))
+if not ROOT.is_absolute() or not (ROOT / "controlli-brio.py").is_file():
+    raise SystemExit("STUDIO_GTK_SMOKE_ROOT must name an absolute Studio Controls Linux application directory.")
 
 
 def run_isolated() -> int:
@@ -50,6 +54,7 @@ def run_isolated() -> int:
             GTK_USE_PORTAL="0",
             GTK_A11Y="none",
             UMBERTO_LAB_GUI_TEST="1",
+            STUDIO_GTK_SMOKE_ROOT=str(ROOT),
         )
         command = [
             "xvfb-run",
@@ -88,32 +93,33 @@ def run_child() -> int:
     panel = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = panel
     spec.loader.exec_module(panel)
+    print(f"GTK application loaded from {panel.__file__}", flush=True)
 
     def disconnected():
         raise FileNotFoundError("Test camera: intentionally unavailable")
 
-    class FakeOBS:
+    class FakeOBS(panel.OBS):
         def __init__(self, **_options):
+            super().__init__(synthetic=True)
             self.calls = []
             self.scene_name = "Software Demo"
+            self.recording = False
+            self.allow_stop_reply = Event()
 
         def status(self):
             if "--offline" in sys.argv:
                 raise panel.OBSConnectionError("Test OBS: intentionally unavailable")
-            return {
-                "currentProgramSceneName": self.scene_name,
-                "outputActive": False,
-                "outputPaused": False,
-                "blurEnabled": True,
-                "blurAvailable": True,
-                "blurIntensity": 4,
-                "screen": {"itemId": 1, "zoom": 1, "x": 0, "y": 0},
-                "vignettes": {
-                    key: {"enabled": True, "strength": 25}
-                    for key in ("screen", "camera", "hardware")
-                },
+            snapshot = self.live("observeTestStatus", status={
+                "sceneName": self.scene_name, "isRecording": self.recording,
+                "connectionAvailable": True, "isFresh": True,
+                "audioAvailable": {"Mic/Aux": True, "Desktop Audio": True},
                 "audioMutes": {"Mic/Aux": True, "Desktop Audio": True},
-            }
+                "blurEnabled": True, "blurAvailable": True, "blurIntensity": 4,
+                "screen": {"sceneName": self.scene_name, "itemId": 1, "zoom": 1, "x": 0, "y": 0},
+                "vignettes": {key: {"enabled": True, "strength": 25}
+                              for key in ("screen", "camera", "hardware")},
+            })
+            return self._status({"status": snapshot["status"], "liveSnapshot": snapshot})
 
         def workflow_preflight(self, required, transitions=()):
             assert list(transitions) == ["fade", "default"]
@@ -129,13 +135,20 @@ def run_child() -> int:
             self.calls.append(("workflow", scene))
             return scene, False
 
+        def record(self, start):
+            assert start is False
+            self.calls.append(("record", False))
+            assert self.allow_stop_reply.wait(3)
+            self.recording = False
+            snap = self.live("confirmTestStop", status={
+                "sceneName": self.scene_name, "isRecording": False, "actionSucceeded": True,
+                "outputPath": "synthetic-demo.mkv", "connectionAvailable": True, "isFresh": True,
+            })
+            return self._status({"status": snap["status"], "liveSnapshot": snap})
+
         def scene(self, scene):
             self.scene_name = scene
             return self.status()
-
-        def select_card_project(self, root, settings):
-            self.assets_root = root
-            self.title_config = settings
 
         def frame_screen(self, *arguments):
             self.calls.append(("screen", arguments))
@@ -143,8 +156,6 @@ def run_child() -> int:
         def vignette(self, *arguments):
             self.calls.append(("vignette", arguments))
 
-        def close(self):
-            pass
 
     panel.snapshot = disconnected
     panel.move_to_side_monitor = lambda _: False
@@ -188,7 +199,10 @@ def run_child() -> int:
             assert any(
                 kind == "vignette" and args == ("screen", False, 43) for kind, args in app.obs.calls
             ), app.obs.calls
-        assert app.tabs.get_n_pages() == 4
+        assert app.tabs.get_n_pages() == 5
+        if "--offline" not in sys.argv:
+            assert app.live_desk.air.get_label() == "Software Demo"
+            assert app.live_desk.microphone.get_label() == "Microphone muted"
         app.theme_selector.set_selected(0)
         assert app.effective_theme == "light"
         assert panel.load_theme() == "light"
@@ -289,16 +303,16 @@ def run_child() -> int:
         assert not timer.note.get_visible()
         settings = timer.open_settings()
         assert settings.get_modal()
-        settings.values["show_note"].set_active(True)
+        settings.values["showNote"].set_active(True)
         settings.cancel.emit("clicked")
-        assert not flow.timer_options.show_note
+        assert not flow.timer_options["showNote"]
         settings = timer.open_settings()
         settings.size.set_selected(1)
-        settings.values["show_note"].set_active(True)
+        settings.values["showNote"].set_active(True)
         settings.apply.emit("clicked")
         assert timer.has_css_class("presenter-large")
         assert timer.note.get_visible() and timer.note.get_label() == "Synthetic cue"
-        assert type(flow.timer_options).load() == flow.timer_options
+        assert app.obs.live("loadPreferences", path=str(app.preferences_path))["timer"] == flow.timer_options
         for color, seconds in (("green", 3), ("amber", 2), ("red", 1)):
             flow.show_record_cue(color, seconds)
             assert timer.signal.get_visible_child_name() == color
@@ -314,10 +328,19 @@ def run_child() -> int:
         assert flow.player.mode == "timer"
         flow.stop()
         if "--offline" not in sys.argv:
-            flow.start(True)
-            GLib.timeout_add(50, guarded(check_live))
+            app.live_desk.check.emit("clicked")
+            GLib.timeout_add(50, guarded(check_preflight))
             return GLib.SOURCE_REMOVE
         return success()
+
+    def check_preflight():
+        if app.workflow.checking:
+            return GLib.SOURCE_CONTINUE
+        assert app.live_desk.preflight.get_label() == "Workflow ready"
+        assert not any(kind == "workflow" for kind, _ in app.obs.calls)
+        app.workflow.start(True)
+        GLib.timeout_add(50, guarded(check_live))
+        return GLib.SOURCE_REMOVE
 
     def check_live():
         flow = app.workflow
@@ -327,8 +350,25 @@ def run_child() -> int:
             # Advance on the confirmed scene deadline through the real GTK timer.
             return GLib.SOURCE_CONTINUE
         assert [scene for kind, scene in app.obs.calls if kind == "workflow"] == ["Intro", "Detail"]
+        app.obs.recording = True
+        app.obs_result(app.obs.status(), None, "poll")
         app.manual_scene("Privacy")
         assert flow.player.state == "stopped"
+        started = perf_counter()
+        app.live_desk.stop.emit("clicked")
+        assert app.live_desk.outcome.get_label() == "Stop requested…"
+        elapsed = (perf_counter() - started) * 1000
+        print(f"GTK Stop acknowledgement: {elapsed:.1f} ms before the synthetic OBS reply", flush=True)
+        app.live_desk.stop.emit("clicked")
+        app.obs.allow_stop_reply.set()
+        GLib.timeout_add(25, guarded(check_stop))
+        return GLib.SOURCE_REMOVE
+
+    def check_stop():
+        if app.stop_in_flight:
+            return GLib.SOURCE_CONTINUE
+        assert [call for call in app.obs.calls if call[0] == "record"] == [("record", False)]
+        assert app.live_desk.outcome.get_label() == "Recording stopped · synthetic-demo.mkv"
         return success()
 
     def success():

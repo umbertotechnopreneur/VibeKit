@@ -1,4 +1,7 @@
 from pathlib import Path
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,8 +28,69 @@ class DiagnosticsTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def start(self):
-        self.session = diagnostics.configure_diagnostics(self.directory)
+        with patch.object(diagnostics, "host_command", side_effect=diagnostics.BridgeError("No host")):
+            self.session = diagnostics.configure_diagnostics(self.directory)
         return self.session
+
+    def test_serilog_receives_metadata_without_passwords_or_user_values(self):
+        worker = (
+            "from pathlib import Path; import sys; "
+            "Path(sys.argv[2]).write_text(sys.stdin.read(), encoding='utf-8')"
+        )
+        previous_directory = os.environ.get("STUDIO_LOG_DIRECTORY")
+        command = [sys.executable, "-c", worker]
+        with patch.object(diagnostics, "host_command", return_value=command):
+            self.session = diagnostics.configure_diagnostics(self.directory)
+        self.assertEqual(os.environ["STUDIO_LOG_DIRECTORY"], str(self.directory))
+        try:
+            raise RuntimeError("synthetic private password")
+        except RuntimeError:
+            diagnostics.get_logger("test").exception("Project: synthetic private user data",
+                                                     extra={"operation": "obs.connect"})
+        self.session.close()
+        self.assertEqual(os.environ.get("STUDIO_LOG_DIRECTORY"), previous_directory)
+        events = [json.loads(line) for line in self.session.log_file.read_text().splitlines()]
+        self.assertIn({"level": "error", "source": "umberto_lab.test",
+                       "operation": "obs.connect", "errorType": "RuntimeError"}, events)
+        self.assertNotIn("synthetic private", self.session.log_file.read_text())
+
+    def test_serilog_host_writes_both_logs_without_leaking_payloads(self):
+        try:
+            command = diagnostics.host_command()
+        except diagnostics.BridgeError:
+            self.skipTest("Build the shared host to check real Serilog forwarding")
+        self.session = diagnostics.configure_diagnostics(self.directory)
+        try:
+            raise RuntimeError("synthetic private exception")
+        except RuntimeError:
+            diagnostics.get_logger("test").exception("synthetic private payload", extra={
+                "operation": "obs.connect.failed",
+                "elapsed_ms": 7.5,
+            })
+        request = json.dumps({"id": 1, "command": "snapshot", "args": {}}) + "\n"
+        core = subprocess.run(command, input=request, text=True, encoding="utf-8",
+                              capture_output=True, check=True, timeout=10)
+        self.assertEqual(json.loads(core.stdout)["id"], 1)
+        self.session.close()
+
+        gtk = self.session.log_file.read_text(encoding="utf-8")
+        self.assertIn("obs.connect.failed", gtk)
+        self.assertIn("RuntimeError", gtk)
+        self.assertIn("7.5", gtk)
+        self.assertNotIn("synthetic private", gtk)
+        core_log = (self.directory / "host.log").read_text(encoding="utf-8")
+        self.assertIn("startup", core_log)
+        self.assertIn("shutdown", core_log)
+
+    def test_export_includes_only_recognized_serilog_files(self):
+        for filename in ("panel-serilog.log", "panel-serilog_001.log", "host.log", "host_001.log",
+                         "host-settings.log", "config.json"):
+            (self.directory / filename).write_text("log")
+        destination = self.directory / "report.zip"
+        diagnostics.export_diagnostics(destination, self.directory)
+        with zipfile.ZipFile(destination) as archive:
+            self.assertEqual(set(archive.namelist()), {"diagnostics.json", "panel-serilog.log",
+                                                       "panel-serilog_001.log", "host.log", "host_001.log"})
 
     def test_exception_keeps_stack_and_redacts_credentials(self):
         self.start()

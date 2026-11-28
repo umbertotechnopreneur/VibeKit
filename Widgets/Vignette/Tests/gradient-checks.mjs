@@ -39,3 +39,5 @@ assert.throws(() => paintHistory(stage, () => {
 }), /aborted paint/);
 assert.equal(isHistoryCapture(stage), false);
 console.log('PASS gradient catalog, alpha symmetry/falloff, compositing and nested history exclusion');
+
+// Temporary CI path-selection probe.

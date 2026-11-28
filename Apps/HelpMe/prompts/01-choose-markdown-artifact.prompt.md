@@ -2,7 +2,7 @@
 
 You are working in `{{WORKSPACE_PATH}}` on `{{TASK}}`.
 
-First inspect the nearest `AGENTS.md`, the canonical `copilot-instructions.md`, and the existing task ledgers. Decide which Markdown artifact is appropriate before writing:
+First inspect the nearest `AGENTS.md` and the existing task ledgers. Decide which Markdown artifact is appropriate before writing:
 
 | Need | File |
 | --- | --- |

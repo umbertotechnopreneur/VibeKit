@@ -67,7 +67,7 @@ Release history will begin with the first explicitly authorized tagged public pr
 - Feature tiers and upgrade prompts. World Clock supports up to 12 saved clocks.
 - Activity tracking, input hooks, screenshots and gallery, AI connections, timesheets and reports, history search, activity calendar, CLI and their supporting projects, settings and UI.
 - The tracking taskbar widget, hardware sensor collection, CPU/GPU readings, LibreHardwareMonitor, bundled PawnIO installation and OCR processing.
-- Copilot instructions and repository prompts; development rules live in AGENTS.md.
+- Repository prompts and development rules in AGENTS.md.
 
 ### Security
 

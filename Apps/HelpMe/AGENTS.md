@@ -4,6 +4,12 @@
 
 # HelpMe repository instructions
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 These instructions apply to every change in this repository.
 
 ## Product writing and author voice
@@ -59,7 +65,6 @@ These instructions apply to every change in this repository.
 
 ## Context and token efficiency
 
-- Do not read more than five files for a task without explicit user approval. If additional context is needed, ask first; this limit prevents whole-repository reading.
 - Warn the user before an operation that could theoretically consume a large number of tokens, including broad repository reads, unbounded searches, or large output dumps.
 
 - Read only task-relevant files and documentation sections; expand scope when dependencies or uncertainty require it.
@@ -107,7 +112,7 @@ These instructions apply to every change in this repository.
 
 ## Working practices
 
-- Read `AGENTS.md` before editing. Keep repository-wide rules here; `.github/copilot-instructions.md` links here and does not need a separate read. Branches and worktrees require explicit owner authorization.
+- Read `AGENTS.md` before editing. Keep repository-wide rules here. Branches and worktrees require explicit owner authorization.
 - When creating a pull request, assign it to `umbertotechnopreneur` and add the existing repository labels that match its final scope.
 - Use PowerShell 7 as `pwsh -NoProfile` for Windows automation.
 - Use `apply_patch` for deliberate tracked-file edits and avoid broad formatting churn.

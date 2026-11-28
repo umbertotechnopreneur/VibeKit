@@ -12,7 +12,7 @@ There's currently one maintainer with write access. Pull requests and automated 
 
 When a second maintainer joins, require one approval, code-owner review, and approval after the last push.
 
-Use English for repository writing. Runtime UI and prompt translations retain all six supported languages. The same contributor rules are maintained in [AGENTS.md](AGENTS.md) and [.github/copilot-instructions.md](.github/copilot-instructions.md).
+Use English for repository writing. Runtime UI and prompt translations retain all six supported languages. The contributor rules are maintained in [AGENTS.md](AGENTS.md).
 
 ## Releases and security
 

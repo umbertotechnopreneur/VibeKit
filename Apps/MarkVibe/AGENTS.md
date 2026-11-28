@@ -4,6 +4,12 @@
 
 # MarkVibe working agreements
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 The [VibeKit agreements](../../AGENTS.md) also apply. The Windows app uses WinUI 3 for the shell and Win2D for the map. C# models own files, Markdown parsing, revisions, navigation, catalog and map state. WebView2 hosts the Markdown and Mermaid reader, Monaco source view and isolated PDF renderer. Edit maintained sources. Generated renderer bundles under `obj/`, `bin/` and other `obj/` contents are build products. See the [architecture](docs/architecture.md) and [map layout contract](docs/map-layout.md).
 
 ## Windows delivery and verification

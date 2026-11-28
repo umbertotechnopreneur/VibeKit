@@ -7,7 +7,7 @@ Keep changes small and explain who they help. Tell me what you checked so I can 
 ## Before you start
 
 - Read [README.md](README.md), [Privacy and data flow](docs/PRIVACY.md), and [Security](SECURITY.md).
-- Read `AGENTS.md` and `.github/copilot-instructions.md` before changing the repository.
+- Read `AGENTS.md` before changing the repository.
 - Search existing issues and pull requests.
 - Never include API keys, tokens, prompt history, command output, personal data, local database files, logs, or private machine paths.
 - Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
@@ -46,7 +46,7 @@ The formatting helper uses `dotnet format` to fix formatting. Run it with `-Veri
 - Keep secrets out of command-line arguments, settings, SQLite payloads, logs, tests, and screenshots.
 - Put the app's AI prompts in `/prompt`, using the required YAML fields and all six translations.
 - Add a brief XML `<summary>` to every C# implementation method. Add small inline hints only where a non-obvious algorithm needs them.
-- Keep `AGENTS.md` and `.github/copilot-instructions.md` aligned.
+- Keep the nearest `AGENTS.md` current.
 - Target Windows and Linux on x64 and ARM64. Windows distribution is MSIX-only; Linux uses Debian packages. macOS builds and packages are outside the current scope.
 
 ## Send your change for review

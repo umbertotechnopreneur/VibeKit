@@ -6,7 +6,7 @@ These rules apply to `{{MODULE_PATH}}`.
 
 ## Working agreements
 
-- Read the nearest repository `AGENTS.md` and `.github/copilot-instructions.md` first.
+- Read the nearest repository `AGENTS.md` first.
 - Preserve unrelated working-tree changes.
 - Use `pwsh -NoProfile` for Windows PowerShell automation.
 - Keep process contracts versioned and explicit; avoid silent fallbacks.

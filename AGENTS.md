@@ -4,6 +4,12 @@
 
 # VibeKit agent guidance
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 - Keep each application self-contained. Read its own `AGENTS.md` before changing it; project guidance may add more specific requirements.
 - Keep shared, project-independent shell utilities in `scripts/`; put application-specific commands in the application's `scripts/` and documentation in its `docs/`.
 - Preserve unrelated changes and never commit credentials, private data, local configuration, generated artifacts, or machine-specific paths.

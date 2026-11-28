@@ -18,6 +18,7 @@ PROJECTS = {
     "openai-usage": "Widgets/OpenAI/",
     "desktop-ripple": "Widgets/WaterRipple/",
     "retro-terminal": "Widgets/RetroTerminal/",
+    "vignette": "Widgets/Vignette/",
     "studio-controls": "Widgets/StudioControls/",
 }
 
@@ -38,7 +39,7 @@ def select_paths(paths):
             selected.update({"desktop-ripple", "retro-terminal"})
             continue
         if path == ".github/workflows/widget-releases.yml":
-            selected.update({"openai-usage", "desktop-ripple", "retro-terminal"})
+            selected.update({"openai-usage", "desktop-ripple", "retro-terminal", "vignette"})
             continue
         if path == "Widgets/Shared/ProcessMemoryWatchdog.cs":
             selected.update({

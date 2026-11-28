@@ -26,6 +26,10 @@ class ProjectSelectionTests(unittest.TestCase):
         self.assertEqual(select_paths([".github/workflows/ci-retro-terminal.yml"]), ["retro-terminal"])
         self.assertEqual(select_paths(["Widgets/Shared/WidgetAbout.cs"]), ["openai-usage", "desktop-ripple"])
 
+    def test_vignette_isolated_selection(self):
+        self.assertEqual(select_paths(["Widgets/Vignette/Tests/gradient-checks.mjs"]), ["vignette"])
+        self.assertEqual(select_paths([".github/workflows/ci-vignette.yml"]), ["vignette"])
+
     def test_studio_controls_isolated_selection(self):
         self.assertEqual(select_paths(["Widgets/StudioControls/Windows/MainWindow.cs"]), ["studio-controls"])
         self.assertEqual(select_paths(["Widgets/StudioControls/Linux/controlli-brio.py"]), ["studio-controls"])
@@ -61,8 +65,11 @@ class ProjectSelectionTests(unittest.TestCase):
                 Path("Apps/VoiceDucker").mkdir()
                 git("mv", "Apps/WorkTrail/source.cs", "Apps/VoiceDucker/source.cs")
                 git("-c", "user.name=CI", "-c", "user.email=ci@example.test", "commit", "-qm", "move")
-                self.assertEqual(changed_projects(head, "HEAD", "push"), ["voiceducker", "worktrail"])
+                moved = git("rev-parse", "HEAD")
+                self.assertEqual(changed_projects(head, moved, "push"), ["voiceducker", "worktrail"])
                 self.assertEqual(changed_projects("0" * 40, "HEAD", "push"), list(PROJECTS))
+                commit("Widgets/Vignette/Windows/source.cpp")
+                self.assertEqual(changed_projects(moved, "HEAD", "pull_request"), ["vignette"])
                 with patch("sys.stderr"):
                     self.assertEqual(changed_projects("missing-base", "HEAD", "push"), list(PROJECTS))
             finally:

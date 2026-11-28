@@ -2,7 +2,7 @@ File name: QUICK-START.txt
 Full path: E:/vibekit/Widgets/StudioControls/Linux/QUICK-START.txt
 Path relative to the VibeKit repository root: Widgets/StudioControls/Linux/QUICK-START.txt
 
-UMBERTO'S LAB
+STUDIO CONTROLS
 
 FIRST SETUP
 Install with scripts/install-linux.py from the project root, then open the panel manually.
@@ -11,14 +11,18 @@ Scene Collection menu. The package starts on Privacy with global audio muted.
 Choose your actual screen, webcam, table camera and audio devices in OBS before use.
 Logitech Brio, ASUS ProArt and Sony are stable source aliases, not detected devices.
 
-RECORD A VIDEO
-1. Keep OBS and this control panel on your second monitor.
-2. Open the software you want to demonstrate on the ASUS ProArt display.
-3. Choose a scene in the panel. The highlighted scene is the video output.
-4. Click Start recording.
-5. Click any scene to switch with a 300 ms crossfade while recording.
-6. Click Stop and save recording. The panel shows the saved file path.
-Choose the recording folder in OBS. The panel reports the saved file path.
+PREPARE AND RUN A LIVE SESSION
+1. Open Workflow and arrange the scenes in their running order. Rehearse locally.
+2. Open Live desk and choose Check workflow. Correct any missing scene in the editor.
+3. Choose Camera & recording to start recording. Choose Play in OBS in Workflow
+   when ready to run the sequence. These are separate commands.
+4. Return to Live desk. On air shows the scene confirmed by OBS. Next scene and
+   Scene remaining follow the selected workflow. Next advances the workflow.
+5. Hide video switches to Privacy and preserves the current microphone setting.
+   Check the microphone indicator before speaking. Pause recording affects OBS.
+6. Press Stop and save once. Stop requested acknowledges your gesture. Wait for
+   Recording stopped and the saved path if OBS supplies one. If the outcome is
+   unknown, check OBS itself before taking another action.
 
 SCENES
 Test card: a locally stored, looping retro TV video with the current project title and description.
@@ -26,7 +30,7 @@ Intro: editable project card and optional original cue.
 That's me: Logitech Brio full screen.
 Software Demo: ASUS ProArt display with the Brio in the upper-right corner.
 Screen Only: ASUS ProArt display, no camera.
-Detail: screen with the saved Overview, Detail A and Detail B positions.
+Detail: screen with the saved Overview, Detail and Close-up positions.
 Comparison A/B: arrange two apps on the left/right halves of ASUS ProArt, then choose this scene.
 Its labels are editable. Display width is read when selecting the scene from the panel.
 Chapter: current chapter title and subtitle.
@@ -98,7 +102,8 @@ Packaged defaults live in Assets. Editable cards and copied defaults use
 $XDG_DATA_HOME/VibeWare/StudioControls/working-assets (normally ~/.local/share/...).
 Editable artwork is stored in the user data directory.
 Editable project settings: ~/.config/umbertogiacobbi/lab-titles.json.
-Saved screen positions: ~/.config/umbertogiacobbi/screen-presets.json.
+Saved screen positions and timer preferences share studio-preferences.json under
+$XDG_DATA_HOME/VibeWare/StudioControls (by default ~/.local/share/VibeWare/StudioControls).
 A selected project logo is normalized and copied to Project-logo.png in working assets.
 Image logos support PNG, JPEG and WebP, up to 16 megapixels.
 Installation does not modify OBS plugins, device selection, encoder settings or existing collections.

@@ -731,6 +731,8 @@ class BrioPanel(Gtk.Application):
     def finish_stop(self, result, error, _operation):
         self.stop_in_flight = False
         # Stop completion must not clear the busy flag of another request.
+        if result and result.get("stopReplyMilliseconds") is not None:
+            logger.info("OBS Stop reply %.1f ms", result["stopReplyMilliseconds"])
         if error or result:
             self.obs_result(result, error, "stop_feedback")
         if error and getattr(error, "request_sent", False) and not getattr(error, "live_snapshot", None):

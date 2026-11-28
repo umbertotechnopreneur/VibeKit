@@ -54,9 +54,11 @@ Linux/Windows release checks. Package construction never installs or starts the 
 From this directory:
 
 ```sh
+/usr/bin/python3 ../scripts/build_core_host.py
 PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m unittest discover -v
-PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m py_compile controlli-brio.py obs_remote.py screen_framing.py lab_titles.py configure_lab.py diagnostics.py
+PYTHONPYCACHEPREFIX=/tmp/umberto-lab-pycache /usr/bin/python3 -m py_compile controlli-brio.py studio_bridge.py screen_framing.py lab_titles.py configure_lab.py diagnostics.py
 /usr/bin/python3 tests/run_gui_smoke.py
+/usr/bin/python3 tests/run_gui_smoke.py --offline
 ```
 
 The unit tests use temporary files and fake OBS responses. The GUI runner requires

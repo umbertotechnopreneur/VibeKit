@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Event
+from time import perf_counter
 import traceback
 
 
@@ -97,12 +99,15 @@ def run_child() -> int:
             super().__init__(synthetic=True)
             self.calls = []
             self.scene_name = "Software Demo"
+            self.recording = False
+            self.allow_stop_reply = Event()
 
         def status(self):
             if "--offline" in sys.argv:
                 raise panel.OBSConnectionError("Test OBS: intentionally unavailable")
             snapshot = self.live("observeTestStatus", status={
-                "sceneName": self.scene_name, "connectionAvailable": True, "isFresh": True,
+                "sceneName": self.scene_name, "isRecording": self.recording,
+                "connectionAvailable": True, "isFresh": True,
                 "audioAvailable": {"Mic/Aux": True, "Desktop Audio": True},
                 "audioMutes": {"Mic/Aux": True, "Desktop Audio": True},
                 "blurEnabled": True, "blurAvailable": True, "blurIntensity": 4,
@@ -125,6 +130,17 @@ def run_child() -> int:
             self.scene_name = scene
             self.calls.append(("workflow", scene))
             return scene, False
+
+        def record(self, start):
+            assert start is False
+            self.calls.append(("record", False))
+            assert self.allow_stop_reply.wait(3)
+            self.recording = False
+            snap = self.live("confirmTestStop", status={
+                "sceneName": self.scene_name, "isRecording": False, "actionSucceeded": True,
+                "outputPath": "synthetic-demo.mkv", "connectionAvailable": True, "isFresh": True,
+            })
+            return self._status({"status": snap["status"], "liveSnapshot": snap})
 
         def scene(self, scene):
             self.scene_name = scene
@@ -308,10 +324,19 @@ def run_child() -> int:
         assert flow.player.mode == "timer"
         flow.stop()
         if "--offline" not in sys.argv:
-            flow.start(True)
-            GLib.timeout_add(50, guarded(check_live))
+            app.live_desk.check.emit("clicked")
+            GLib.timeout_add(50, guarded(check_preflight))
             return GLib.SOURCE_REMOVE
         return success()
+
+    def check_preflight():
+        if app.workflow.checking:
+            return GLib.SOURCE_CONTINUE
+        assert app.live_desk.preflight.get_label() == "Workflow ready"
+        assert not any(kind == "workflow" for kind, _ in app.obs.calls)
+        app.workflow.start(True)
+        GLib.timeout_add(50, guarded(check_live))
+        return GLib.SOURCE_REMOVE
 
     def check_live():
         flow = app.workflow
@@ -321,8 +346,25 @@ def run_child() -> int:
             # Advance on the confirmed scene deadline through the real GTK timer.
             return GLib.SOURCE_CONTINUE
         assert [scene for kind, scene in app.obs.calls if kind == "workflow"] == ["Intro", "Detail"]
+        app.obs.recording = True
+        app.obs_result(app.obs.status(), None, "poll")
         app.manual_scene("Privacy")
         assert flow.player.state == "stopped"
+        started = perf_counter()
+        app.live_desk.stop.emit("clicked")
+        assert app.live_desk.outcome.get_label() == "Stop requested…"
+        elapsed = (perf_counter() - started) * 1000
+        print(f"GTK Stop acknowledgement: {elapsed:.1f} ms before the synthetic OBS reply", flush=True)
+        app.live_desk.stop.emit("clicked")
+        app.obs.allow_stop_reply.set()
+        GLib.timeout_add(25, guarded(check_stop))
+        return GLib.SOURCE_REMOVE
+
+    def check_stop():
+        if app.stop_in_flight:
+            return GLib.SOURCE_CONTINUE
+        assert [call for call in app.obs.calls if call[0] == "record"] == [("record", False)]
+        assert app.live_desk.outcome.get_label() == "Recording stopped · synthetic-demo.mkv"
         return success()
 
     def success():

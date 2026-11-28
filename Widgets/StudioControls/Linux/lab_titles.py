@@ -176,26 +176,6 @@ def normalize(values):
     return result
 
 
-def load_config(path=CONFIG):
-    try:
-        return normalize(json.loads(Path(path).read_text(encoding="utf-8")))
-    except FileNotFoundError:
-        return dict(DEFAULTS, links=["", "", ""])
-    except (OSError, ValueError, TypeError, OverflowError):
-        logger.warning(
-            "Could not load project settings from %s; using defaults and preserving the file",
-            path,
-            exc_info=True,
-        )
-        return dict(DEFAULTS, links=["", "", ""])
-
-
-def save_config(values, path=CONFIG):
-    atomic_bytes(
-        path, (json.dumps(normalize(values), ensure_ascii=False, indent=2) + "\n").encode()
-    )
-
-
 @lru_cache(maxsize=128)
 def font(size, serif=False, bold=False):
     face = "DejaVuSerif" if serif else "DejaVuSans"
@@ -277,7 +257,6 @@ def _png_bytes(image):
 
 
 def make_cards(values, root=ROOT, project_logo=None):
-    values = normalize(values)
     return [_render_card(values, Path(root), outro, project_logo) for outro in (False, True)]
 
 
@@ -357,9 +336,9 @@ def _render_card(values, root, outro=False, project_logo=None):
     return art
 
 
-def prepare_cards(values, root=None, config_path=CONFIG, cancel_event=None):
+def prepare_cards(values, root=None, config_path=CONFIG, cancel_event=None, *, validated=False):
     """Save a complete validated local project; applying it to OBS is a separate step."""
-    values = normalize(values)
+    values = dict(values) if validated else normalize(values)
     _check_cancel(cancel_event)
     root = Path(root) if root is not None else working_assets()
     logo = values["logo"]
@@ -388,7 +367,6 @@ def prepare_cards(values, root=None, config_path=CONFIG, cancel_event=None):
 
 
 def extra_cards(values, root=ROOT):
-    values = normalize(values)
     chapter = dict(
         values,
         name=values["chapter"] or "Next chapter",

@@ -124,7 +124,6 @@ def load_controller(loop):
         "RecordCountdown": RecordCountdown,
         "CancelledError": CancelledError,
         "logger": Mock(),
-        "load_config": lambda path: {"logo": ""},
         "prepare_cards": Mock(return_value={"name": "Example"}),
     }
     exec(compile(module, str(source), "exec"), namespace)
@@ -151,6 +150,8 @@ def make_panel(loop):
         blur_syncing=False,
         blur_available=False,
         blur_enabled=False,
+        card_drafts={},
+        card_project_id="example",
         prepared_titles=None,
         prepared_timer=None,
         screen_item=7,
@@ -206,6 +207,8 @@ def make_panel(loop):
         frame_screen=Mock(),
     )
     def model(command, **options):
+        if command in ("validateProject", "setProject"):
+            return options["project"]
         if command == "commands":
             ready = panel.obs_connected and not options["commandBusy"]
             return dict(canCommand=ready, canStop=panel.recording and panel.obs_connected,
@@ -314,6 +317,18 @@ class PanelTaskTests(unittest.TestCase):
         panel.request_stop()
         self.assertFalse(panel.stop_worker.tasks)
         panel.obs.record.assert_called_once_with(False)
+
+    def test_project_validation_precedes_render_or_obs_mutation(self):
+        panel = self.panel
+        panel.obs.live.side_effect = ValueError("Enter a project name")
+        panel.apply_titles(None)
+        panel.renderer.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.namespace["prepare_cards"].assert_not_called()
+        panel.obs.apply_titles.assert_not_called()
+        self.assertIn("Enter a project name", panel.title_note.text)
+        self.assertFalse(panel.applying_titles)
 
     def test_card_rendering_keeps_stop_available_on_obs_worker(self):
         panel = self.panel

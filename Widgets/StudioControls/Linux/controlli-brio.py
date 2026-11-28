@@ -7,7 +7,8 @@ from threading import Event
 
 from studio_bridge import OBS, OBSConnectionError
 from screen_framing import VIGNETTES
-from lab_titles import load_config, prepare_cards, CONFIG, FIELD_LIMITS
+from lab_titles import prepare_cards, CONFIG, FIELD_LIMITS
+from lab_catalog import CATALOG
 from camera_controls import (
     CONTROLS,
     load_presets,
@@ -37,54 +38,25 @@ from gtk_localization import PanelLocalization  # noqa: E402 — GTK versions se
 logger = get_logger(__name__)
 APP_ID = "biz.vibeware.StudioControls"
 
-SCENES = (
-    (
-        "Test card",
-        "video-display-symbolic",
-        "Test card · CRT",
-        "Retro standby with the video title",
-    ),
-    ("Intro", "media-playback-start-symbolic", "Intro", "Project title, description and links"),
-    ("That's me", "avatar-default-symbolic", "That's me", "You, full screen"),
-    ("Software Demo", "computer-symbolic", "Software Demo", "Your screen with you in the corner"),
-    ("Screen Only", "video-display-symbolic", "Screen Only", "Full screen, no camera"),
-    ("Detail", "zoom-in-symbolic", "Detail", "Screen details and saved framing"),
-    (
-        "Comparison A-B",
-        "view-dual-symbolic",
-        "Comparison A/B",
-        "Left and right halves of your display",
-    ),
-    ("Chapter", "view-list-symbolic", "Chapter", "A title card for the next section"),
-    (
-        "Hardware Demo",
-        "applications-engineering-symbolic",
-        "Hardware Demo",
-        "Your screen, you and the table",
-    ),
-    ("On the Table", "camera-video-symbolic", "On the Table", "The table with you in the corner"),
-    ("Thank you", "starred-symbolic", "Thank you", "You, project links and credits"),
-    (
-        "Privacy",
-        "changes-prevent-symbolic",
-        "Hide video",
-        "Screen hidden · audio stays as set",
-    ),
-)
-SCENE_SUBTITLES = {
-    "Test card": "Retro standby",
-    "Intro": "Project introduction",
-    "That's me": "Full-screen webcam",
-    "Software Demo": "Screen + corner webcam",
-    "Screen Only": "Screen, no webcam",
-    "Detail": "Screen zoom & presets",
-    "Comparison A-B": "Two apps side by side",
-    "Chapter": "Next section",
-    "Hardware Demo": "Screen, webcam + table",
-    "On the Table": "Table + corner webcam",
-    "Thank you": "You, links + credits",
-    "Privacy": "Video hidden · audio as set",
+SCENE_STYLES = {
+    'Test card': ('video-display-symbolic', 'Retro standby'),
+    'Intro': ('media-playback-start-symbolic', 'Project introduction'),
+    "That's me": ('avatar-default-symbolic', 'Full-screen webcam'),
+    'Software Demo': ('computer-symbolic', 'Screen + corner webcam'),
+    'Screen Only': ('video-display-symbolic', 'Screen, no webcam'),
+    'Detail': ('zoom-in-symbolic', 'Screen zoom & presets'),
+    'Comparison A-B': ('view-dual-symbolic', 'Two apps side by side'),
+    'Chapter': ('view-list-symbolic', 'Next section'),
+    'Hardware Demo': ('applications-engineering-symbolic', 'Screen, webcam + table'),
+    'On the Table': ('camera-video-symbolic', 'Table + corner webcam'),
+    'Thank you': ('starred-symbolic', 'You, links + credits'),
+    'Privacy': ('changes-prevent-symbolic', 'Video hidden · audio as set'),
 }
+
+SCENES = tuple(
+    (scene["name"], SCENE_STYLES[scene["name"]][0], scene["title"], scene["description"])
+    for scene in CATALOG["scenes"]
+)
 
 
 class BrioPanel(Gtk.Application):
@@ -150,7 +122,8 @@ class BrioPanel(Gtk.Application):
         self.visual_writing = False
         self.vignette_values = {}
         self.vignette_controls = {}
-        self.title_values = load_config()
+        self.project_warning = ""
+        self.title_values = self.read_saved_project(CONFIG, "Software demo")
         self.workflow_directory = user_data_home() / "VibeWare/StudioControls"
         self.library_error = None
         self.card_project_id = None
@@ -487,7 +460,7 @@ class BrioPanel(Gtk.Application):
             scene_title.set_ellipsize(Pango.EllipsizeMode.END)
             scene_title.add_css_class("scene-title")
             labels.append(scene_title)
-            detail = Gtk.Label(label=SCENE_SUBTITLES[name], xalign=0)
+            detail = Gtk.Label(label=SCENE_STYLES[name][1], xalign=0)
             detail.set_ellipsize(Pango.EllipsizeMode.END)
             detail.add_css_class("dim-label")
             labels.append(detail)
@@ -903,8 +876,6 @@ class BrioPanel(Gtk.Application):
             self.result_note.set_label("Click a scene while recording. The crossfade is automatic.")
         if operation == "apply_titles":
             self.applying_titles = False
-            self.title_values = load_config(self.obs.title_config)
-            self.logo_entry.set_text(self.title_values["logo"])
             self.title_note.set_label(
                 "Project saved and applied to OBS."
                 if not warnings
@@ -1002,7 +973,7 @@ class BrioPanel(Gtk.Application):
         scroll.set_has_frame(True)
         left.append(scroll)
         self.link_entries = []
-        for index, value in enumerate(self.title_values["links"]):
+        for index, value in enumerate((self.title_values["links"] + [""] * 3)[:3]):
             entry = Gtk.Entry()
             entry.set_max_length(150)
             entry.set_text(value)
@@ -1050,7 +1021,7 @@ class BrioPanel(Gtk.Application):
         self.title_apply_button.connect("clicked", self.apply_titles)
         box.append(self.title_apply_button)
         self.title_note = Gtk.Label(
-            label="Open OBS, then Apply. The local logo is copied beside the panel for portability. Scene changes remain manual.",
+            label=self.project_warning or "Open OBS, then Apply. The local logo is copied beside the panel for portability. Scene changes remain manual.",
             xalign=0,
             wrap=True,
         )
@@ -1081,6 +1052,15 @@ class BrioPanel(Gtk.Application):
         dialog.connect("response", selected)
         dialog.show()
 
+    def read_saved_project(self, path, project_name):
+        try:
+            values = self.obs.live("loadProject", path=str(path), name=project_name)
+            self.project_warning = ""
+            return values
+        except (OSError, ValueError) as error:
+            self.project_warning = self.localizer.text("Project settings could not be read.") + " " + str(error)
+            return self.obs.live("defaultProject", name=project_name)
+
     def switch_card_project(self):
         if self.card_project_id and hasattr(self, "title_entries"):
             self.card_drafts[self.card_project_id] = self.read_card_editor()
@@ -1092,24 +1072,22 @@ class BrioPanel(Gtk.Application):
             root = self.workflow_directory / "projects" / self.card_project_id
             config = root / "cards.json"
         self.obs.select_card_project(root, config)
-        values = self.card_drafts.get(self.card_project_id)
-        if values is None:
-            values = load_config(config)
-            if not config.exists():
-                values["name"] = project["name"]
-        self.obs.live("setProject", project=values)
+        saved = self.read_saved_project(config, project["name"])
+        self.obs.live("setProject", project=saved)
+        # Unsaved text can be incomplete. It belongs to the editor until explicit Apply.
+        values = self.card_drafts.get(self.card_project_id, saved)
         self.title_values = values
         if hasattr(self, "title_entries"):
             for key, entry in self.title_entries.items():
                 entry.set_text(values[key])
             self.description.get_buffer().set_text(values["description"])
-            for entry, link in zip(self.link_entries, values["links"], strict=True):
+            for entry, link in zip(self.link_entries, (values["links"] + [""] * 3)[:3], strict=True):
                 entry.set_text(link)
             self.logo_entry.set_text(values["logo"])
             self.vibe_check.set_active(values["vibeware"])
             self.sound_check.set_active(values["sound_enabled"])
             self.sound_slider.set_value(values["sound_volume"])
-            self.title_note.set_label("Apply the project to update the cards in OBS.")
+            self.title_note.set_label(self.project_warning or "Apply the project to update the cards in OBS.")
 
     def read_card_editor(self):
         values = {key: entry.get_text() for key, entry in self.title_entries.items()}
@@ -1137,12 +1115,16 @@ class BrioPanel(Gtk.Application):
         self.title_note.set_label("Preparing project cards… Recording controls remain available.")
 
         def render():
-            return prepare_cards(
-                values,
+            validated = self.obs.live("validateProject", project=values)
+            saved = prepare_cards(
+                validated,
                 root=self.obs.assets_root,
                 config_path=self.obs.title_config,
                 cancel_event=self.cancel_render,
+                validated=True,
             )
+            self.obs.live("setProject", project=saved)
+            return saved
 
         self.submit_task(
             render, (), self.titles_rendered, operation="render_titles", executor=self.renderer
@@ -1154,6 +1136,10 @@ class BrioPanel(Gtk.Application):
             self.title_note.set_label("Project was not saved: " + str(error))
             self.title_apply_button.set_sensitive(not self.action_busy)
             return
+        self.title_values = result
+        self.card_drafts[self.card_project_id] = result
+        self.project_warning = ""
+        self.logo_entry.set_text(result["logo"])
         self.prepared_titles = result
         self.title_note.set_label("Project saved locally. Applying to OBS…")
         self.apply_prepared_titles()

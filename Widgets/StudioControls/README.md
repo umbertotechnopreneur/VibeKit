@@ -51,8 +51,9 @@ available; closing the controller does not stop or resume OBS.
 ## Start on Linux
 
 Install Python 3, GTK 4/PyGObject, Pillow, DejaVu fonts and OBS through your Linux
-distribution. The licensed websocket-client 1.9.2 source is included. Use the
-portable system's existing packages rather than installing a second GTK build.
+distribution. GTK uses the same Studio Controls core as WinUI. Install Microsoft
+.NET Runtime 10 for your Linux architecture separately. The source build needs
+the .NET 10 SDK. [Microsoft runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
 ```sh
 python3 scripts/install-linux.py
@@ -63,11 +64,12 @@ never starts the panel, OBS, a capture or a desktop session. Open Studio Control
 from the applications menu. For source development, run:
 
 ```sh
+python3 scripts/build_core_host.py
 GDK_BACKEND=x11 python3 Linux/controlli-brio.py
 ```
 
 Generated project cards go to per-user working storage, not to this checkout.
-Existing flat installations remain compatible. Configuration uses the existing
+Configuration uses the
 `~/.config/umbertogiacobbi/` files; see `Linux/QUICK-START.txt` for details.
 
 ## Build on Windows 11

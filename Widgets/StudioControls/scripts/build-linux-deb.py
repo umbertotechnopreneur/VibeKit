@@ -9,9 +9,13 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_core_host import publish as publish_host
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "studio-controls"
@@ -51,7 +55,7 @@ RUNTIME_FILES = (
     "memory_watchdog.py",
     "lab_catalog.py",
     "lab_titles.py",
-    "obs_remote.py",
+    "studio_bridge.py",
     "panel_config.py",
     "panel_theme.py",
     "presenter_timer.py",
@@ -65,6 +69,7 @@ RUNTIME_FILES = (
     "window_placement.py",
 )
 DEPENDENCIES = (
+    "dotnet-runtime-10.0",
     "python3 (>= 3.11)",
     "python3-gi",
     "python3-pil (>= 10)",
@@ -126,16 +131,7 @@ def stage_package(
     application = destination / PREFIX
     for name in RUNTIME_FILES:
         _copy(project / "Linux" / name, application / "Linux" / name)
-    vendor = project / "Linux/_vendor"
-    for required in ("websocket/__init__.py", "websocket_client-1.9.2.dist-info/licenses/LICENSE"):
-        if not (vendor / required).is_file():
-            raise FileNotFoundError("The licensed websocket-client runtime is missing: " + required)
-    for source in sorted(vendor.rglob("*")):
-        relative = source.relative_to(vendor)
-        if any(part in {"tests", "__pycache__", ".pytest_cache"} for part in relative.parts):
-            continue
-        if source.is_file() and source.suffix != ".pyc":
-            _copy(source, application / "Linux/_vendor" / relative)
+    publish_host(application / "CoreHost", project)
     for name in ASSET_NAMES:
         _copy(project / "Assets" / name, application / "Assets" / name)
     for platform in ("linux", "windows"):

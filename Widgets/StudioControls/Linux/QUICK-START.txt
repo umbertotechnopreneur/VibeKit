@@ -1,3 +1,7 @@
+File name: QUICK-START.txt
+Full path: E:/vibekit/Widgets/StudioControls/Linux/QUICK-START.txt
+Path relative to the VibeKit repository root: Widgets/StudioControls/Linux/QUICK-START.txt
+
 UMBERTO'S LAB
 
 FIRST SETUP
@@ -47,7 +51,8 @@ The table camera must be powered on in USB video mode to provide a picture.
 
 IMPLEMENTATION
 Python 3 + GTK 4; V4L2 hardware controls; authenticated local OBS WebSocket.
-Bundled websocket-client 1.9.2 (license included under _vendor).
+Requires Microsoft .NET Runtime 10 for the host Linux architecture. Install it separately if needed.
+https://dotnet.microsoft.com/en-us/download/dotnet/10.0
 Background blur is optional and requires a compatible obs-backgroundremoval plugin.
 No plugin binary or model is bundled. Select its processing settings for your computer.
 https://github.com/royshil/obs-backgroundremoval
@@ -119,3 +124,7 @@ Use Light / Dark / System in the native title bar. Light is the initial theme.
 The selected theme is remembered in ~/.config/umbertogiacobbi/panel-settings.json.
 System follows the desktop color preference when GNOME exposes it.
 Changing the theme does not change OBS scenes, effects or recording state.
+
+File name: QUICK-START.txt
+Full path: E:/vibekit/Widgets/StudioControls/Linux/QUICK-START.txt
+Path relative to the VibeKit repository root: Widgets/StudioControls/Linux/QUICK-START.txt

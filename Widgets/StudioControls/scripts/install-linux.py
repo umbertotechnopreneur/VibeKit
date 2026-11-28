@@ -5,7 +5,11 @@ import argparse
 import os
 import shutil
 import tempfile
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_core_host import publish as publish_host
 
 PROJECT = Path(__file__).resolve().parents[1]
 VERSION = "0.6.0"
@@ -79,6 +83,7 @@ def install(data_home):
             if catalog.is_file():
                 (staged / "Shared").mkdir(exist_ok=True)
                 shutil.copyfile(catalog, staged / "Shared" / name)
+        publish_host(staged / "CoreHost", PROJECT)
         # Reserve exclusively after copying, so an interrupted copy is never an installed version.
         destination.mkdir()
         try:

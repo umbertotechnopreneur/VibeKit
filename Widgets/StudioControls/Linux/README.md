@@ -1,3 +1,7 @@
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\Linux\README.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/Linux/README.md`
+
 # Umberto's Lab Controls
 
 Native Linux GTK 4 control panel for the packaged OBS scenes, camera framing,
@@ -15,7 +19,7 @@ Required components:
 
 - Python 3.11 or newer; GTK 4 and its PyGObject introspection bindings.
 - Pillow and DejaVu Sans/Serif fonts for title cards.
-- websocket-client 1.9.2; the existing licensed copy is under `_vendor`.
+- Microsoft .NET Runtime 10 for the Linux architecture in use. Install it separately or use your existing compatible runtime. [Microsoft runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - Linux V4L2 for Brio hardware controls, X11/XWayland and `libX11` for optional
   window positioning. `xrandr` is used only for that positioning.
 - The packaged OBS scene collection, its named sources and media assets, or a
@@ -103,3 +107,7 @@ runtime logs or backups. The source project is maintained in VibeKit under Widge
 Keep the per-user working assets and preferences outside this checkout.
 
 See `QUICK-START.txt` for controls and `../Assets/CREDITS.txt` for third-party media credits.
+
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\Linux\README.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/Linux/README.md`

@@ -16,10 +16,10 @@ edits or automatic application launches.
 From the project root, with the .NET 10 SDK, Python 3.11+ and `dpkg-deb` available:
 
 ```sh
-python3 -B scripts/build-linux-deb.py --version 0.3.0 --epoch 1794873600
-dpkg-deb --info artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb
-dpkg-deb --contents artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb
-dpkg-deb --extract artifacts/installers/local/linux-all/studio-controls_0.3.0_all.deb /tmp/studio-controls-package-inspection
+python3 -B scripts/build-linux-deb.py --epoch 1794873600
+dpkg-deb --info artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb
+dpkg-deb --contents artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb
+dpkg-deb --extract artifacts/installers/local/linux-all/studio-controls_0.7.0_all.deb /tmp/studio-controls-package-inspection
 ```
 
 CI should pass the source commit timestamp as `SOURCE_DATE_EPOCH` or `--epoch`.

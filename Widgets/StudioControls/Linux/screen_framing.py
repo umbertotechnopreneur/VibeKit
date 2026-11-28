@@ -2,12 +2,12 @@
 
 import math
 
-SCREEN_SOURCE = "ASUS ProArt"
-VIGNETTE_FILTER = "Vignette intensity"
+from lab_catalog import CATALOG
+
+VIGNETTE_FILTER = CATALOG["vignetteFilter"]
 VIGNETTES = {
-    "screen": ("Screen vignette", SCREEN_SOURCE, "Screen"),
-    "camera": ("Webcam vignette", "Logitech Brio", "Webcam"),
-    "hardware": ("Hardware vignette", "Sony", "Hardware"),
+    item["key"]: (item["sourceName"], item["targetSource"], item["label"])
+    for item in CATALOG["vignettes"]
 }
 
 

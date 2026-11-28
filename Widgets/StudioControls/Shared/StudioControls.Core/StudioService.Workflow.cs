@@ -12,6 +12,11 @@ public sealed partial class StudioService
         Dictionary<string, string> SceneIds);
     private WorkflowSession? workflowSession;
 
+    // The host reads this while it still owns the preflight operation slot. A second
+    // status poll could otherwise adopt a manual scene change as the starting scene.
+    public (string Scene, bool Recording) CheckedWorkflowStart => workflowSession is { } session
+        ? (session.InitialScene, session.WasRecording) : throw new InvalidOperationException("Check the workflow first.");
+
     public Task<IReadOnlySet<string>> GetWorkflowScenesAsync(CancellationToken token = default, IEnumerable<string>? requiredScenes = null,
         IEnumerable<string>? transitions = null) =>
         RunAsync<IReadOnlySet<string>>(async deadline =>
@@ -85,7 +90,8 @@ public sealed partial class StudioService
         return recording;
     }
 
-    public Task SetWorkflowSceneAsync(string scene, string? expectedCurrent, CancellationToken token = default,
+    /// <summary>Confirm the target program scene and return the recording state checked during the switch.</summary>
+    public Task<bool> SetWorkflowSceneAsync(string scene, string? expectedCurrent, CancellationToken token = default,
         string transition = "default")
     {
         if (!catalog.Scenes.Any(item => item.Name == scene)) throw new ArgumentException("Unknown workflow scene.");
@@ -114,7 +120,7 @@ public sealed partial class StudioService
             if (!await IsCurrentSceneAsync(scene, deadline).ConfigureAwait(false))
                 throw new InvalidOperationException("OBS did not confirm the requested scene.");
             workflowSession = session with { WasRecording = recording };
-            return true;
+            return recording;
         }, token);
     }
 

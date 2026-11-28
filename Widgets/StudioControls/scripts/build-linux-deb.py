@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_core_host import publish as publish_host
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((PROJECT_ROOT / "Linux/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 PACKAGE = "studio-controls"
 PREFIX = Path("usr/lib/studio-controls")
 ASSET_NAMES = (
@@ -56,11 +57,9 @@ RUNTIME_FILES = (
     "lab_catalog.py",
     "lab_titles.py",
     "studio_bridge.py",
-    "panel_config.py",
     "panel_theme.py",
     "presenter_timer.py",
     "screen_framing.py",
-    "timer_options.py",
     "studio_paths.py",
     "workflow_dialogs.py",
     "workflow_panel.py",
@@ -122,7 +121,7 @@ def _validate_metadata(version, epoch, maintainer):
 
 
 def stage_package(
-    destination, *, project=PROJECT_ROOT, version="0.3.1", epoch=0, maintainer="Umberto Giacobbi"
+    destination, *, project=PROJECT_ROOT, version=VERSION, epoch=0, maintainer="Umberto Giacobbi"
 ):
     """Create a fresh package tree; never inspect or modify installed application data."""
     _validate_metadata(version, epoch, maintainer)
@@ -209,7 +208,7 @@ Description: native control desk for local OBS Studio demonstrations
 
 
 def build(
-    *, project=PROJECT_ROOT, output_dir=None, version="0.3.1", epoch=0, maintainer="Umberto Giacobbi", channel="local"
+    *, project=PROJECT_ROOT, output_dir=None, version=VERSION, epoch=0, maintainer="Umberto Giacobbi", channel="local"
 ):
     _validate_metadata(version, epoch, maintainer)
     executable = shutil.which("dpkg-deb")
@@ -285,9 +284,7 @@ def build(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    with (PROJECT_ROOT / "Linux/pyproject.toml").open("rb") as stream:
-        default_version = tomllib.load(stream)["project"]["version"]
-    parser.add_argument("--version", default=default_version)
+    parser.add_argument("--version", default=VERSION)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--channel", choices=("local", "public"), default="local")
     parser.add_argument("--epoch", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH", "0")))

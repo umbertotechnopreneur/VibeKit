@@ -23,6 +23,22 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
     private string? cueId;
     private RecordingTarget? target;
     private long preflight;
+    private long commandEpoch;
+
+    private long presentationRevision;
+
+    internal object? Presentation(string command)
+    {
+        // Timing ticks only update the player projection returned to GTK. Command availability
+        // changes on OBS observations, admission, completion or failure, not on every timer tick.
+        if (command.StartsWith("player", StringComparison.Ordinal)) return null;
+        lock (modelLock)
+        {
+            var commands = Enumerable.Range(0, 16).Select(mask =>
+                model.Commands((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0)).ToArray();
+            return new { revision = ++presentationRevision, snapshot = model.Snapshot, commands };
+        }
+    }
 
     internal object Snapshot()
     {
@@ -37,10 +53,20 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
         bool Flag(string key) => args.GetProperty(key).GetBoolean();
         T Value<T>(string key) => args.GetProperty(key).Deserialize<T>(Program.Json) ?? throw new ArgumentException(key);
 
+        long admittedEpoch;
+        bool mutation = request.Command is "scene" or "start" or "pause" or "mute" or "blur" or "blurIntensity"
+            or "vignette" or "frame" or "applyProject" or "cueStart" or "workflowSwitch";
+        if (request.Command == "loadPreferences") return model.LoadPreferences(Text("path"));
+        if (request.Command == "saveTimer") return await model.SaveTimerAsync(Value<TimerSettings>("timer"), token);
+        if (request.Command == "savePreset") return await model.SavePresetAsync(Text("name"), Value<Framing>("frame"), token);
+        if (request.Command == "selectWorkflow") return model.SelectWorkflow(args.GetProperty("id").GetString());
         if (request.Command == "libraryLoad") return model.LoadLibrary(Text("path"), Text("name"));
         if (request.Command == "librarySave") return await model.SaveLibraryAsync(Value<WorkflowLibrary>("library"), token);
         lock (modelLock)
         {
+            admittedEpoch = commandEpoch;
+            if (mutation && model.Snapshot.StopPending)
+                throw new InvalidOperationException("Stop takes priority over this command.");
             var player = model.Player;
             switch (request.Command)
             {
@@ -54,8 +80,10 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
                     return model.Snapshot;
                 case "failTestStop" when synthetic: model.FailStop(Flag("uncertain")); return model.Snapshot;
                 case "snapshot": return model.Snapshot;
-                case "requestStop": return model.TryRequestStop();
-                case "setLibrary": model.SetLibrary(Value<WorkflowLibrary>("library")); return model.Snapshot;
+                case "requestStop":
+                    if (!model.TryRequestStop()) return false;
+                    commandEpoch++;
+                    return true;
                 case "setProject": model.SetProject(Value<ProjectSettings>("project")); return model.Snapshot;
                 case "playerStart": player.Start(Value<Workflow>("workflow"), Flag("live")); break;
                 case "playerFree": player.StartFree(Number("seconds")); break;
@@ -78,10 +106,20 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
                 return new { player.Mode, player.State, player.Index, player.RemainingSeconds,
                     player.TotalRemainingSeconds, player.Reason, player.Ticket, player.Current };
         }
-        await operations.WaitAsync(token);
         bool stopping = request.Command == "stop";
+        try { await operations.WaitAsync(token); }
+        catch (OperationCanceledException) when (stopping)
+        {
+            model.FailStop(false);
+            throw;
+        }
         try
         {
+            // A request may have been queued before Stop and acquire the slot after Stop
+            // has already finished. Its admission epoch prevents sending that stale mutation.
+            lock (modelLock)
+                if (mutation && (admittedEpoch != commandEpoch || model.Snapshot.StopPending))
+                    throw new InvalidOperationException("Stop superseded the queued command.");
             if (synthetic) throw new InvalidOperationException("Synthetic mode does not contact OBS.");
             if (request.Command == "connect")
             {
@@ -100,13 +138,7 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
                 case "scene": result = await obs.SetSceneAsync(Text("name"), token); break;
                 case "start": result = await obs.SetRecordingAsync(true, token); break;
                 case "stop":
-                    lock (modelLock)
-                    {
-                        if (model.Snapshot.StopPhase != StopPhase.Requested)
-                            throw new InvalidOperationException("A new Stop request is required.");
-                        model.MarkStopSent();
-                    }
-                    result = await obs.SetRecordingAsync(false, token);
+                    result = await model.ExecuteRequestedStopAsync(obs, token);
                     break;
                 case "pause": result = await obs.SetPausedAsync(Flag("paused"), token); break;
                 case "mute": result = await obs.SetAudioMutedAsync(Text("name"), Flag("muted"), token); break;
@@ -136,22 +168,19 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
                     var available = await obs.GetWorkflowScenesAsync(token, scenes, Value<string[]>("transitions"));
                     for (int i = 0; i < scenes.Length; i++)
                         if (!available.Contains(scenes[i])) throw new MissingSceneException(scenes[i], i);
-                    var status = await obs.GetStatusAsync(token);
-                    lock (modelLock) model.Observe(status);
-                    return new { session, status.SceneName, status.IsRecording };
+                    var start = obs.CheckedWorkflowStart;
+                    return new { session, sceneName = start.Scene, isRecording = start.Recording };
                 case "workflowSwitch":
                     if (args.GetProperty("session").GetInt64() != preflight)
                         throw new InvalidOperationException("Check the workflow again.");
-                    await obs.SetWorkflowSceneAsync(Text("scene"), Text("expected"), token, Text("transition"));
-                    result = await obs.GetStatusAsync(token);
-                    if (!result.IsFresh || !result.ConnectionAvailable || result.SceneName != Text("scene"))
-                        throw new InvalidOperationException("OBS did not confirm the workflow scene.");
-                    break;
+                    string scene = Text("scene");
+                    bool recording = await obs.SetWorkflowSceneAsync(scene, Text("expected"), token, Text("transition"));
+                    return new { sceneName = scene, isRecording = recording };
                 default: throw new InvalidOperationException("Unknown application command.");
             }
             lock (modelLock)
             {
-                if (stopping) model.FinishStop(result); else model.Observe(result);
+                if (!stopping) model.Observe(result);
                 return new { status = result, liveSnapshot = model.Snapshot };
             }
         }
@@ -159,7 +188,6 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
         {
             lock (modelLock)
             {
-                if (stopping) model.FailStop(e is ObsConnectionException { RequestSent: true } or OperationCanceledException);
                 if (e is ObsConnectionException) model.Disconnect();
             }
             if (e is ObsConnectionException)

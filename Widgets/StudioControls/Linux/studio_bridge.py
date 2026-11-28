@@ -10,7 +10,6 @@ from itertools import count
 from pathlib import Path
 from uuid import uuid4
 
-from workflows import StudioLibrary as StudioLibrary
 
 
 RUNTIME_HELP = (
@@ -43,6 +42,7 @@ class Bridge:
         self._pending = {}
         self._process = None
         self._closed = False
+        self.presentation = {}
 
     def _start(self):
         root = Path(__file__).resolve().parent.parent
@@ -65,6 +65,9 @@ class Bridge:
             for line in process.stdout:
                 reply = json.loads(line)
                 with self._lock:
+                    view = reply.get("presentation")
+                    if view and view["revision"] > self.presentation.get("revision", 0):
+                        self.presentation = view
                     future = self._pending.pop(reply["id"], None)
                 if future is None:
                     continue
@@ -86,6 +89,7 @@ class Bridge:
             with self._lock:
                 pending, self._pending = self._pending, {}
                 self._closed = True
+                self.presentation = {}
             for future in pending.values():
                 future.set_exception(OBSConnectionError(
                     "The Studio Controls model stopped. Check OBS before restarting. " + RUNTIME_HELP,
@@ -96,7 +100,8 @@ class Bridge:
         with self._lock:
             if self._closed:
                 raise OBSConnectionError("The Studio Controls model is closed.")
-            if self._process is None:
+            cold = self._process is None
+            if cold:
                 self._start()
             request_id = next(self._ids)
             message = json.dumps(dict(id=request_id, command=command, args=args), allow_nan=False)
@@ -107,7 +112,8 @@ class Bridge:
             except OSError as error:
                 self._pending.pop(request_id)
                 raise OBSConnectionError("The model pipe closed.", True) from error
-        deadline = time.monotonic() + 50
+        local = command.startswith("player") or command in {"snapshot", "commands", "cueBegin", "cueCancel"}
+        deadline = time.monotonic() + (.25 if local and not cold else 50)
         cancellation_sent = False
         while True:
             try:
@@ -174,6 +180,17 @@ class OBS:
 
     def select_card_project(self, root, settings):
         self._assets_root, self.title_config = root, settings
+
+    @property
+    def cached_snapshot(self):
+        return self._bridge.presentation.get("snapshot")
+
+    def cached_commands(self, connecting=False, commandBusy=False, takeoverPending=False, countdownPending=False):
+        table = self._bridge.presentation.get("commands")
+        if not table:
+            return {}
+        mask = int(connecting) | int(commandBusy) << 1 | int(takeoverPending) << 2 | int(countdownPending) << 3
+        return table[mask]
 
     def live(self, command, **args):
         return self._bridge.call(command, args)
@@ -256,7 +273,7 @@ class OBS:
             return None
         result = self._obs("workflowSwitch", session=session[1], expected=expected, scene=scene,
                            transition=transition, cancel=cancel)
-        return result["status"]["sceneName"], result["status"]["isRecording"]
+        return result["sceneName"], result["isRecording"]
 
 
 class StudioPlayback:

@@ -6,8 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from studio_bridge import BridgeError, OBS, StudioLibrary, StudioPlayback
-from workflows import new_step
+from studio_bridge import BridgeError, OBS, StudioPlayback
+from workflows import StudioLibrary, new_step
 
 
 class StudioBridgeTests(unittest.TestCase):

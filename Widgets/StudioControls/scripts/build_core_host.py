@@ -25,7 +25,7 @@ def publish(destination, project=PROJECT):
             "dotnet", "publish", "Shared/StudioControls.Host/StudioControls.Host.csproj",
             "-c", "Release", "--no-self-contained", "-p:UseAppHost=false",
             "-p:DebugSymbols=false", "-p:DebugType=None", "-p:ContinuousIntegrationBuild=true",
-            "-o", str(output),
+            "--artifacts-path", str(root / "artifacts/build/gtk-host"), "-o", str(output),
         ], cwd=root, check=True)
         if set(path.name for path in output.iterdir()) != set(FILES):
             raise RuntimeError("Unexpected shared host payload. Inspect the publish output.")

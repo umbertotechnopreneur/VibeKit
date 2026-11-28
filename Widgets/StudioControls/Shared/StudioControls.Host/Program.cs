@@ -28,7 +28,8 @@ internal static class Program
                     ?? throw new InvalidDataException("Missing bridge request.");
                 if (request.Command == "cancel")
                 {
-                    if (requests.TryGetValue(request.Id, out var cancel)) await cancel.CancelAsync();
+                    lock (requests)
+                        if (requests.TryGetValue(request.Id, out var cancel)) cancel.Cancel();
                     continue;
                 }
                 var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -49,7 +50,7 @@ internal static class Program
             try
             {
                 var value = await session.ExecuteAsync(request, source.Token);
-                response = JsonSerializer.Serialize(new { request.Id, value }, Json);
+                response = JsonSerializer.Serialize(new { request.Id, value, presentation = session.Presentation(request.Command) }, Json);
             }
             catch (Exception e)
             {
@@ -57,9 +58,9 @@ internal static class Program
                     error = e.GetType().Name, message = e.Message,
                     missingScene = (e as MissingSceneException)?.Scene, stepIndex = (e as MissingSceneException)?.StepIndex,
                     requestSent = e is ObsConnectionException { RequestSent: true },
-                    liveSnapshot = session.Snapshot() }, Json);
+                    liveSnapshot = session.Snapshot(), presentation = session.Presentation(request.Command) }, Json);
             }
-            finally { requests.TryRemove(request.Id, out _); }
+            finally { lock (requests) requests.TryRemove(request.Id, out _); }
             await output.WaitAsync();
             try { await Console.Out.WriteLineAsync(response); await Console.Out.FlushAsync(); }
             finally { output.Release(); source.Dispose(); }

@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -12,33 +11,24 @@ namespace OpenAIUsage.Windows;
 
 public sealed partial class MainWindow
 {
-    private const double BrandButtonSize = 64;
-    private const double ManifestoButtonSize = 84;
-    private readonly WrappingPanel strip = new(TileSpacing);
+    private readonly WrappingPanel strip = new(TileSpacing, centerRows: true);
     private readonly FlipTile remaining = new("Allowance remaining", 115, 20, SecondaryText, label: "Allowance left", showAccent: true, worn: true, compactAccent: true);
-    private readonly FlipTile credits = new("Remaining Credits", 108, 20, SecondaryText, sizingCharacters: 7, showAccent: true, worn: true, compactAccent: true);
+    private readonly FlipTile credits = new("Remaining Credits", 108, 20, SecondaryText, sizingCharacters: 7, worn: true);
+    private readonly CreditPercentageTile creditPercentage = new(SecondaryText);
     private readonly FlipTile forecast = new("Time to run out", 152, 20, SecondaryText);
     private readonly FlipTile vouchers = new("Available vouchers", 104, 20, SecondaryText, label: "Vouchers");
     private readonly FlipTile voucherExpiry = new("Next voucher expiry", 160, 20, SecondaryText, sizingCharacters: 11);
     private readonly FlipTile resetClock = new("Auto reset clock", 403, 20, SecondaryText,
         sizingCharacters: "WEDNESDAY 00 SEPTEMBER 00".Length);
     private readonly Stopwatch clockCycle = new();
-    private readonly Button appWebsiteButton = BrandLink(Logo(BrandButtonSize), "Open OpenAI Usage project page", ProjectUrl);
-    private readonly Button manifestoButton = BrandLink(new Image
-    {
-        Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Branding", "VibeWare.png"))),
-        Width = ManifestoButtonSize, Height = ManifestoButtonSize, Stretch = Stretch.Uniform
-    }, "VibeWare manifesto", ManifestoUrl);
-    private readonly Button usageLink = Button("", "Open usage and resets in ChatGPT");
-    private readonly Button forecastLink = Button("", "Open usage and resets in ChatGPT");
-    private readonly Button vouchersButton = Button("", "Show voucher expiration dates");
-    private readonly TextBlock voucherExpirations = Text("", 14);
-    private readonly Button countdownLink = Button("", "Open usage and resets in ChatGPT");
+    private readonly Button usageLink = Button("", "Usage metric");
+    private readonly Button forecastLink = Button("", "Usage metric");
+    private readonly Button vouchersButton = Button("", "Vouchers available");
+    private readonly Button countdownLink = Button("", "Usage metric");
     private readonly HashSet<int> notifiedThresholds = [];
     private readonly HashSet<int> soundedThresholds = [];
     private string? alertWindow;
     private int? creditsAlertThreshold;
-    private decimal highestCreditBalance;
     private bool creditsBelowThreshold;
     private string? resetCalendarText;
 
@@ -48,23 +38,9 @@ public sealed partial class MainWindow
         ConfigureUsageLink(usageLink, remaining);
         ConfigureUsageLink(forecastLink, forecast);
         BuildVoucherButton();
+        DescribeMetric(creditPercentage, CreditPercentageTile.FieldDescription);
 
         ConfigureUsageLink(countdownLink, resetClock);
-    }
-
-    private static Button BrandLink(Image mark, string label, string url)
-    {
-        mark.HorizontalAlignment = HorizontalAlignment.Center;
-        mark.VerticalAlignment = VerticalAlignment.Center;
-        mark.IsHitTestVisible = false;
-        var button = Button(mark, label);
-        button.Width = mark.Width;
-        button.Height = mark.Height;
-        button.Padding = new(0);
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.VerticalContentAlignment = VerticalAlignment.Center;
-        button.Click += (_, _) => OpenLink(url);
-        return button;
     }
 
     private Button BuildVoucherButton()
@@ -74,19 +50,8 @@ public sealed partial class MainWindow
         vouchersButton.MinHeight = 0;
         vouchersButton.MinWidth = 0;
         vouchersButton.VerticalAlignment = VerticalAlignment.Center;
-        vouchersButton.Flyout = new Flyout
-        {
-            Content = new StackPanel
-            {
-                MaxWidth = 340,
-                Spacing = 8,
-                Children =
-                {
-                    Text("Voucher expiration dates", 16, bold: true),
-                    new ScrollViewer { Content = voucherExpirations, MaxHeight = 220 }
-                }
-            }
-        };
+        vouchersButton.IsTabStop = false;
+        vouchersButton.IsHitTestVisible = false;
         return vouchersButton;
     }
 
@@ -97,7 +62,8 @@ public sealed partial class MainWindow
         link.MinHeight = 0;
         link.MinWidth = 0;
         link.VerticalAlignment = VerticalAlignment.Center;
-        link.Click += (_, _) => OpenLink(UsageUrl);
+        link.IsTabStop = false;
+        link.IsHitTestVisible = false;
         return link;
     }
 
@@ -117,21 +83,11 @@ public sealed partial class MainWindow
         string remainingDetail = $"Percentage available in the {SelectedQuotaName}: {allowance}. {state.ResetLabel}";
         DescribeMetric(usageLink, remainingDetail);
         DescribeMetric(forecastLink, $"Estimated time until the {SelectedQuotaName} runs out at your observed usage rate. {state.ForecastDetail}");
-        AutomationProperties.SetName(vouchersButton, $"Vouchers available to use now: {resetCount}. Show voucher expiration dates.");
-        voucherExpirations.Text = state.ResetVoucherCount switch
-        {
-            null => "Voucher balance unavailable.",
-            0 => "No vouchers are available.",
-            _ when state.ResetVoucherExpirations.Count == 0 => "Codex did not provide expiration dates.",
-            _ => string.Join(Environment.NewLine, state.ResetVoucherExpirations.Select((item, index) => $"Voucher {index + 1}: {item.Detail}"))
-        };
-        if (state.CreditsBalance is { } balance && balance > highestCreditBalance)
-            highestCreditBalance = balance;
-        double? creditPercent = state.CreditsBalance is { } currentBalance && highestCreditBalance > 0
-            ? (double)(currentBalance / highestCreditBalance * 100) : null;
+        AutomationProperties.SetName(vouchersButton, $"Vouchers available to use now: {resetCount}.");
+        decimal? percentage = CreditProgress.Percentage(state.CreditsBalance, settings.CreditsAlertThreshold);
         remaining.SetProgress(state.Remaining, ProgressColor(state.Remaining));
-        credits.SetProgress(creditPercent, ProgressColor(creditPercent));
-        DescribeMetric(credits, $"Remaining credits: {state.CreditsLabel}. The bar compares the balance with the highest balance seen since the widget opened.");
+        creditPercentage.Set(percentage, animate);
+        DescribeMetric(credits, $"Remaining credits reported by Codex: {state.CreditsLabel}.");
 
         resetCalendarText = null;
         if (state.ResetCalendarDate?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: 4 } parts)
@@ -166,7 +122,7 @@ public sealed partial class MainWindow
         if (ToolTipService.GetToolTip(element) as string == detail) return;
         ToolTipService.SetToolTip(element, detail);
         if (element is Button)
-            AutomationProperties.SetName(element, detail + " Open usage and resets in ChatGPT.");
+            AutomationProperties.SetName(element, detail);
         else
             AutomationProperties.SetHelpText(element, detail);
     }

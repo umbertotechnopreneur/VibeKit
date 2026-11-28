@@ -2,6 +2,9 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PackagePath)
 $ErrorActionPreference = 'Stop'
+$installer = $database = $view = $session = $row = $null
+try
+{
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $installer.UILevel = 2
 $database = $installer.OpenDatabase([IO.Path]::GetFullPath($PackagePath),0)
@@ -43,3 +46,12 @@ if ($session.EvaluateCondition($condition) -ne 0) { throw '32-bit Windows was in
 Set-SessionProperty 'Installed' '1'
 if ($session.EvaluateCondition($condition) -ne 1) { throw 'Maintenance/removal should remain possible.' }
 Write-Output "Windows prerequisite passed: actual build $actual, seven build cases, architecture and maintenance checks. Safe MSI session only; no installation."
+
+}
+finally {
+    foreach ($object in @($session, $row, $view, $database, $installer)) {
+        if ($null -ne $object -and [Runtime.InteropServices.Marshal]::IsComObject($object)) {
+            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($object)
+        }
+    }
+}

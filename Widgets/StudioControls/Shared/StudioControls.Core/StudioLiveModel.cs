@@ -59,7 +59,19 @@ public sealed partial class StudioLiveModel
         }
         finally { libraryWrites.Release(); }
     }
-    public void SetProject(ProjectSettings? value) => Project = value;
+    public ProjectSettings LoadProject(string path, string defaultName)
+    {
+        var loaded = File.Exists(path) ? SettingsStore.Load<ProjectSettings>(path)
+            : new ProjectSettings { Name = defaultName };
+        SetProject(loaded);
+        return loaded;
+    }
+
+    public void SetProject(ProjectSettings? value)
+    {
+        value?.Validate();
+        Project = value;
+    }
     public StudioStatus? Status { get { lock (gate) return status; } }
     private bool Pending => phase is StopPhase.Requested or StopPhase.Sent;
     private bool CanStop => !Pending && status is { ConnectionAvailable: true, IsRecording: true } &&

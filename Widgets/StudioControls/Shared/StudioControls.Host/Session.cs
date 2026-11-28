@@ -56,6 +56,13 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
         long admittedEpoch;
         bool mutation = request.Command is "scene" or "start" or "pause" or "mute" or "blur" or "blurIntensity"
             or "vignette" or "frame" or "applyProject" or "cueStart" or "workflowSwitch";
+        if (request.Command == "loadProject") return model.LoadProject(Text("path"), Text("name"));
+        if (request.Command == "validateProject")
+        {
+            var draft = Value<ProjectSettings>("project");
+            draft.Validate();
+            return draft;
+        }
         if (request.Command == "loadPreferences") return model.LoadPreferences(Text("path"));
         if (request.Command == "saveTimer") return await model.SaveTimerAsync(Value<TimerSettings>("timer"), token);
         if (request.Command == "savePreset") return await model.SavePresetAsync(Text("name"), Value<Framing>("frame"), token);

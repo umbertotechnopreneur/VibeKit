@@ -2,6 +2,12 @@ namespace VibeKit.StudioControls.Core;
 
 public enum StopPhase { Idle, Requested, Sent, Confirmed, Failed, Uncertain }
 
+public sealed record LiveCommands(bool CanCommand, bool CanStart, bool CanPause, bool CanStop,
+    bool CanTakeOver, IReadOnlyDictionary<string, bool> AudioAvailable)
+{
+    public bool CanMute(string input) => CanCommand && AudioAvailable.GetValueOrDefault(input);
+}
+
 public sealed record StudioLiveSnapshot(StudioStatus? Status, bool CanStop, bool StopPending,
     StopPhase StopPhase, string? SavedPath, WorkflowStep? CurrentStep, WorkflowStep? NextStep, int RemainingSeconds);
 
@@ -17,12 +23,63 @@ public sealed class StudioLiveModel
     public WorkflowLibrary? Library { get; private set; }
     public ProjectSettings? Project { get; private set; }
 
+    private string? libraryPath;
+    private readonly SemaphoreSlim libraryWrites = new(1, 1);
+
     public void SetLibrary(WorkflowLibrary? value) => Library = value;
+
+    public WorkflowLibrary LoadLibrary(string path, string name)
+    {
+        // A second open establishes a new disk revision; never race it against a pending edit.
+        if (!libraryWrites.Wait(0)) throw new IOException("The workflow library is being saved.");
+        try
+        {
+            var loaded = WorkflowLibrary.Load(path, name);
+            loaded.Validate();
+            libraryPath = Path.GetFullPath(path);
+            return Library = loaded;
+        }
+        finally { libraryWrites.Release(); }
+    }
+
+    public async Task<WorkflowLibrary> SaveLibraryAsync(WorkflowLibrary candidate, CancellationToken token = default)
+    {
+        if (!await libraryWrites.WaitAsync(0, token).ConfigureAwait(false))
+            throw new IOException("The workflow library is being saved.");
+        try
+        {
+            if (Library is not { } current || libraryPath is null)
+                throw new InvalidOperationException("Open the workflow library before editing.");
+            // GTK sends edits over IPC. Retain the revision loaded by this session, which
+            // is not part of the wire document, so another process cannot be overwritten.
+            var edit = current with { Version = candidate.Version, ActiveProjectId = candidate.ActiveProjectId,
+                Projects = candidate.Projects };
+            await edit.SaveAsync(libraryPath, token).ConfigureAwait(false);
+            return Library = edit;
+        }
+        finally { libraryWrites.Release(); }
+    }
     public void SetProject(ProjectSettings? value) => Project = value;
     public StudioStatus? Status { get { lock (gate) return status; } }
     private bool Pending => phase is StopPhase.Requested or StopPhase.Sent;
     private bool CanStop => !Pending && status is { ConnectionAvailable: true, IsRecording: true } &&
         (phase != StopPhase.Uncertain || status.IsFresh);
+
+    private static readonly IReadOnlyDictionary<string, bool> NoAudio = new Dictionary<string, bool>();
+
+    public LiveCommands Commands(bool connecting = false, bool commandBusy = false,
+        bool takeoverPending = false, bool countdownPending = false)
+    {
+        lock (gate)
+        {
+            bool connected = !connecting && status?.ConnectionAvailable == true;
+            bool takeover = connected && !Pending && !takeoverPending;
+            bool ready = takeover && !commandBusy;
+            return new(ready, ready && !countdownPending && status is { IsRecording: false, IsFresh: true },
+                ready && status?.IsRecording == true, connected && CanStop, takeover,
+                status?.AudioAvailable ?? NoAudio);
+        }
+    }
 
     public StudioLiveSnapshot Snapshot
     {

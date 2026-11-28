@@ -32,6 +32,47 @@ internal static class LiveSessionTests
             throw new Exception("Expected one Stop dispatch and the confirmed file path.");
     }
 
+    internal static async Task SharedLibraryRevisions()
+    {
+        string folder = Directory.CreateTempSubdirectory("studio-live-library-").FullName;
+        try
+        {
+            var first = new StudioLiveModel();
+            var second = new StudioLiveModel();
+            string path = Path.Combine(folder, "workflows.json");
+            var original = first.LoadLibrary(path, "First");
+            await first.SaveLibraryAsync(original);
+            var stale = second.LoadLibrary(path, "Ignored");
+            var changed = original with { Projects = [original.Projects[0] with { Name = "Revised" }] };
+            await first.SaveLibraryAsync(changed);
+            try { await second.SaveLibraryAsync(stale); }
+            catch (IOException)
+            {
+                if (second.Library != stale || first.Library!.Projects.Single().Name != "Revised")
+                    throw new Exception("A rejected edit changed the shared session.");
+                return;
+            }
+            throw new Exception("An out-of-date library editor overwrote another session.");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    internal static Task CommandAvailability()
+    {
+        var model = new StudioLiveModel();
+        if (model.Commands().CanCommand) throw new Exception("Offline commands must be unavailable.");
+        model.Observe(new StudioStatus { IsRecording = true,
+            AudioAvailable = new Dictionary<string, bool> { ["Mic/Aux"] = true } });
+        if (model.Commands(commandBusy: true) is not { CanStop: true, CanTakeOver: true, CanCommand: false })
+            throw new Exception("Stop must remain available while a command is in flight.");
+        if (!model.Commands().CanMute("Mic/Aux") || model.Commands().CanMute("Unknown input"))
+            throw new Exception("Audio controls must reflect OBS capabilities.");
+        model.TryRequestStop();
+        if (model.Commands() is not { CanStop: false, CanStart: false, CanCommand: false, CanTakeOver: false })
+            throw new Exception("Ordinary commands must yield to a pending Stop.");
+        return Task.CompletedTask;
+    }
+
     internal static Task DisconnectAfterSend()
     {
         var model = new StudioLiveModel();

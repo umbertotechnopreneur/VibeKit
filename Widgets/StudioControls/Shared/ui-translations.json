@@ -5189,6 +5189,186 @@
       "정보",
       "关于",
       "このアプリについて"
+    ],
+    "Live desk": [
+      "Regia live",
+      "Live desk",
+      "Bàn điều khiển trực tiếp",
+      "Régie en direct",
+      "Live-Regie",
+      "라이브 제어실",
+      "直播控制台",
+      "ライブ操作卓"
+    ],
+    "On air": [
+      "In onda",
+      "On air",
+      "Đang phát",
+      "À l’antenne",
+      "Auf Sendung",
+      "방송 중",
+      "播出中",
+      "本番中"
+    ],
+    "Hide video": [
+      "Nascondi video",
+      "Hide video",
+      "Ẩn hình ảnh",
+      "Masquer la vidéo",
+      "Video ausblenden",
+      "영상 숨기기",
+      "隐藏视频",
+      "映像を隠す"
+    ],
+    "Check workflow": [
+      "Verifica scaletta",
+      "Check workflow",
+      "Kiểm tra kịch bản",
+      "Vérifier le déroulé",
+      "Ablauf prüfen",
+      "진행 순서 확인",
+      "检查流程",
+      "進行を確認"
+    ],
+    "Workflow ready": [
+      "Scaletta pronta",
+      "Workflow ready",
+      "Kịch bản đã sẵn sàng",
+      "Déroulé prêt",
+      "Ablauf bereit",
+      "진행 준비 완료",
+      "流程已就绪",
+      "進行の準備完了"
+    ],
+    "Recording stopped": [
+      "Registrazione fermata",
+      "Recording stopped",
+      "Đã dừng ghi",
+      "Enregistrement arrêté",
+      "Aufnahme beendet",
+      "녹화 중지됨",
+      "录制已停止",
+      "録画を停止しました"
+    ],
+    "Stop outcome unknown · check OBS": [
+      "Esito dello stop sconosciuto · controlla OBS",
+      "Stop outcome unknown · check OBS",
+      "Chưa rõ kết quả dừng ghi · kiểm tra OBS",
+      "Arrêt non confirmé · vérifier OBS",
+      "Stopp unbestätigt · OBS prüfen",
+      "중지 확인 불가 · OBS 확인",
+      "停止结果未知 · 请检查 OBS",
+      "停止結果不明 · OBS を確認"
+    ],
+    "Stop was not sent.": [
+      "Il comando di arresto non è stato inviato.",
+      "Stop was not sent.",
+      "Chưa gửi lệnh dừng.",
+      "La commande d’arrêt n’a pas été envoyée.",
+      "Stoppbefehl wurde nicht gesendet.",
+      "중지 명령을 보내지 않았습니다.",
+      "未发送停止命令。",
+      "停止コマンドは送信されませんでした。"
+    ],
+    "Microphone open": [
+      "Microfono aperto",
+      "Microphone open",
+      "Micrô đang bật",
+      "Micro ouvert",
+      "Mikrofon offen",
+      "마이크 켜짐",
+      "麦克风已开启",
+      "マイクはオン"
+    ],
+    "Microphone muted": [
+      "Microfono disattivato",
+      "Microphone muted",
+      "Micrô đã tắt tiếng",
+      "Micro coupé",
+      "Mikrofon stumm",
+      "마이크 음소거",
+      "麦克风已静音",
+      "マイクはミュート"
+    ],
+    "Unknown": [
+      "Sconosciuto",
+      "Unknown",
+      "Chưa rõ",
+      "Inconnu",
+      "Unbekannt",
+      "알 수 없음",
+      "未知",
+      "不明"
+    ],
+    "Review step": [
+      "Vai al passo",
+      "Review step",
+      "Xem lại bước",
+      "Revoir l’étape",
+      "Schritt prüfen",
+      "단계 확인",
+      "查看步骤",
+      "ステップを確認"
+    ],
+    "Stop sent · waiting for OBS": [
+      "Arresto inviato · attendo OBS",
+      "Stop sent · waiting for OBS",
+      "Đã gửi lệnh dừng · đang chờ OBS",
+      "Arrêt envoyé · en attente d’OBS",
+      "Stopp gesendet · warte auf OBS",
+      "중지 전송됨 · OBS 응답 대기",
+      "已发送停止命令 · 等待 OBS",
+      "停止を送信 · OBS の応答待ち"
+    ],
+    "Stop failed · check OBS": [
+      "Arresto fallito · controlla OBS",
+      "Stop failed · check OBS",
+      "Dừng ghi thất bại · kiểm tra OBS",
+      "Échec de l’arrêt · vérifier OBS",
+      "Stopp fehlgeschlagen · OBS prüfen",
+      "중지 실패 · OBS 확인",
+      "停止失败 · 请检查 OBS",
+      "停止失敗 · OBS を確認"
+    ],
+    "Microphone unavailable": [
+      "Microfono non disponibile",
+      "Microphone unavailable",
+      "Micrô không khả dụng",
+      "Micro indisponible",
+      "Mikrofon nicht verfügbar",
+      "마이크 사용 불가",
+      "麦克风不可用",
+      "マイクを使用できません"
+    ],
+    "Run workflow checks without switching scenes or starting recording.": [
+      "Verifica la scaletta mantenendo la scena e lo stato della registrazione.",
+      "Run workflow checks without switching scenes or starting recording.",
+      "Kiểm tra kịch bản mà không chuyển cảnh hoặc bắt đầu ghi.",
+      "Vérifie le déroulé sans changer de scène ni lancer l’enregistrement.",
+      "Prüft den Ablauf ohne Szenenwechsel oder Aufnahmestart.",
+      "장면을 전환하거나 녹화를 시작하지 않고 진행 순서를 확인합니다.",
+      "检查流程，不切换场景或开始录制。",
+      "シーンの切り替えや録画開始をせずに進行を確認します。"
+    ],
+    "Missing scene:": [
+      "Scena mancante:",
+      "Missing scene:",
+      "Thiếu cảnh:",
+      "Scène manquante :",
+      "Fehlende Szene:",
+      "누락된 장면:",
+      "缺少场景：",
+      "見つからないシーン："
+    ],
+    "Stopping recording…": [
+      "Arresto registrazione…",
+      "Stopping recording…",
+      "Đang dừng ghi…",
+      "Arrêt de l’enregistrement…",
+      "Aufnahme wird beendet…",
+      "녹화 중지 중…",
+      "正在停止录制…",
+      "録画を停止中…"
     ]
   }
 }

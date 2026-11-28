@@ -36,9 +36,18 @@ public sealed partial class MainWindow
         controls.Children.Add(deskHideVideo);
         panel.Children.Add(Card(controls, deskMic));
 
-        var preparation = new ActionStrip();
+        var preparation = Row();
         Help(checkWorkflow, "Run workflow checks without switching scenes or starting recording.");
-        checkWorkflow.Click += async (_, _) => await StartWorkflowAsync(true, checkOnly: true);
+        checkWorkflow.Click += async (_, _) =>
+        {
+            await StartWorkflowAsync(true, checkOnly: true);
+            if (closed || !ReferenceEquals(navigation.SelectedItem, deskPage) || checkResult.Visibility != Visibility.Visible) return;
+            if (reviewStep.Visibility == Visibility.Visible) reviewStep.Focus(FocusState.Programmatic);
+            root.UpdateLayout();
+            // The check result is the last card. Scroll only for this explicit action.
+            var scroll = (ScrollViewer)deskPage.Tag;
+            scroll.ChangeView(null, scroll.ScrollableHeight, null, disableAnimation: true);
+        };
         reviewStep.Click += async (_, _) =>
         {
             if (CurrentWorkflow is not { } flow || flow != checkedFlow || missingStep < 0 || missingStep >= flow.Steps.Length) return;

@@ -14,6 +14,7 @@ public sealed partial class MainWindow
     {
         if (!UiSmoke.Enabled || service is not null || client is not null)
             throw new InvalidOperationException("An isolated transport is required.");
+        var previousSize = AppWindow.ClientSize;
         var fake = new LiveDeskTestClient();
         var recording = new StudioStatus
         {
@@ -25,6 +26,8 @@ public sealed partial class MainWindow
         {
             service = new StudioService(fake);
             SetState(recording);
+            double scale = root.XamlRoot.RasterizationScale;
+            AppWindow.ResizeClient(new((int)(730 * scale), (int)(540 * scale)));
             navigation.SelectedItem = deskPage;
             await UiSmoke.WaitForAsync(() => deskMic.IsLoaded && deskMic.ActualWidth > 0);
             if (onAirScene.Text != SceneTitle(recording.SceneName) || deskMic.Text != localization.Text("Microphone open"))
@@ -35,8 +38,31 @@ public sealed partial class MainWindow
             if (missingStep != 1 || checkedFlow != CurrentWorkflow || fake.StopCalls != 0 || PlaybackActive)
                 throw new InvalidOperationException("Read-only preflight did not identify the missing second step.");
 
+            var scroll = (ScrollViewer)deskPage.Tag;
+            double actionTop = 0, messageBottom = 0;
+            try
+            {
+                await UiSmoke.WaitForAsync(() =>
+                {
+                    actionTop = reviewStep.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y;
+                    messageBottom = checkResult.TransformToVisual(scroll).TransformPoint(new(0, checkResult.ActualHeight)).Y;
+                    return reviewStep.ActualWidth > 0 && checkResult.ActualHeight > 0 &&
+                        actionTop >= -1 && messageBottom <= scroll.ActualHeight + 1;
+                });
+            }
+            catch (OperationCanceledException error)
+            {
+                if (UiSmoke.PreviewDirectory is { } failed)
+                    await SaveElementAsync(root, failed, "live-desk-layout-failure.png");
+                throw new InvalidOperationException($"Preflight layout: action={actionTop}/{reviewStep.ActualWidth}, " +
+                    $"message={messageBottom}/{checkResult.ActualHeight}, scroll={scroll.VerticalOffset}/{scroll.ScrollableHeight}, viewport={scroll.ActualHeight}.", error);
+            }
             if (UiSmoke.PreviewDirectory is { } previews)
+            {
+                AppWindow.ResizeClient(new((int)(1100 * scale), (int)(800 * scale)));
+                await Task.Delay(420);
                 await SaveElementAsync(root, previews, "live-desk-preflight.png");
+            }
 
             ContentDialog? editStep = null;
             UiSmoke.Invoke(reviewStep);
@@ -88,6 +114,7 @@ public sealed partial class MainWindow
         }
         finally
         {
+            AppWindow.ResizeClient(previousSize);
             service = null;
             liveModel.Disconnect();
             UpdateEnabled(false);

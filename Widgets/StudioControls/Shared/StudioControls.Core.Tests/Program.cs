@@ -4,6 +4,7 @@ using VibeKit.StudioControls.Core;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("both native library editors use immutable draft edits and independent copies", LibraryDraftTests.Edits),
     ("shared timer and screen slot edits across sessions", OperationalPreferencesTests.Persistence),
     ("shared active workflow selection survives removal", OperationalPreferencesTests.ActiveSelection),
     ("both editors protect the same library revision", LiveSessionTests.SharedLibraryRevisions),

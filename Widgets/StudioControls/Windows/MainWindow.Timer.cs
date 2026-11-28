@@ -299,7 +299,7 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("The workflow editor did not preserve the sequence.");
         if (UiSmoke.PreviewDirectory is { } directory)
             await SaveElementAsync(root, directory, "workflow-editor.png");
-        var libraryDialog = new LibraryDialog(this, saved, saved.Projects.Single(), saved.Projects.Single().Workflows.Single());
+        var libraryDialog = new LibraryDialog(this, saved, saved.Projects.Single().Workflows.Single());
         await UiSmoke.CheckLibraryDialogAsync(libraryDialog.Dialog, localization, () => libraryDialog.Draft);
         await StartWorkflowAsync(false);
         if (timerWindow is null || player.State != WorkflowState.Running || player.Index != 0 || highlightedIndex != 0)

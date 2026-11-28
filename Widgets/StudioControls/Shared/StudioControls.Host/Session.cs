@@ -70,6 +70,13 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
         if (request.Command == "savePreset") return await model.SavePresetAsync(Text("name"), Value<Framing>("frame"), token);
         if (request.Command == "selectWorkflow") return model.SelectWorkflow(args.GetProperty("id").GetString());
         if (request.Command == "libraryLoad") return model.LoadLibrary(Text("path"), Text("name"));
+        if (request.Command == "libraryEdit")
+        {
+            var draft = LibraryDraft.Open(Value<WorkflowLibrary>("library"),
+                args.TryGetProperty("workflowId", out var selected) ? selected.GetString() : null);
+            var edited = draft.Apply(Value<LibraryEdit>("edit"));
+            return new { edited.Library, edited.WorkflowId };
+        }
         if (request.Command == "librarySave") return await model.SaveLibraryAsync(Value<WorkflowLibrary>("library"), token);
         lock (modelLock)
         {

@@ -10,14 +10,6 @@ def new_step(scene, seconds=15, note="", transition="default"):
     return dict(id=str(uuid4()), scene=scene, seconds=seconds, note=note, transition=transition)
 
 
-def _workflow(name):
-    return dict(id=str(uuid4()), name=name, targetSeconds=180, steps=[])
-
-
-def _project(key, name):
-    return dict(id=key, name=name, workflows=[_workflow("Workflow 1")])
-
-
 class StudioLibrary:
     def __init__(self, path, name, *, bridge):
         self.bridge = bridge
@@ -36,57 +28,45 @@ class StudioLibrary:
     def project(self):
         return next(p for p in self.data["projects"] if p["id"] == self.data["activeProjectId"])
 
-    def select_project(self, project_id):
-        self.data["activeProjectId"] = project_id
+    def _edit(self, kind, **arguments):
+        # GTK commits each confirmed dialog action immediately. WinUI applies this same
+        # edit to an in-memory draft until the operator accepts the enclosing dialog.
+        try:
+            result = self.bridge.live("libraryEdit", library=self.data, edit=dict(kind=kind, **arguments))
+        except (ValueError, OSError, TypeError):
+            self.data = deepcopy(self._saved)
+            raise
+        self.data = result["library"]
         self.save()
+        return result["workflowId"]
+
+    def select_project(self, project_id):
+        self._edit("selectProject", id=project_id)
 
     def create_project(self, name):
-        project = _project(str(uuid4()), name)
-        self.data["projects"].append(project)
-        self.select_project(project["id"])
-        return project
-
-    @staticmethod
-    def _find(entries, entry_id):
-        for entry in entries:
-            if entry["id"] == entry_id:
-                return entry
-        raise ValueError("The selected project or workflow no longer exists.")
+        self._edit("createProject", name=name)
+        return self.project
 
     def rename_project(self, project_id, name):
-        self._find(self.data["projects"], project_id)["name"] = name
-        self.save()
+        self._edit("renameProject", id=project_id, name=name)
 
     def remove_project(self, project_id):
-        projects = self.data["projects"]
-        if len(projects) <= 1:
-            raise ValueError("Keep at least one project.")
-        projects.remove(self._find(projects, project_id))
-        if self.data["activeProjectId"] == project_id:
-            self.data["activeProjectId"] = projects[0]["id"]
-        self.save()
+        self._edit("removeProject", id=project_id)
 
-    def create_workflow(self, name, source=None):
-        workflow = _workflow(name)
+    def create_workflow(self, name, source=None, *, target_seconds=...):
+        arguments = dict(name=name)
+        if target_seconds is not ...:
+            arguments.update(setTarget=True, targetSeconds=target_seconds)
         if source is not None:
-            workflow["targetSeconds"] = source["targetSeconds"]
-            workflow["steps"] = [
-                new_step(
-                    step["scene"], step["seconds"], step["note"], step.get("transition", "default")
-                )
-                for step in source["steps"]
-            ]
-        self.project["workflows"].append(workflow)
-        self.save()
-        return workflow
+            arguments["id"] = source["id"]
+        workflow_id = self._edit("duplicateWorkflow" if source is not None else "createWorkflow", **arguments)
+        return next(w for w in self.project["workflows"] if w["id"] == workflow_id)
 
-    def rename_workflow(self, workflow_id, name):
-        self._find(self.project["workflows"], workflow_id)["name"] = name
-        self.save()
+    def rename_workflow(self, workflow_id, name, *, target_seconds=...):
+        arguments = dict(id=workflow_id, name=name)
+        if target_seconds is not ...:
+            arguments.update(setTarget=True, targetSeconds=target_seconds)
+        self._edit("renameWorkflow", **arguments)
 
     def remove_workflow(self, workflow_id):
-        workflows = self.project["workflows"]
-        if len(workflows) <= 1:
-            raise ValueError("Keep at least one workflow in this project.")
-        workflows.remove(self._find(workflows, workflow_id))
-        self.save()
+        self._edit("removeWorkflow", id=workflow_id)

@@ -10,7 +10,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 FILES = (
     "StudioControls.Host.dll",
     "StudioControls.Core.dll",
-    "StudioControls.Host.runtimeconfig.json",
+    "StudioControls.Host.runtimeconfig.json", "Serilog.dll", "Serilog.Sinks.File.dll",
     "StudioControls.Host.deps.json",
 )
 

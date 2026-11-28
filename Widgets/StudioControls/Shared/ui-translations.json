@@ -5379,6 +5379,176 @@
       "프로젝트 설정을 읽을 수 없습니다.",
       "无法读取项目设置。",
       "プロジェクト設定を読み込めませんでした。"
+    ],
+    "Part of the VibeWare movement": [
+      "Parte del movimento VibeWare",
+      "Part of the VibeWare movement",
+      "Một phần của phong trào VibeWare",
+      "Membre du mouvement VibeWare",
+      "Teil der VibeWare-Bewegung",
+      "VibeWare 운동의 일부",
+      "VibeWare 运动的一部分",
+      "VibeWare ムーブメントの一員"
+    ],
+    "VibeWare manifesto": [
+      "Manifesto VibeWare",
+      "VibeWare manifesto",
+      "Tuyên ngôn VibeWare",
+      "Manifeste VibeWare",
+      "VibeWare-Manifest",
+      "VibeWare 선언문",
+      "VibeWare 宣言",
+      "VibeWare マニフェスト"
+    ],
+    "Connect manually": [
+      "Connetti manualmente",
+      "Connect manually",
+      "Kết nối thủ công",
+      "Se connecter manuellement",
+      "Manuell verbinden",
+      "수동으로 연결",
+      "手动连接",
+      "手動で接続"
+    ],
+    "Manual connection": [
+      "Connessione manuale",
+      "Manual connection",
+      "Kết nối thủ công",
+      "Connexion manuelle",
+      "Manuelle Verbindung",
+      "수동 연결",
+      "手动连接设置",
+      "手動接続"
+    ],
+    "Connect uses the local OBS WebSocket settings.": [
+      "Connetti usa le impostazioni WebSocket di OBS su questo PC.",
+      "Connect uses the local OBS WebSocket settings.",
+      "Kết nối dùng cài đặt WebSocket của OBS trên máy này.",
+      "La connexion utilise les réglages WebSocket locaux d’OBS.",
+      "Verbinden verwendet die lokalen OBS-WebSocket-Einstellungen.",
+      "연결은 이 PC의 OBS WebSocket 설정을 사용합니다.",
+      "连接将使用本机的 OBS WebSocket 设置。",
+      "接続にはこの PC の OBS WebSocket 設定を使用します。"
+    ],
+    "Disconnected from OBS.": [
+      "Disconnesso da OBS.",
+      "Disconnected from OBS.",
+      "Đã ngắt kết nối OBS.",
+      "OBS déconnecté.",
+      "Verbindung zu OBS getrennt.",
+      "OBS 연결이 해제되었습니다.",
+      "已断开与 OBS 的连接。",
+      "OBS から切断しました。"
+    ],
+    "Connected to OBS.": [
+      "Connesso a OBS.",
+      "Connected to OBS.",
+      "Đã kết nối OBS.",
+      "Connecté à OBS.",
+      "Mit OBS verbunden.",
+      "OBS에 연결되었습니다.",
+      "已连接到 OBS。",
+      "OBS に接続しました。"
+    ],
+    "Could not connect. Check OBS WebSocket settings and try again.": [
+      "Connessione non riuscita. Controlla le impostazioni WebSocket di OBS e riprova.",
+      "Could not connect. Check OBS WebSocket settings and try again.",
+      "Không thể kết nối. Kiểm tra cài đặt WebSocket của OBS rồi thử lại.",
+      "Connexion impossible. Vérifiez les réglages WebSocket d’OBS et réessayez.",
+      "Verbindung fehlgeschlagen. Prüfe die OBS-WebSocket-Einstellungen und versuche es erneut.",
+      "연결하지 못했습니다. OBS WebSocket 설정을 확인하고 다시 시도하세요.",
+      "连接失败。请检查 OBS WebSocket 设置后重试。",
+      "接続できませんでした。OBS WebSocket の設定を確認して再試行してください。"
+    ],
+    "In OBS, open Tools → WebSocket Server Settings and enable the server. Then choose Connect.": [
+      "In OBS apri Strumenti → Impostazioni server WebSocket e attiva il server. Poi premi Connetti.",
+      "In OBS, open Tools → WebSocket Server Settings and enable the server. Then choose Connect.",
+      "Trong OBS, mở Công cụ → Cài đặt máy chủ WebSocket và bật máy chủ. Sau đó chọn Kết nối.",
+      "Dans OBS, ouvrez Outils → Paramètres du serveur WebSocket et activez le serveur. Puis choisissez Connecter.",
+      "Öffne in OBS Werkzeuge → WebSocket-Servereinstellungen und aktiviere den Server. Wähle dann Verbinden.",
+      "OBS에서 도구 → WebSocket 서버 설정을 열어 서버를 켠 뒤 연결을 선택하세요.",
+      "在 OBS 中打开工具 → WebSocket 服务器设置并启用服务器，然后选择连接。",
+      "OBS のツール → WebSocket サーバー設定でサーバーを有効にし、接続を選んでください。"
+    ],
+    "Open OBS and enable its WebSocket server, or use Manual connection for portable OBS.": [
+      "Apri OBS e attiva il server WebSocket. Per OBS portatile usa Connessione manuale.",
+      "Open OBS and enable its WebSocket server, or use Manual connection for portable OBS.",
+      "Mở OBS và bật máy chủ WebSocket, hoặc dùng kết nối thủ công cho bản portable.",
+      "Ouvrez OBS et activez le serveur WebSocket, ou utilisez la connexion manuelle pour OBS portable.",
+      "Öffne OBS und aktiviere den WebSocket-Server. Verwende für portables OBS die manuelle Verbindung.",
+      "OBS를 열고 WebSocket 서버를 켜세요. 포터블 OBS는 수동 연결을 사용하세요.",
+      "打开 OBS 并启用 WebSocket 服务器。便携版 OBS 请使用手动连接。",
+      "OBS を開いて WebSocket サーバーを有効にしてください。ポータブル版は手動接続を使用してください。"
+    ],
+    "OBS requires a WebSocket password. Set it in OBS or use Manual connection.": [
+      "OBS richiede una password WebSocket. Impostala in OBS o usa Connessione manuale.",
+      "OBS requires a WebSocket password. Set it in OBS or use Manual connection.",
+      "OBS yêu cầu mật khẩu WebSocket. Đặt trong OBS hoặc dùng kết nối thủ công.",
+      "OBS exige un mot de passe WebSocket. Définissez-le dans OBS ou utilisez la connexion manuelle.",
+      "OBS benötigt ein WebSocket-Passwort. Lege es in OBS fest oder verwende die manuelle Verbindung.",
+      "OBS에 WebSocket 암호가 필요합니다. OBS에서 설정하거나 수동 연결을 사용하세요.",
+      "OBS 需要 WebSocket 密码。请在 OBS 中设置或使用手动连接。",
+      "OBS の WebSocket パスワードを設定するか、手動接続を使用してください。"
+    ],
+    "Could not read OBS connection settings. Check OBS or use Manual connection.": [
+      "Impossibile leggere le impostazioni di OBS. Controlla OBS o usa Connessione manuale.",
+      "Could not read OBS connection settings. Check OBS or use Manual connection.",
+      "Không đọc được cài đặt OBS. Kiểm tra OBS hoặc dùng kết nối thủ công.",
+      "Impossible de lire les réglages OBS. Vérifiez OBS ou utilisez la connexion manuelle.",
+      "OBS-Einstellungen konnten nicht gelesen werden. Prüfe OBS oder verwende die manuelle Verbindung.",
+      "OBS 설정을 읽지 못했습니다. OBS를 확인하거나 수동 연결을 사용하세요.",
+      "无法读取 OBS 设置。请检查 OBS 或使用手动连接。",
+      "OBS 設定を読み取れませんでした。OBS を確認するか、手動接続を使用してください。"
+    ],
+    "Time remaining: {0} s": [
+      "Tempo rimanente: {0} s",
+      "Time remaining: {0} s",
+      "Còn lại: {0} giây",
+      "Temps restant : {0} s",
+      "Verbleibende Zeit: {0} s",
+      "남은 시간: {0}초",
+      "剩余时间：{0} 秒",
+      "残り時間：{0} 秒"
+    ],
+    "OBS connection cancelled.": [
+      "Connessione a OBS annullata.",
+      "OBS connection cancelled.",
+      "Đã hủy kết nối OBS.",
+      "Connexion à OBS annulée.",
+      "Verbindung zu OBS abgebrochen.",
+      "OBS 연결을 취소했습니다.",
+      "已取消连接 OBS。",
+      "OBS への接続をキャンセルしました。"
+    ],
+    "OBS connection timed out": [
+      "Tempo scaduto per la connessione a OBS",
+      "OBS connection timed out",
+      "Hết thời gian kết nối OBS",
+      "Délai de connexion à OBS dépassé",
+      "Zeitlimit für OBS-Verbindung erreicht",
+      "OBS 연결 시간 초과",
+      "OBS 连接超时",
+      "OBS への接続がタイムアウトしました"
+    ],
+    "OBS connection timed out. Check the WebSocket server and try again.": [
+      "Tempo scaduto. Controlla il server WebSocket di OBS e riprova.",
+      "OBS connection timed out. Check the WebSocket server and try again.",
+      "Kết nối OBS hết thời gian. Kiểm tra máy chủ WebSocket rồi thử lại.",
+      "Le délai de connexion à OBS est dépassé. Vérifiez le serveur WebSocket et réessayez.",
+      "Zeitlimit erreicht. Prüfe den OBS-WebSocket-Server und versuche es erneut.",
+      "연결 시간이 초과되었습니다. OBS WebSocket 서버를 확인하고 다시 시도하세요.",
+      "OBS 连接超时。请检查 WebSocket 服务器后重试。",
+      "接続がタイムアウトしました。OBS の WebSocket サーバーを確認して再試行してください。"
+    ],
+    "Could not connect to OBS": [
+      "Connessione a OBS non riuscita",
+      "Could not connect to OBS",
+      "Không thể kết nối OBS",
+      "Connexion à OBS impossible",
+      "Verbindung zu OBS fehlgeschlagen",
+      "OBS에 연결할 수 없습니다",
+      "无法连接 OBS",
+      "OBS に接続できませんでした"
     ]
   }
 }

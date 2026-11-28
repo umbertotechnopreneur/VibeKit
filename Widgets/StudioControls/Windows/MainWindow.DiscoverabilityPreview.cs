@@ -67,10 +67,19 @@ public sealed partial class MainWindow
                         var navigationTop = navigation.TransformToVisual(root).TransformPoint(new(0, 0)).Y;
                         if (bottom > navigationTop + 1)
                             throw new InvalidOperationException("The language picker overlaps the page navigation.");
-                        var hostPoint = host.TransformToVisual(root).TransformPoint(new(0, 0));
-                        var portPoint = port.TransformToVisual(root).TransformPoint(new(0, 0));
-                        if (hostPoint.X >= portPoint.X && Math.Abs(hostPoint.Y - portPoint.Y) < 2)
-                            throw new InvalidOperationException("OBS endpoint fields overlap.");
+                        if (manualConnection.IsExpanded)
+                            throw new InvalidOperationException("Manual OBS settings should start collapsed.");
+                        manualConnection.IsExpanded = true;
+                        try
+                        {
+                            await UiSmoke.WaitForAsync(() => host.IsLoaded && port.ActualWidth > 0);
+                            root.UpdateLayout();
+                            var hostPoint = host.TransformToVisual(root).TransformPoint(new(0, 0));
+                            var portPoint = port.TransformToVisual(root).TransformPoint(new(0, 0));
+                            if (hostPoint.X >= portPoint.X && Math.Abs(hostPoint.Y - portPoint.Y) < 2)
+                                throw new InvalidOperationException("OBS endpoint fields overlap.");
+                        }
+                        finally { manualConnection.IsExpanded = false; }
                     }
                     if (page == pages[3] || page == pages[4])
                     {

@@ -6,16 +6,19 @@ public sealed partial class StudioLiveModel
     public async Task<StudioStatus> ExecuteRequestedStopAsync(StudioService service, CancellationToken token)
     {
         MarkStopSent();
+        StudioLog.Event("live", "stop", "dispatch");
         try
         {
             var result = await service.SetRecordingAsync(false, token).ConfigureAwait(false);
             FinishStop(result);
+            StudioLog.Event("live", "stop", Snapshot.StopPhase.ToString(), elapsedMs: result.StopReplyMilliseconds);
             return result;
         }
-        catch (ObsRequestException)
+        catch (ObsRequestException error)
         {
             // OBS answered with an explicit rejection. A command was sent and its outcome is known.
             lock (gate) phase = StopPhase.Rejected;
+            StudioLog.Event("live", "stop", "rejected", error);
             throw;
         }
         catch (Exception error)
@@ -23,6 +26,7 @@ public sealed partial class StudioLiveModel
             // ObsClient wraps a timeout or disconnect after the send began with RequestSent=true.
             // A bare cancellation comes from waiting for the service/client slot before dispatch.
             FailStop(error is ObsConnectionException { RequestSent: true });
+            StudioLog.Event("live", "stop", Snapshot.StopPhase.ToString(), error);
             throw;
         }
     }

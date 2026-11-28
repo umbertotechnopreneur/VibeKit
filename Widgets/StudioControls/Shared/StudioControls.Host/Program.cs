@@ -15,6 +15,37 @@ internal static class Program
 
     public static async Task Main(string[] args)
     {
+        if (args is ["--log-stdin", var file] && Path.IsPathFullyQualified(file))
+        {
+            StudioLog.Open(file);
+            try
+            {
+                while (await Console.In.ReadLineAsync() is { } record)
+                {
+                    if (record.Length > 4096) continue;
+                    try
+                    {
+                        var entry = JsonSerializer.Deserialize<NativeLog>(record, Json);
+                        if (entry is { Source.Length: <= 160, Operation.Length: <= 160 })
+                            StudioLog.Native(entry.Level, entry.Source, entry.Operation, entry.ErrorType, entry.ElapsedMs);
+                    }
+                    catch (JsonException) { }
+                }
+            }
+            finally { StudioLog.Close(); }
+            return;
+        }
+        if (args is not ["--synthetic"] && Environment.GetEnvironmentVariable("STUDIO_LOG_DIRECTORY") is { } directory &&
+            Path.IsPathFullyQualified(directory))
+            StudioLog.Open(Path.Combine(directory, "host.log"));
+        StudioLog.Event("host", "startup");
+        try { await RunAsync(args); }
+        catch (Exception error) { StudioLog.Event("host", "ipc", "failed", error); throw; }
+        finally { StudioLog.Event("host", "shutdown"); StudioLog.Close(); }
+    }
+
+    private static async Task RunAsync(string[] args)
+    {
         using var lifetime = new CancellationTokenSource();
         using var output = new SemaphoreSlim(1);
         await using var session = new Session(args is ["--synthetic"]);
@@ -54,6 +85,9 @@ internal static class Program
             }
             catch (Exception e)
             {
+                if (request.Command is "connect" or "stop" or "start" or "pause" or "scene" or "preflight" or "workflowSwitch"
+                    or "librarySave" or "saveTimer" or "savePreset" or "applyProject")
+                    StudioLog.Event("host", request.Command, "failed", e);
                 response = JsonSerializer.Serialize(new { request.Id,
                     error = e.GetType().Name, message = e.Message,
                     missingScene = (e as MissingSceneException)?.Scene, stepIndex = (e as MissingSceneException)?.StepIndex,
@@ -67,5 +101,7 @@ internal static class Program
         }
     }
 }
+
+internal sealed record NativeLog(string Level, string Source, string Operation, string? ErrorType, double? ElapsedMs);
 
 internal sealed record Request(long Id, string Command, JsonElement Args);

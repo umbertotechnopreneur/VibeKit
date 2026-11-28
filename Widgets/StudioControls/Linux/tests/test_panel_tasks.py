@@ -10,6 +10,7 @@ from concurrent.futures import CancelledError, Future
 from pathlib import Path
 import tempfile
 from threading import Event
+from time import monotonic
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
@@ -111,7 +112,7 @@ class Executor:
 
 def load_controller(loop):
     source = Path(__file__).resolve().parents[1] / "controlli-brio.py"
-    tree = ast.parse(source.read_text())
+    tree = ast.parse(source.read_text(encoding="utf-8"))
     controller = next(
         node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "BrioPanel"
     )
@@ -124,6 +125,7 @@ def load_controller(loop):
         "RecordCountdown": RecordCountdown,
         "CancelledError": CancelledError,
         "logger": Mock(),
+        "monotonic": monotonic,
         "prepare_cards": Mock(return_value={"name": "Example"}),
     }
     exec(compile(module, str(source), "exec"), namespace)

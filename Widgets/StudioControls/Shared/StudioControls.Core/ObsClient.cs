@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -82,6 +83,7 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     private long connectionGeneration;
     public long ConnectionGeneration => Interlocked.Read(ref connectionGeneration);
     private bool identified;
+    private string? handshakeStage;
     private volatile bool disposed;
 
     public ObsClient(ObsConnectionSettings settings, Func<IObsTransport>? transportFactory = null, TimeSpan? requestTimeout = null, Action<string>? reportCleanupFailure = null)
@@ -95,11 +97,11 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(requestTimeout));
     }
 
-    public Task ConnectAsync(CancellationToken cancellationToken = default) => ExecuteAsync<object?>(async token =>
+    public Task ConnectAsync(CancellationToken cancellationToken = default, TimeSpan? timeout = null) => ExecuteAsync<object?>(async token =>
     {
         await EnsureConnectedAsync(token).ConfigureAwait(false);
         return null;
-    }, "Connect", cancellationToken);
+    }, "Connect", cancellationToken, timeout);
 
     public Task<JsonElement> CallAsync(string requestType, object? data = null, CancellationToken cancellationToken = default)
     {
@@ -147,21 +149,35 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
         }, requestType, cancellationToken);
     }
 
-    private async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, string operationName, CancellationToken cancellationToken)
+    private async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, string operationName, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        long started = Stopwatch.GetTimestamp();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(requestTimeout);
+        deadline.CancelAfter(timeout ?? requestTimeout);
         // A cancelled waiter must not abort the socket belonging to the active operation.
         await gate.WaitAsync(deadline.Token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            return await operation(deadline.Token).ConfigureAwait(false);
+            var result = await operation(deadline.Token).ConfigureAwait(false);
+            if (!operationName.StartsWith("Get", StringComparison.Ordinal))
+                StudioLog.Event("obs", operationName, "confirmed", elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            return result;
         }
-        catch (ObsRequestException) { throw; }
+        catch (ObsRequestException error)
+        {
+            StudioLog.Event("obs", operationName, "rejected", error, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                debug: operationName.StartsWith("Get", StringComparison.Ordinal));
+            throw;
+        }
         catch (Exception exception) when (IsConnectionFailure(exception))
         {
+            StudioLog.Event("obs", handshakeStage ?? operationName, deadline.IsCancellationRequested
+                ? cancellationToken.IsCancellationRequested ? "cancelled" : "timeout"
+                : exception is ObsConnectionException { RequestSent: true } ? "uncertain" : "connection-lost",
+                exception, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            handshakeStage = null;
             await DiscardTransportAsync().ConfigureAwait(false);
             if (exception is ObsConnectionException) throw;
             throw new ObsConnectionException($"Could not complete OBS {operationName}.", false, exception);
@@ -172,8 +188,10 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     private async Task EnsureConnectedAsync(CancellationToken cancellationToken)
     {
         if (identified) return;
+        handshakeStage = "handshake.socket";
         transport = transportFactory();
         await transport.ConnectAsync(settings.Endpoint, cancellationToken).ConfigureAwait(false);
+        handshakeStage = "handshake.hello";
         using JsonDocument hello = JsonDocument.Parse(await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false));
         if (hello.RootElement.GetProperty("op").GetInt32() != 0)
             throw new InvalidDataException("OBS did not send a websocket v5 greeting.");
@@ -186,12 +204,14 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
             string secret = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(settings.Password + salt)));
             identify["authentication"] = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(secret + challenge)));
         }
+        handshakeStage = "handshake.identify";
         await transport.SendAsync(JsonSerializer.Serialize(new { op = 1, d = identify }), cancellationToken).ConfigureAwait(false);
         using JsonDocument response = JsonDocument.Parse(await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false));
         if (response.RootElement.GetProperty("op").GetInt32() != 2)
             throw new InvalidDataException("OBS did not accept authentication.");
         Interlocked.Increment(ref connectionGeneration);
         identified = true;
+        handshakeStage = null;
     }
 
     private static bool IsConnectionFailure(Exception exception) => exception is ObsConnectionException or

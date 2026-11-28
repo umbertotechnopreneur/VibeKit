@@ -122,7 +122,7 @@ class DebArchiveTests(unittest.TestCase):
         )
         self.assertEqual(sorted(p.name for p in (application / "CoreHost").iterdir()), sorted((
             "StudioControls.Host.dll", "StudioControls.Core.dll", "StudioControls.Host.deps.json",
-            "StudioControls.Host.runtimeconfig.json",
+            "StudioControls.Host.runtimeconfig.json", "Serilog.dll", "Serilog.Sinks.File.dll",
         )))
         self.assertFalse((application / "Linux/_vendor").exists())
         self.assertTrue((self.extracted / "usr/share/doc/studio-controls/copyright").is_file())

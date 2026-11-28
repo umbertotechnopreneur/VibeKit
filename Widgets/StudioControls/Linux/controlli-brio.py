@@ -4,6 +4,7 @@
 import subprocess
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from threading import Event
+from time import monotonic
 
 from studio_bridge import OBS, OBSConnectionError
 from screen_framing import VIGNETTES
@@ -705,7 +706,9 @@ class BrioPanel(Gtk.Application):
         self.stop_in_flight = False
         # Stop completion must not clear the busy flag of another request.
         if result and result.get("stopReplyMilliseconds") is not None:
-            logger.info("OBS Stop reply %.1f ms", result["stopReplyMilliseconds"])
+            elapsed_ms = result["stopReplyMilliseconds"]
+            logger.info("OBS Stop reply %.1f ms", elapsed_ms,
+                        extra={"operation": "obs.stop.receipt_displayed", "elapsed_ms": elapsed_ms})
         if error or result:
             self.obs_result(result, error, "stop_feedback")
         if error and getattr(error, "request_sent", False) and not getattr(error, "live_snapshot", None):
@@ -730,6 +733,11 @@ class BrioPanel(Gtk.Application):
         if self.closing:
             return
 
+        measured = operation in ("render_titles", "camera_action", "export_diagnostics")
+        submitted = monotonic()
+        if measured:
+            logger.info("Local task requested", extra={"operation": f"{operation}.requested"})
+
         def execute():
             if self.closing:
                 raise CancelledError()
@@ -749,7 +757,10 @@ class BrioPanel(Gtk.Application):
                     operation not in ("poll", "camera_poll")
                     or self.task_errors.get(operation) != signature
                 ):
-                    logger.exception("Operation failed: %s", operation)
+                    logger.exception("Operation failed: %s", operation, extra={
+                        "operation": f"{operation}.failed",
+                        "elapsed_ms": (monotonic() - submitted) * 1000,
+                    })
                 self.task_errors[operation] = signature
                 result, error = None, exc
             if not self.closing:
@@ -760,6 +771,11 @@ class BrioPanel(Gtk.Application):
             if not self.closing:
                 if error is None:
                     self.task_errors.pop(operation, None)
+                    if measured:
+                        logger.info("Local task completed", extra={
+                            "operation": f"{operation}.completed",
+                            "elapsed_ms": (monotonic() - submitted) * 1000,
+                        })
                 callback(result, error, operation)
             return GLib.SOURCE_REMOVE
 
@@ -865,9 +881,9 @@ class BrioPanel(Gtk.Application):
         warnings = tuple(result.get("warnings", ()))
         if warnings != self.last_warnings:
             if warnings:
-                logger.warning("OBS capability/status warnings: %s", "; ".join(warnings))
+                logger.warning("OBS capabilities degraded", extra={"operation": "obs.capabilities.degraded"})
             elif self.last_warnings:
-                logger.info("OBS capabilities restored")
+                logger.info("OBS capabilities restored", extra={"operation": "obs.capabilities.restored"})
             self.last_warnings = warnings
         self.obs_warning.set_label(" · ".join(warnings))
         if result.get("outputPath"):

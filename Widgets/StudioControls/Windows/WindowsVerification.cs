@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Security.Cryptography;
+using System.Text.Json;
 using VibeKit.StudioControls.Core;
 
 namespace VibeKit.StudioControls.Windows;
@@ -17,6 +18,14 @@ internal static class WindowsVerification
             var fitted = MainWindow.FitWindow(new(-1280, 40, 1280, 680), int.MaxValue, -80, 960, 900);
             Require(fitted.X == -960 && fitted.Y == 40 && fitted.Width == 960 && fitted.Height == 680,
                 "Window bounds must fit the work area on a repositioned or smaller monitor.");
+            using var configured = JsonDocument.Parse("""{"server_enabled":true,"server_port":4466,"auth_required":true,"server_password":"synthetic"}""");
+            var connection = MainWindow.ParseLocalObsConnection(configured.RootElement);
+            Require(connection.Port == 4466 && connection.Password == "synthetic", "Local OBS settings were not detected.");
+            using var disabled = JsonDocument.Parse("""{"server_enabled":false,"server_port":4455}""");
+            bool blocked = false;
+            try { MainWindow.ParseLocalObsConnection(disabled.RootElement); }
+            catch (InvalidOperationException) { blocked = true; }
+            Require(blocked, "A disabled OBS WebSocket server must prompt the operator.");
             Directory.CreateDirectory(temporary);
             var settings = new PanelSettings { Theme = "Dark", ProtectedPassword = LocalSettings.ProtectPassword("synthetic-test-password") };
             LocalSettings.Save(settings);
@@ -68,10 +77,10 @@ internal static class WindowsVerification
             Diagnostics.Export(exported);
             using (var archive = System.IO.Compression.ZipFile.OpenRead(exported))
             {
-                Require(archive.Entries.All(entry => entry.Name == "environment.txt" || entry.Name.StartsWith("studio.log", StringComparison.Ordinal)), "Diagnostics exported configuration.");
+                Require(archive.Entries.All(entry => entry.Name == "environment.txt" || entry.Name.StartsWith("studio", StringComparison.Ordinal)), "Diagnostics exported configuration.");
                 using var log = new StreamReader(archive.GetEntry("studio.log")!.Open());
                 string text = log.ReadToEnd();
-                Require(text.Contains("caused-by System.IO.IOException", StringComparison.Ordinal), "Diagnostic cause type was lost.");
+                Require(text.Contains("System.IO.IOException", StringComparison.Ordinal), "Diagnostic cause type was lost.");
                 Require(!text.Contains("synthetic private", StringComparison.Ordinal), "Diagnostic messages exposed private details.");
             }
             File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "windows-verification.txt"), "PASS: isolated DPAPI, settings, six GDI+ cards, transparency, failed-render preservation and diagnostic archive. No devices or OBS contacted.\n");
@@ -84,6 +93,7 @@ internal static class WindowsVerification
         }
         finally
         {
+            StudioLog.Close();
             LocalSettings.VerificationDirectory = null;
             try { Directory.Delete(temporary, true); }
             catch (IOException) { }

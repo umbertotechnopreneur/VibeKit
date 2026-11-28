@@ -123,10 +123,10 @@ def _commit_files(updates, cancel_event=None):
                 rollback_failed = True
                 if backup is not None:
                     retained_backups.add(backup)
-                logger.exception("Could not restore %s; recovery backup: %s", path, backup)
+                logger.exception("Project file restore failed", extra={"operation": "project.restore.failed"})
         if rollback_failed:
             raise RuntimeError(
-                "Could not restore all project files; recovery backups are recorded in the log"
+                "Could not restore all project files. Recovery files remain in the project directory."
             ) from None
         raise
     finally:
@@ -136,7 +136,8 @@ def _commit_files(updates, cancel_event=None):
                     temporary.unlink(missing_ok=True)
                 except OSError:
                     logger.warning(
-                        "Could not remove temporary project file %s", temporary, exc_info=True
+                        "Could not remove a temporary project file", exc_info=True,
+                        extra={"operation": "project.cleanup.failed"},
                     )
 
 

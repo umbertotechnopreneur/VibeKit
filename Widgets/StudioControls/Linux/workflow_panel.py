@@ -2,10 +2,12 @@
 
 from copy import deepcopy
 from threading import Event
+from time import monotonic
 
 import gi
 
 from studio_bridge import StudioPlayback, WorkflowTransitionRecoveryError
+from diagnostics import get_logger
 from panel_theme import SCENE_COLORS
 from presenter_timer import PresenterTimer
 from workflow_dialogs import LibraryDialog, step_dialog, workflow_details
@@ -24,6 +26,8 @@ from workflows import new_step
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+logger = get_logger(__name__)
 
 
 class WorkflowPanel:
@@ -316,16 +320,22 @@ class WorkflowPanel:
         card.add_tick_callback(after_layout)
 
     def persist(self):
+        started = monotonic()
         try:
             self.library.save()
             self.notice.set_label("")
             saved = True
         except (ValueError, OSError) as error:
+            logger.exception("Workflow edit could not be saved", extra={"operation": "workflow.edit.failed"})
             self.notice.set_label(str(error))
             saved = False
         self.refresh()
         if saved:
             self.reveal_step(self.selected)
+            logger.info("Workflow edit saved", extra={
+                "operation": "workflow.edit.saved",
+                "elapsed_ms": (monotonic() - started) * 1000,
+            })
         return saved
 
     def insert_scene(self, name, index=None):

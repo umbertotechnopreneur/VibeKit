@@ -184,6 +184,13 @@ public sealed partial class MainWindow : Window
         root.Children.Add(header);
     }
 
+    private readonly TextBlock connectionFeedback = Text("");
+    private readonly Button connectManual = new() { Content = "Connect manually" };
+    private readonly Expander manualConnection = new()
+    {
+        Header = "Manual connection", HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
+
     private FrameworkElement BuildConnection()
     {
         var endpoint = ResponsiveColumns(370,
@@ -199,12 +206,19 @@ public sealed partial class MainWindow : Window
         disconnect.Click += async (_, _) =>
         {
             disconnect.IsEnabled = false;
-            try { await DisconnectAsync(); }
+            try { await DisconnectAsync(); connectionFeedback.Text = "Disconnected from OBS."; }
             catch (Exception error) { Fail("obs.disconnect", error); }
             finally { if (!closed) UpdateEnabled(service is not null && state?.ConnectionAvailable == true); }
         };
         session.Children.Add(disconnect);
-        var connection = Card(Heading("OBS connection"), Text("Enable the WebSocket server in OBS before connecting."), endpoint, credential, session);
+        connectManual.Click += async (_, _) => await ConnectAsync(manual: true);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(connectionFeedback,
+            Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var manualFields = Column(10);
+        foreach (var item in new UIElement[] { endpoint, credential, connectManual }) manualFields.Children.Add(item);
+        manualConnection.Content = manualFields;
+        var connection = Card(Heading("OBS connection"), Text("Connect uses the local OBS WebSocket settings."),
+            session, connectionFeedback, manualConnection);
         var actions = new ActionStrip();
         actions.Children.Add(ActionButton("Export diagnostics…", ExportAsync));
         actions.Children.Add(ActionButton("About", () =>
@@ -416,6 +430,7 @@ public sealed partial class MainWindow : Window
                 await VerifyDiscoverabilityUiAsync();
                 await VerifyWorkflowUiAsync();
                 await VerifyLiveDeskAsync();
+                await VerifyConnectionProgressAsync();
                 UiSmoke.Complete();
             }
             catch (Exception error) { UiSmoke.Fail(error); }

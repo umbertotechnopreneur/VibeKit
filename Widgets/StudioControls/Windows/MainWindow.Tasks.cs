@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.UI.Xaml.Controls;
 using VibeKit.StudioControls.Core;
 
@@ -7,46 +8,79 @@ public sealed partial class MainWindow
 {
     private bool cameraSuspended, manualTakeoverPending;
 
-    private async Task ConnectAsync()
+    private async Task ConnectAsync(bool manual = false)
     {
         if (connecting || commandBusy || stopPending || closed) return;
-        ObsConnectionSettings connection;
-        try
-        {
-            connection = new ObsConnectionSettings(host.Text.Trim(), ParseObsPort(port.Value), password.Password);
-            connection.Validate();
-        }
-        catch (ArgumentException error)
-        {
-            // Invalid form input must not disable Stop on a healthy connection.
-            Fail("obs.settings", error);
-            return;
-        }
+        if (state?.ConnectionAvailable == true) return;
         connecting = true;
-        connect.IsEnabled = false;
+        connect.IsEnabled = connectManual.IsEnabled = false;
+        connectionFeedback.Text = "Connecting to OBS…";
         try
         {
-            await DisconnectAsync();
-            settings.Host = connection.Host; settings.Port = connection.Port;
-            settings.ProtectedPassword = LocalSettings.ProtectPassword(connection.Password);
-            LocalSettings.Save(settings);
-            client = new ObsClient(connection, reportCleanupFailure: operation => Diagnostics.Record(operation));
-            await client.ConnectAsync(lifetime.Token);
-            service = new StudioService(client);
-            SetState(await service.GetStatusAsync(lifetime.Token));
-            if (state?.ConnectionAvailable == true)
+            await ShowConnectionAttemptAsync(async token =>
             {
+                ObsConnectionSettings connection = manual
+                    ? new(host.Text.Trim(), ParseObsPort(port.Value), password.Password)
+                    : ReadLocalObsConnection();
+                connection.Validate();
+
+                await DisconnectAsync();
+                client = new ObsClient(connection, reportCleanupFailure: operation => Diagnostics.Record(operation));
+                await client.ConnectAsync(token, ConnectionTimeout);
+                service = new StudioService(client);
+                var result = await service.GetStatusAsync(token);
+                token.ThrowIfCancellationRequested();
+                if (!result.ConnectionAvailable)
+                    throw new ObsConnectionException("The initial OBS status could not be read.");
+                SetState(result);
                 polling.Start();
-                if (state.Warnings.Count == 0) notice.Text = "Connected. Recording starts only when you press Start recording.";
-            }
+                if (manual)
+                {
+                    settings.Host = connection.Host;
+                    settings.Port = connection.Port;
+                    settings.ProtectedPassword = LocalSettings.ProtectPassword(connection.Password);
+                    SavePreferences();
+                }
+                if (result.Warnings.Count == 0)
+                    notice.Text = "Connected. Recording starts only when you press Start recording.";
+            });
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (Exception error) { Offline(error); }
         finally
         {
             connecting = false;
-            if (!closed) { connect.IsEnabled = true; UpdateEnabled(service is not null && state?.ConnectionAvailable == true); }
+            if (!closed)
+            {
+                connect.IsEnabled = connectManual.IsEnabled = true;
+                UpdateEnabled(service is not null && state?.ConnectionAvailable == true);
+            }
         }
+    }
+
+    private static ObsConnectionSettings ReadLocalObsConnection()
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "obs-studio", "plugin_config", "obs-websocket", "config.json");
+        if (!File.Exists(path))
+            throw new InvalidOperationException("Open OBS and enable its WebSocket server, or use Manual connection for portable OBS.");
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (stream.Length > 64 * 1024) throw new InvalidDataException("OBS settings file is too large.");
+        using var document = JsonDocument.Parse(stream);
+        return ParseLocalObsConnection(document.RootElement);
+    }
+
+    internal static ObsConnectionSettings ParseLocalObsConnection(JsonElement config)
+    {
+        if (config.ValueKind != JsonValueKind.Object) throw new JsonException("Invalid OBS WebSocket settings.");
+        if (!config.TryGetProperty("server_enabled", out var enabled) || enabled.ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("In OBS, open Tools → WebSocket Server Settings and enable the server. Then choose Connect.");
+        if (!config.TryGetProperty("server_port", out var port) || port.ValueKind != JsonValueKind.Number ||
+            !port.TryGetInt32(out int number)) throw new JsonException("Invalid OBS WebSocket port.");
+        if (config.TryGetProperty("auth_required", out var auth) && auth.ValueKind == JsonValueKind.False)
+            return new(Port: number);
+        if (!config.TryGetProperty("server_password", out var secret) || secret.ValueKind != JsonValueKind.String ||
+            secret.GetString() is not { Length: > 0 } password)
+            throw new InvalidOperationException("OBS requires a WebSocket password. Set it in OBS or use Manual connection.");
+        return new(Port: number, Password: password);
     }
 
     private static int ParseObsPort(double value)
@@ -137,6 +171,7 @@ public sealed partial class MainWindow
         if (state?.IsRecording == true) CancelRecordingCue();
         else if (CancelRecordingCue()) return;
         if (closed || service is null || !liveModel.TryRequestStop()) return;
+        Diagnostics.Record("record.stop.requested");
         InterruptLivePlayback("Recording stop requested.");
         pendingEffects.Clear(); effectsTimer.Stop();
         stop.Content = "Stop requested…";
@@ -157,7 +192,7 @@ public sealed partial class MainWindow
             var result = await pending;
             SetState(result);
             if (result.StopReplyMilliseconds is double elapsed)
-                Diagnostics.Record(FormattableString.Invariant($"record.stop.ack_ms={elapsed:0.0}"));
+                Diagnostics.Record("record.stop.acknowledged", elapsedMs: elapsed);
         }
         catch (ObsConnectionException error)
         {
@@ -286,6 +321,7 @@ public sealed partial class MainWindow
         liveModel.Disconnect();
         status.Text = state is null ? "Waiting for OBS · open OBS with WebSocket enabled, then Connect."
             : "OBS connection lost · recording state unconfirmed. Check OBS, then reconnect.";
+        connectionFeedback.Text = "Could not connect. Check OBS WebSocket settings and try again.";
         notice.Text = "Connection error: " + error.Message;
         foreach (var (name, button) in audioButtons) button.Content = name + " · offline";
         UpdateEnabled(false);

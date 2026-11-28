@@ -112,7 +112,8 @@ Scene changes and recording resume remain explicit user actions.
 See Assets/CREDITS.txt at the project root for the reused video and logo sources.
 
 LOCAL DIAGNOSTICS
-Application logs: ~/.local/state/umberto-lab/panel.log, or $XDG_STATE_HOME/umberto-lab/panel.log.
+Application logs are in ~/.local/state/umberto-lab/ or $XDG_STATE_HOME/umberto-lab/.
+GTK uses panel-serilog.log and the OBS model uses host.log.
 The log rotates at 1 MiB and retains three previous files.
 Crash stack reports: crash.log in the same directory, plus one previous bounded report.
 Logs are local. There is no cloud reporting, Crashpad integration or automatic restart.

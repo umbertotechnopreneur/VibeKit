@@ -126,6 +126,7 @@ public sealed partial class MainWindow
                     if (missingStep >= 0)
                         throw new InvalidOperationException(localization.Text("Missing scenes") + " · " + SceneTitle(flow.Steps[missingStep].Scene));
                     checkResult.Text = "Workflow ready";
+                    Diagnostics.Record("workflow.preflight.confirmed");
                 }
                 finally { obsGate.Release(); }
             }

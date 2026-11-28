@@ -46,7 +46,11 @@ public static class Program
                     "Studio Controls", 0x10);
             return 1;
         }
-        finally { if (smokeRequested) UiSmoke.Cleanup(); }
+        finally
+        {
+            VibeKit.StudioControls.Core.StudioLog.Close();
+            if (smokeRequested) UiSmoke.Cleanup();
+        }
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

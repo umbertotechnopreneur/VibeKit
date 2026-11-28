@@ -26,6 +26,9 @@ Umberto Giacobbi. It does not relicense the following materials.
   developed; no affiliation or endorsement is claimed.
 - `Assets/VibeWare-logo.png`: owner-supplied VibeWare branding.
   https://umbertogiacobbi.biz/vibeware/manifesto .
+- Serilog and Serilog.Sinks.File are distributed under the Apache 2.0 license.
+  See the [Serilog source](https://github.com/serilog/serilog) and the
+  [file sink source](https://github.com/serilog/serilog-sinks-file).
 - Pillow, GTK/PyGObject, DejaVu fonts, Microsoft Windows App SDK and .NET are
   separate runtime/build dependencies, under their own licenses. No
   obs-backgroundremoval binary or model is redistributed here.

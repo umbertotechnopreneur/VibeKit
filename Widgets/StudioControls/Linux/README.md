@@ -86,14 +86,17 @@ Logs live in `$XDG_STATE_HOME/umberto-lab`, or `~/.local/state/umberto-lab`
 when that variable is unset. On the present portable installation the home
 directory is on the USB system. No internal-disk storage is selected automatically.
 
-`panel.log` rotates at 1 MiB with three backups. Worker errors retain tracebacks;
-uncaught Python and thread exceptions use the same logger. `crash.log` records
+`panel-serilog.log` records GTK events through Serilog. The shared model writes
+`host.log` in the same directory. Both retain a limited number of rotated logs.
+GTK forwards event names and exception types through a bounded queue so diagnostic
+output cannot delay controls. If the .NET host is unavailable at startup, GTK
+falls back to its rotating `panel.log`. `crash.log` records
 Python stack information for fatal native signals through `faulthandler`; one
 previous crash report, capped at 1 MiB on the next launch, is retained. This is
 local diagnostics, not Crashpad or a full native minidump. Fatal reports cannot
 identify every native failure and no automatic restart follows a crash.
 
-Log operation names and outcomes; add measured durations when profiling a specific issue. Do not log OBS request/response
+Log operation names and outcomes. Add measured durations when profiling a specific issue. Do not log OBS request/response
 bodies, credentials, project descriptions, entered URLs or captured media.
 The formatter additionally redacts common secret fields, authorization tokens
 and URL query strings. Diagnostic export includes only these application logs

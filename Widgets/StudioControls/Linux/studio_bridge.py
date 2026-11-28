@@ -1,6 +1,7 @@
 """GTK binding for one process-local Studio Controls core session."""
 
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -16,6 +17,19 @@ RUNTIME_HELP = (
     "Studio Controls requires Microsoft .NET Runtime 10. "
     "Install it from https://dotnet.microsoft.com/en-us/download/dotnet/10.0."
 )
+
+
+def host_command():
+    root = Path(__file__).resolve().parent.parent
+    assembly = root / "CoreHost/StudioControls.Host.dll"
+    if not assembly.is_file():
+        assembly = root / "artifacts/core-host/StudioControls.Host.dll"
+    if not assembly.is_file():
+        raise BridgeError("Build the shared model with python3 scripts/build_core_host.py.")
+    dotnet = shutil.which("dotnet")
+    if not dotnet:
+        raise BridgeError(RUNTIME_HELP)
+    return [dotnet, str(assembly)]
 
 
 class BridgeError(ValueError):
@@ -45,18 +59,10 @@ class Bridge:
         self.presentation = {}
 
     def _start(self):
-        root = Path(__file__).resolve().parent.parent
-        assembly = root / "CoreHost/StudioControls.Host.dll"
-        if not assembly.is_file():
-            assembly = root / "artifacts/core-host/StudioControls.Host.dll"
-        if not assembly.is_file():
-            raise BridgeError("Build the shared model with python3 scripts/build_core_host.py.")
-        dotnet = shutil.which("dotnet")
-        if not dotnet:
-            raise BridgeError(RUNTIME_HELP)
+        process_options = {"umask": 0o077} if os.name == "posix" else {}
         self._process = subprocess.Popen(
-            [dotnet, str(assembly)] + (["--synthetic"] if self.synthetic else []), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            encoding="utf-8", bufsize=1,
+            host_command() + (["--synthetic"] if self.synthetic else []), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            encoding="utf-8", bufsize=1, **process_options,
         )
         threading.Thread(target=self._read, args=(self._process,), daemon=True).start()
 

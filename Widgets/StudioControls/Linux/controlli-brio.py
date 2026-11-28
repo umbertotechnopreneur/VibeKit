@@ -103,8 +103,8 @@ class BrioPanel(Gtk.Application):
         self.pending = {}
         self.syncing = False
         self.presets = load_presets()
-        self.legacy_assets = working_assets()
-        self.obs = OBS(assets_root=self.legacy_assets)
+        self.default_card_assets = working_assets()
+        self.obs = OBS(assets_root=self.default_card_assets)
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="obs")
         self.polling = False
         self.action_busy = False
@@ -1004,7 +1004,7 @@ class BrioPanel(Gtk.Application):
         project = self.library.project
         self.card_project_id = project["id"]
         if self.card_project_id == LEGACY_PROJECT_ID:
-            root, config = self.legacy_assets, CONFIG
+            root, config = self.default_card_assets, CONFIG
         else:
             root = self.workflow_directory / "projects" / self.card_project_id
             config = root / "cards.json"

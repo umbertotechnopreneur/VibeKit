@@ -38,7 +38,7 @@ project cards are prepared, missing defaults are copied to
 `$XDG_DATA_HOME/VibeWare/StudioControls/working-assets`, with
 `~/.local/share` as the fallback. Existing artwork is preserved. Empty or relative
 XDG data/state paths are ignored so they cannot accidentally target the checkout.
-An original flat installation retains its existing adjacent artwork location.
+Packaged defaults are read-only. Editable artwork lives in the user data directory.
 Constructing the OBS client or reading status does not create working assets.
 
 CI can also build a Debian package with `../scripts/build-linux-deb.py`. See

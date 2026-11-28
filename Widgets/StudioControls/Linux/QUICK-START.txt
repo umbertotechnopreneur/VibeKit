@@ -91,7 +91,7 @@ https://umbertogiacobbi.biz/vibeware/manifesto
 PORTABILITY AND VALIDATION
 Packaged defaults live in Assets. Editable cards and copied defaults use
 $XDG_DATA_HOME/VibeWare/StudioControls/working-assets (normally ~/.local/share/...).
-Existing flat installations keep their original adjacent assets. The source checkout is not a data directory.
+Editable artwork is stored in the user data directory.
 Editable project settings: ~/.config/umbertogiacobbi/lab-titles.json.
 Saved screen positions: ~/.config/umbertogiacobbi/screen-presets.json.
 A selected project logo is normalized and copied to Project-logo.png in working assets.

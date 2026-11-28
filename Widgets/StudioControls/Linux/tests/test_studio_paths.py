@@ -40,17 +40,6 @@ class PathsTests(unittest.TestCase):
                 ):
                     self.assertEqual(studio_paths.user_data_home(), home / ".local/share")
 
-    def test_flat_legacy_installation_preserves_its_existing_asset_location(self):
-        with tempfile.TemporaryDirectory() as directory:
-            legacy = Path(directory)
-            (legacy / "Intro-card.png").write_bytes(b"existing owner artwork")
-            with (
-                patch.object(studio_paths, "__file__", str(legacy / "studio_paths.py")),
-                patch.object(studio_paths, "user_data_home") as data_home,
-            ):
-                self.assertEqual(studio_paths.working_assets(), legacy)
-                data_home.assert_not_called()
-
     def test_relative_log_destination_cannot_write_into_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
             with (

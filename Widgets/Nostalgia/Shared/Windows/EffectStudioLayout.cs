@@ -8,17 +8,16 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Graphics;
 
 namespace Tools.Widgets;
 
 public static class EffectStudioLayout
 {
-    public static void Initialize(Window window, Grid root, string title)
+    public static void Initialize(Window window, Grid root, string title, string productId, int width = 720, int height = 880)
     {
         root.Style = GetStyle("WindowSurfaceStyle");
-        foreach (var height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
-            root.RowDefinitions.Add(new RowDefinition { Height = height });
+        foreach (var rowHeight in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            root.RowDefinitions.Add(new RowDefinition { Height = rowHeight });
         AutomationProperties.SetName(root, title);
         window.Content = root;
         var accessibility = new Windows.UI.ViewManagement.AccessibilitySettings();
@@ -52,10 +51,7 @@ public static class EffectStudioLayout
         root.ActualThemeChanged += (_, _) => UpdateTitleBar();
         root.Loaded += (_, _) => UpdateTitleBar();
         window.Activated += (_, _) => UpdateTitleBar();
-        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window)) / 96.0;
-        var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        window.AppWindow.Resize(new SizeInt32(Math.Min((int)(720 * scale), area.Width - 48),
-            Math.Min((int)(880 * scale), area.Height - 48)));
+        StudioWindowPlacement.Attach(window, productId, width, height);
     }
 
     public static Border StatusBar(TextBlock description, ToggleSwitch effect, UIElement? recovery = null,
@@ -469,5 +465,4 @@ public static class EffectStudioLayout
     }
 
     private static Style GetStyle(string key) => (Style)Application.Current.Resources[key];
-    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
 }

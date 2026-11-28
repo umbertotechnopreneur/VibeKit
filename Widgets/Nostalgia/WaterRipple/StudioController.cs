@@ -119,14 +119,14 @@ internal sealed partial class StudioController : IDisposable
         model.Settings.PropertyChanged += SettingsChanged;
     }
 
-    private bool initialized;
+    private bool initialized, openPanelOnly, capabilityCheckDeferred;
     private long stopRequests;
     internal void SurfaceLoaded()
     {
         if (initialized || model.State.IsClosing) return;
         initialized = true;
         CheckCapabilities();
-        if (!model.State.EffectEnabled && stopRequests == 0) StartScreen();
+        if (!openPanelOnly && !model.State.EffectEnabled && stopRequests == 0) StartScreen();
 #if DEBUG
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--exercise-overlay") >= 0)
             _ = ExerciseOverlayAsync();
@@ -135,24 +135,22 @@ internal sealed partial class StudioController : IDisposable
 
     private void CheckCapabilities()
     {
+        capabilityCheckDeferred = false;
         try
         {
-            model.State.CaptureAllowed = Native.SetWindowDisplayAffinity(hwnd, 0);
-            var displays = SelectedDisplays();
             model.State.CanApply = false;
+            if (!CheckCaptureAccess()) return;
+            var displays = SelectedDisplays();
             if (displays.Length == 0)
             {
-                model.State.CanApply = model.State.CaptureAllowed;
+                model.State.CanApply = true;
                 model.State.CapabilityText = NoMonitorStatus();
                 return;
             }
             foreach (var display in displays)
             {
                 var (hr, caps) = CheckDisplay(display);
-                model.State.GpuName = caps.AdapterName ?? "Display GPU";
-                model.State.DedicatedVramBytes = caps.DedicatedVideoMemory;
-                model.State.CapabilityText = Describe(caps, hr);
-                if (hr < 0 || caps.Supported == 0 || !model.State.CaptureAllowed) continue;
+                if (hr < 0 || caps.Supported == 0) continue;
                 model.State.CanApply = true;
                 break;
             }
@@ -171,9 +169,13 @@ internal sealed partial class StudioController : IDisposable
         StartScreen();
     }
 
-    private bool CanStartFromTray() => model.State.CanApply && !model.State.IsClosing &&
+    private bool CanStartFromTray() =>
+        (model.State.CanApply || (capabilityCheckDeferred && model.State.CaptureAllowed)) && !model.State.IsClosing &&
         !closeSequence.IsPending && !model.State.IsSettingsOpen && !model.State.IsCaptureConsentOpen &&
         !model.State.IsClosePromptOpen;
+
+    internal EffectControl CreateEffectControl() =>
+        new("WaterRipple", window.DispatcherQueue, () => model.State.EffectEnabled, SetTrayEffect);
 
     private void SetTrayEffect(bool enabled)
     {
@@ -185,16 +187,31 @@ internal sealed partial class StudioController : IDisposable
         }
     }
 
-    internal void StartAtSignIn()
+    internal void OpenPanelWithoutStartingEffect() => openPanelOnly = true;
+
+    internal void StartInBackground(bool signIn)
     {
         // Startup owns the first capture attempt; Loaded must not retry it on restore.
         initialized = true;
         MinimizeToTray();
         if (!model.State.IsInTray)
             Log.Warning("Startup tray unavailable; the main window remains minimized in the taskbar");
+        if (!signIn && !model.State.IsInTray)
+        {
+            CheckCapabilities();
+            return;
+        }
+        CheckCaptureAccess();
+        if (signIn) StartScreen(atSignIn: true);
+        // The launcher sends its enable command after startup. StartDisplay checks each selected GPU then.
+        else capabilityCheckDeferred = true;
+    }
+
+    private bool CheckCaptureAccess()
+    {
         model.State.CaptureAllowed = Native.SetWindowDisplayAffinity(hwnd, 0);
-        // The optional borderless-capture prompt belongs to the interactive Apply action.
-        StartScreen(atSignIn: true);
+        if (!model.State.CaptureAllowed) model.State.CapabilityText = "Desktop capture is unavailable.";
+        return model.State.CaptureAllowed;
     }
 
     private void StartScreen(bool atSignIn = false)
@@ -213,10 +230,17 @@ internal sealed partial class StudioController : IDisposable
     private string NoMonitorStatus() => model.Settings.TargetDisplays?.Count == 0 ?
         "No monitors selected." : "No selected monitor is connected.";
 
-    private static (int Result, GpuCapabilities Caps) CheckDisplay(DisplayTarget display)
+    private (int Result, GpuCapabilities Caps) CheckDisplay(DisplayTarget display)
     {
         var bounds = display.Bounds;
         int result = Native.RippleCheckCapabilities(bounds.X, bounds.Y, bounds.Width, bounds.Height, out var caps);
+        capabilityCheckDeferred = false;
+        if (screens.Count == 0 || (result >= 0 && caps.Supported != 0))
+        {
+            model.State.GpuName = caps.AdapterName ?? "Display GPU";
+            model.State.DedicatedVramBytes = caps.DedicatedVideoMemory;
+        }
+        model.State.CapabilityText = Describe(caps, result);
         return (result, caps);
     }
 
@@ -235,7 +259,12 @@ internal sealed partial class StudioController : IDisposable
                 screens.Remove(id);
                 entry.Session.Dispose();
             }
-            if (desired.Count > 0) input.Start();
+            if (desired.Count == 0)
+            {
+                capabilityCheckDeferred = false;
+                model.State.CanApply = model.State.CaptureAllowed;
+                model.State.CapabilityText = NoMonitorStatus();
+            }
             foreach (var (id, display) in desired)
             {
                 if (screens.ContainsKey(id) || displayFailures.ContainsKey(id)) continue;
@@ -259,23 +288,23 @@ internal sealed partial class StudioController : IDisposable
         ScreenEffectSession? session = null;
         try
         {
+            long probeStarted = Stopwatch.GetTimestamp();
             var (hr, caps) = CheckDisplay(display);
-            Log.Information("ApplyRequested Generation={Generation} StartupTask={StartupTask} GPU={GPU} DedicatedVRAM={Vram} FeatureLevel=0x{FeatureLevel:X} Supported={Supported} Reason={Reason} HRESULT=0x{HResult:X8}",
-                generation, atSignIn, caps.AdapterName, caps.DedicatedVideoMemory, caps.FeatureLevel, caps.Supported, caps.Reason, hr);
-            model.State.CapabilityText = Describe(caps, hr);
+            Log.Information("ApplyRequested Generation={Generation} StartupTask={StartupTask} GPU={GPU} DedicatedVRAM={Vram} FeatureLevel=0x{FeatureLevel:X} Supported={Supported} Reason={Reason} HRESULT=0x{HResult:X8} ProbeMs={ProbeMs:F1}",
+                generation, atSignIn, caps.AdapterName, caps.DedicatedVideoMemory, caps.FeatureLevel, caps.Supported, caps.Reason, hr,
+                Stopwatch.GetElapsedTime(probeStarted).TotalMilliseconds);
             if (hr < 0 || caps.Supported == 0)
             {
                 displayFailures[display.Id] = $"{display.Label} · {model.State.CapabilityText}";
                 return;
             }
+            model.State.CanApply = true;
             if ((caps.Left, caps.Top, caps.Width, caps.Height) != display.Bounds)
             {
                 displayFailures[display.Id] = $"{display.Label} · The display configuration changed. Turn this monitor on again.";
                 return;
             }
-            model.State.CanApply = true;
-            model.State.GpuName = caps.AdapterName ?? "Display GPU";
-            model.State.DedicatedVramBytes = caps.DedicatedVideoMemory;
+            input.Start();
             session = new ScreenEffectSession(model.Settings, caps, _ => RefreshScreenState(),
                 (closed, reason, recoverable) => DisplayStopped(display, closed, reason, recoverable), RefreshMetrics);
             screens.Add(display.Id, (display, session));
@@ -366,7 +395,7 @@ internal sealed partial class StudioController : IDisposable
             pair.First.Identifiers.SequenceEqual(pair.Second.Identifiers, StringComparer.OrdinalIgnoreCase))) return;
         connectedDisplays = current;
         if (model.State.EffectEnabled) ApplyDisplaySelection();
-        else CheckCapabilities();
+        else if (!capabilityCheckDeferred) CheckCapabilities();
         DisplaysChanged?.Invoke();
     }
 
@@ -405,7 +434,7 @@ internal sealed partial class StudioController : IDisposable
         if (e.PropertyName == nameof(AppSettings.TargetDisplays))
         {
             if (model.State.EffectEnabled) ApplyDisplaySelection();
-            else CheckCapabilities();
+            else if (!capabilityCheckDeferred) CheckCapabilities();
         }
         if (e.PropertyName == nameof(AppSettings.ShowGpuJokes) && !model.Settings.ShowGpuJokes) gpuJokeTimer.Stop();
         if (e.PropertyName == nameof(AppSettings.AutoRecover) && !model.Settings.AutoRecover && recovery.Pending)
@@ -539,6 +568,7 @@ internal sealed partial class StudioController : IDisposable
         if (Native.IsIconic(hwnd) && window.AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.Restore(false);
         window.Activate();
+        if (capabilityCheckDeferred) CheckCapabilities();
         Log.Information("Main window restored from tray");
     }
     internal void RequestMemoryShutdown() => ExitApp();
@@ -576,10 +606,18 @@ internal sealed partial class StudioController : IDisposable
     }
 
 #if DEBUG
-    internal async void CheckHiddenStartup()
+    internal async void CheckHiddenStartup(bool launcher)
     {
         try
         {
+            if (launcher)
+            {
+                if (!capabilityCheckDeferred || model.State.EffectEnabled)
+                    throw new InvalidOperationException("Hidden launcher startup must wait for its first enable command.");
+                SetTrayEffect(true);
+                if (capabilityCheckDeferred)
+                    throw new InvalidOperationException("Launcher enable did not check the selected GPU.");
+            }
             for (int i = 0; i < 80 && !model.State.IsCaptureValid; i++) await Task.Delay(50);
             if (!model.State.IsInTray || !tray.IsVisible || Native.IsWindowVisible(hwnd) || !Native.IsIconic(hwnd))
                 throw new InvalidOperationException("Startup did not keep Studio minimized and hidden in the notification area.");
@@ -598,6 +636,15 @@ internal sealed partial class StudioController : IDisposable
             if (generation != 1)
                 throw new InvalidOperationException($"Startup restore initiated another capture attempt (generation {generation}).");
             Console.WriteLine("PASS Studio restores with its XAML content loaded without another capture attempt");
+            if (launcher)
+            {
+                if (string.IsNullOrWhiteSpace(model.State.GpuName) || !model.State.CanApply)
+                    throw new InvalidOperationException("Restored Studio has no diagnostics for the active GPU.");
+                SetTrayEffect(false);
+                if (model.State.EffectEnabled || model.State.IsScreenEffectActive)
+                    throw new InvalidOperationException("Launcher disable did not release the screen effect.");
+                Console.WriteLine("PASS launcher enable validates capture and restore preserves GPU diagnostics");
+            }
         }
         catch (Exception ex) { Environment.ExitCode = 1; Console.Error.WriteLine(ex); Log.Error(ex, "Hidden startup check failed"); }
         finally { ExitApp(); }

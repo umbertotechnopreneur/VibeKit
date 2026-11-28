@@ -79,7 +79,6 @@ export default class CrtDegauss extends Extension {
                 else if (this._cycle) this._stop('Stopped');
             })],
             [this._settings, this._settings.connect('changed::minutes', () => this._refresh())],
-            [this._settings, this._settings.connect('changed::patches', () => this._refresh())],
             [this._settings, this._settings.connect('changed::sound', () => {
                 if (!this._settings.get_boolean('sound')) this._cancelSound();
             })],
@@ -124,15 +123,15 @@ export default class CrtDegauss extends Extension {
         try {
             this._effect = new DegaussEffect();
             this._effect.setDisplay(monitor, width, height);
-            this._newAppearance();
-            this._effect.setFrame(0, this._settings.get_int('patches'), -1);
+            this._effect.newAppearance();
+            this._effect.setFrame(0, -1);
             global.compositor.disable_unredirect();
             this._unredirectInhibited = true;
             actor.add_effect_with_name(this.uuid, this._effect);
             this._pressure = this._shell.subscribePressure(() =>
                 this._stop('System memory is low. Enable the effect when memory recovers.', true));
             this._cycle = new MagnetizationCycle();
-            this._cycle.start(now());
+            this._cycle.start(now(), this._settings.get_int('minutes'));
             this._refresh();
             this._updateControls();
         } catch (error) {
@@ -153,9 +152,10 @@ export default class CrtDegauss extends Extension {
 
     _render(time) {
         const wasDegaussing = this._cycle.degaussing;
-        const frame = this._cycle.sample(time, this._settings.get_int('minutes'));
-        if (wasDegaussing && !this._cycle.degaussing) this._newAppearance();
-        this._effect.setFrame(frame.amount, this._settings.get_int('patches'), frame.pulse);
+        const minutes = this._settings.get_int('minutes');
+        const frame = this._cycle.sample(time, minutes);
+        if (wasDegaussing && !this._cycle.degaussing) this._effect.newAppearance();
+        this._effect.setFrame(frame.amount, frame.pulse);
         if (frame.pulse >= 0) {
             this._setStatus('Degaussing…');
             return;
@@ -171,14 +171,17 @@ export default class CrtDegauss extends Extension {
             if (this._wake) GLib.source_remove(this._wake);
             this._wake = 0;
             this._setStatus('Degauss due');
-            if (frame.notify)
-                Main.notify('CRT Degauss', 'Is it time for a degauss? Use Degauss in the top-bar menu.');
+            if (frame.notify) {
+                Main.notify('CRT Degauss', 'Time to degauss your monitor. Choose Degauss in the top-bar menu.');
+                this._playSound();
+            }
             return;
         }
         const remaining = Math.ceil(frame.remaining / 60);
         this._setStatus(`Degauss in ${remaining} min`);
         if (!this._wake) {
-            this._wake = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(Math.min(1000, frame.remaining * 1000)), () => {
+            const delay = Math.ceil(Math.min(1000, minutes * 60000 / 480, frame.remaining * 1000));
+            this._wake = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
                 this._wake = 0;
                 this._refresh();
                 return GLib.SOURCE_REMOVE;
@@ -193,27 +196,27 @@ export default class CrtDegauss extends Extension {
         this._settings.set_boolean('degaussing', true);
         this._updateControls();
         this._frames = this._shell.subscribeFrames(() => this._refresh());
-        if (this._settings.get_boolean('sound')) {
-            try {
-                this._sound = new Gio.Cancellable();
-                global.display.get_sound_player().play_from_file(
-                    this.dir.resolve_relative_path(SOUNDS[this._settings.get_uint('sound-variant')][1]),
-                    'CRT Degauss', this._sound);
-            } catch (error) {
-                this._cancelSound();
-                console.debug('CRT Degauss sound:', error.message);
-            }
-        }
+        this._playSound();
         this._refresh();
-    }
-
-    _newAppearance() {
-        this._effect.setSeed(1 + Math.floor(Math.random() * 10000));
     }
 
     _showNow() {
-        if (!this._cycle?.showNow(now(), this._settings.get_int('minutes'))) return;
+        if (!this._cycle?.showNow()) return;
         this._refresh();
+    }
+
+    _playSound() {
+        if (!this._settings.get_boolean('sound')) return;
+        this._cancelSound();
+        try {
+            this._sound = new Gio.Cancellable();
+            global.display.get_sound_player().play_from_file(
+                this.dir.resolve_relative_path(SOUNDS[this._settings.get_uint('sound-variant')][1]),
+                'CRT Degauss', this._sound);
+        } catch (error) {
+            this._cancelSound();
+            console.debug('CRT Degauss sound:', error.message);
+        }
     }
 
     _cancelSound() {

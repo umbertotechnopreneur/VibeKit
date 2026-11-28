@@ -23,7 +23,7 @@ namespace
     constexpr UINT RenderTimer = 0x5644524E, PanicHotkey = 0x4447;
     constexpr int CaptureFps = 30;
     constexpr DWORD PatchPresetCount = 6;
-    constexpr double PatchPreviewSeconds = 3.0;
+    constexpr double PatchPreviewSeconds = 3.0, PatchFadeInSeconds = 0.65, PatchFadeOutSeconds = 0.75;
     using Clock = std::chrono::steady_clock;
     namespace desktop = vibeware::desktop_effect;
 
@@ -129,7 +129,7 @@ namespace
         Clock::time_point patchPreviewStarted{};
         int slowFrames{};
         bool running{}, opaque{}, rendered{}, hotkey{}, sessionNotifications{}, overlayRegistered{}, pulseAcknowledged{};
-        bool Initialize(bool) override;
+        bool Initialize(bool, bool) override;
         ~Application() override
         {
             StopEffect(L"Stopped");
@@ -174,7 +174,7 @@ namespace
                 nextPlacementCheck = {};
                 slowFrames = 0;
                 previousTick = Clock::now();
-                cycle.Start(Seconds());
+                cycle.Start(Seconds(), settings.minutes);
                 patchSeed = static_cast<float>(std::uniform_int_distribution<int>(1, 10000)(random));
                 rendered = false;
                 running = !previewOnly;
@@ -189,9 +189,9 @@ namespace
             KillTimer(window, RenderTimer);
             running = opaque = false;
             patchPreviewStarted = {};
-            if (cycle.Degaussing() || !previewSound.empty()) PlaySoundW(nullptr, nullptr, 0);
+            PlaySoundW(nullptr, nullptr, 0);
             previewSound.clear();
-            cycle.Start(0);
+            cycle.Start(0, settings.minutes);
             FinishPulse();
             if (overlay) ShowWindow(overlay, SW_HIDE);
             renderer.Stop();
@@ -211,9 +211,11 @@ namespace
                 Notify(statusText.c_str());
                 return;
             }
-            if (cycle.Degauss(Seconds(), settings.minutes)) {
+            const double visibleStrength = patchPreviewStarted != Clock::time_point{} && rendered ? drawn[0] : 0.0;
+            if (cycle.Degauss(Seconds(), visibleStrength)) {
                 pulsePresenter = upstream.window;
-                pulseDeadline = Clock::now() + std::chrono::milliseconds(575);
+                previousTick = Clock::now();
+                pulseDeadline = previousTick + std::chrono::milliseconds(575);
                 patchPreviewStarted = {};
                 Status(L"Degaussing…");
                 if (settings.sound) PlaySelectedSound();
@@ -233,15 +235,16 @@ namespace
         // The upstream presenter supplies the composited pixels. Our overlay must stay transparent.
         void PresentThroughPeer(const desktop::PulseValues& pulse, Clock::time_point now)
         {
-            if (opaque) {
-                if (!SetLayeredWindowAttributes(overlay, 0, 0, LWA_ALPHA)) winrt::throw_last_error();
-                opaque = false;
-            }
             if (!SetPropW(overlay, desktop::PulseSource, reinterpret_cast<HANDLE>(1)) ||
                 !desktop::RequestPulse(overlay, pulsePresenter, pulse))
                 winrt::throw_last_error();
-            if (desktop::IsRecentPulse(pulsePresenter)) pulseAcknowledged = true;
-            else if (pulseAcknowledged || now >= pulseDeadline || !IsWindowVisible(pulsePresenter)) {
+            if (desktop::IsRecentPulse(pulsePresenter)) {
+                pulseAcknowledged = true;
+                if (opaque) {
+                    if (!SetLayeredWindowAttributes(overlay, 0, 0, LWA_ALPHA)) winrt::throw_last_error();
+                    opaque = false;
+                }
+            } else if (pulseAcknowledged || now >= pulseDeadline || !IsWindowVisible(pulsePresenter)) {
                 StopEffect(L"The presenter could not draw the combined degauss pulse. Enable the effect to retry.", true);
             }
         }
@@ -266,7 +269,7 @@ namespace
 
         void PreviewPatches()
         {
-            if (cycle.Degaussing()) return;
+            if (cycle.Degaussing() || patchPreviewStarted != Clock::time_point{}) return;
             if (!overlay) Start(true);
             if (!overlay) return;
             patchPreviewStarted = Clock::now();
@@ -277,7 +280,8 @@ namespace
         {
             if (!overlay) return;
             const auto start = Clock::now();
-            if (start - previousTick > std::chrono::milliseconds(450)) {
+            // Slow buildup uses elapsed time. Only the live pulse needs uninterrupted frames.
+            if (cycle.Degaussing() && start - previousTick > std::chrono::milliseconds(450)) {
                 StopEffect(L"The desktop stopped responding. Enable the effect to retry.", true);
                 return;
             }
@@ -289,7 +293,7 @@ namespace
                     nextPlacementCheck = start + desktop::DiscoveryInterval;
                 }
                 const bool wasDegaussing = cycle.Degaussing();
-                const auto frame = cycle.Sample(Seconds(), settings.minutes);
+                const auto frame = cycle.Sample(Seconds());
                 if (wasDegaussing && !cycle.Degaussing()) {
                     FinishPulse();
                     patchSeed = static_cast<float>(std::uniform_int_distribution<int>(1, 10000)(random));
@@ -298,7 +302,9 @@ namespace
                 if (patchPreviewStarted != Clock::time_point{}) {
                     const double elapsed = std::chrono::duration<double>(start - patchPreviewStarted).count();
                     if (elapsed < PatchPreviewSeconds) {
-                        const double blend = std::clamp(std::min(elapsed / 0.18, (PatchPreviewSeconds - elapsed) / 0.45), 0.0, 1.0);
+                        const double fadeIn = elapsed / PatchFadeInSeconds;
+                        const double fadeOut = (PatchPreviewSeconds - elapsed) / PatchFadeOutSeconds;
+                        const double blend = std::clamp(std::min(fadeIn, fadeOut), 0.0, 1.0);
                         amount = std::lerp(amount, 1.0, blend);
                     } else {
                         patchPreviewStarted = {};
@@ -315,12 +321,9 @@ namespace
                     PresentThroughPeer(parameters, start);
                     return;
                 }
-                bool changed = !rendered || parameters != drawn;
+                const bool changed = !rendered || parameters != drawn;
                 const auto presented = renderer.Tick(EffectSettings{}, {}, false, changed, 0, CaptureFps, parameters);
-                if (renderer.WaitingForInput() && opaque) {
-                    if (!SetLayeredWindowAttributes(overlay, 0, 0, LWA_ALPHA)) winrt::throw_last_error();
-                    opaque = false;
-                }
+                // Retain the last presented frame while capture or the swap chain is waiting.
                 if (presented) {
                     if (!opaque && !SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA))
                         winrt::throw_last_error();
@@ -336,8 +339,10 @@ namespace
                 else if (frame.pulse >= 0) Status(L"Degaussing…");
                 else if (frame.due) Status(L"Degauss due");
                 else if (opaque) Status(L"Degauss in " + std::to_wstring(int(std::ceil(frame.remaining / 60))) + L" min");
-                if (frame.notify)
-                    Notify(L"Is it time for a degauss? Use Degauss in the notification area menu.");
+                if (frame.notify) {
+                    Notify(L"It's time to degauss your monitor. Choose Degauss in the notification area menu.");
+                    if (settings.sound) PlaySelectedSound();
+                }
             }
             catch (const winrt::hresult_error& error) { StopEffect(error.message().c_str(), true); }
             catch (...) { StopEffect(L"The desktop effect stopped. Enable it to retry.", true); }
@@ -363,7 +368,7 @@ namespace
         return DefWindowProcW(window, message, wParam, lParam);
     }
 
-    bool Application::Initialize(bool)
+    bool Application::Initialize(bool, bool)
     {
         if (!settings.Load()) {
             Status(L"CRT Degauss preferences are invalid or unreadable. Check the Preferences value at "
@@ -401,6 +406,7 @@ WIDGET_API void CrtConfigure(Settings settings)
 {
     if (!settings.Valid()) return;
     if (Crt().settings.sound && !settings.sound) PlaySoundW(nullptr, nullptr, 0);
+    if (Crt().settings.minutes != settings.minutes) Crt().cycle.SetMinutes(Seconds(), settings.minutes);
     Crt().settings = settings;
     if (!settings.Save()) {
         Crt().Status(L"Could not save preferences. The current values still apply.");
@@ -414,6 +420,6 @@ WIDGET_API void CrtPreviewPatches() { Crt().PreviewPatches(); }
 WIDGET_API void CrtShowNow()
 {
     auto& app = Crt();
-    if (app.running && app.cycle.ShowNow(Seconds(), app.settings.minutes))
+    if (app.running && app.cycle.ShowNow())
         app.patchPreviewStarted = {};
 }

@@ -155,7 +155,12 @@ app.connect('startup', () => {
 });
 app.connect('command-line', (_app, commandLine) => {
     const args = commandLine.get_arguments();
-    if (!smokeTest && args.includes('--autostart')) activate(true);
+    if (args.includes('--enable-effect')) {
+        if (!window) activate(true);
+        controls?.setEffect(true);
+    } else if (args.includes('--disable-effect')) {
+        controls?.setEffect(false);
+    } else if (!smokeTest && args.includes('--autostart')) activate(true);
     else if (args.includes('--open')) openAction('open');
     else if (args.includes('--preferences')) openAction('preferences');
     else if (args.includes('--about')) openAction('about');

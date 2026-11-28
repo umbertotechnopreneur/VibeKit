@@ -12,10 +12,23 @@ internal sealed partial class Studio
 {
     internal const string Product = "CRT Degauss", Identifier = "CrtDegauss", InstanceName = @"Local\VibeWare.CrtDegauss";
     private const string Description = "Gradually magnetize the primary display and clear it with a degauss pulse.";
+    private void AddTrayCommands(WidgetTrayMenu.Items menu)
+    {
+        Native.WidgetRead(out var state);
+        Native.CrtRead(out _, out int pulsing, out _);
+        bool ready = state.Active != 0 && pulsing == 0;
+        menu.Add("Degauss", () => Change(Native.CrtDegaussNow), ready);
+        menu.Add("Show magnetization now", () => Change(Native.CrtShowNow), ready);
+        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)), state.Active != 0);
+    }
+}
+
+internal sealed partial class StudioPanel
+{
     private readonly NumberBox minutes = new() { Minimum = 1, Maximum = 120, SmallChange = 1, Width = 120,
         SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
     private readonly ComboBox patches = new() { ItemsSource = new[] {
-        "One patch", "Two patches", "Similar hues", "Two · Soft", "Two · Strong", "Similar · Bold" } };
+        "Classic", "Wide", "Compact", "Soft", "Strong", "Wide and strong" } };
     private readonly ToggleSwitch sound = new();
     private readonly ComboBox profile = new() { ItemsSource = new[] {
         "Classic", "Dry relay", "Low coil", "Desktop monitor", "PAL television", "Long buzz" } };
@@ -40,8 +53,8 @@ internal sealed partial class Studio
         previewPatches.Click += (_, _) => Change(Native.CrtPreviewPatches);
         AutomationProperties.SetName(previewPatches, "Preview color patches");
         page.Children.Add(RowGroup("Magnetization",
-            PreferenceRow("Time before degauss", "Minutes for color patches to reach full strength.", minutes),
-            PreferenceRow("Color patches", "Choose a pattern, color pairing, and intensity.",
+            PreferenceRow("Time before degauss", "The patches grow over this interval. A reminder appears when they reach full strength.", minutes),
+            PreferenceRow("Color patches", "Set the size and strength of the red and green patches on opposite edges.",
                 PreviewControls(patches, previewPatches, "Color patch preset"))));
         pulse = Button("Degauss", () => Change(Native.CrtDegaussNow));
         show = Button("Show now", () => Change(Native.CrtShowNow));
@@ -64,8 +77,8 @@ internal sealed partial class Studio
         var gainValue = new TextBlock { Text = "0%" };
         previewGain.ValueChanged += (_, args) => gainValue.Text = args.NewValue.ToString("+0;-0;0") + "%";
         page.Children.Add(RowGroup("Degauss audio",
-            PreferenceRow("Degauss sound", "Play a sound with the degauss pulse.", sound),
-            PreferenceRow("Sound profile", "Choose the relay or coil sound for the pulse.",
+            PreferenceRow("Degauss sound", "Play the selected sound when the reminder appears and when you degauss.", sound),
+            PreferenceRow("Sound profile", "Choose a relay or coil sound.",
                 PreviewControls(profile, previewSound, "Sound profile")),
             SliderRow("Preview volume", "0% plays the original sample level.", previewGain, gainValue)));
         return page;
@@ -95,16 +108,6 @@ internal sealed partial class Studio
     }
 
     private FrameworkElement FooterContent() => Footnote("\uE765", shortcut);
-
-    private void AddTrayCommands(WidgetTrayMenu.Items menu)
-    {
-        Native.WidgetRead(out var state);
-        Native.CrtRead(out _, out int pulsing, out _);
-        bool ready = state.Active != 0 && pulsing == 0;
-        menu.Add("Degauss", () => Change(Native.CrtDegaussNow), ready);
-        menu.Add("Show magnetization now", () => Change(Native.CrtShowNow), ready);
-        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)), state.Active != 0);
-    }
 
     private void RefreshProduct(bool active)
     {

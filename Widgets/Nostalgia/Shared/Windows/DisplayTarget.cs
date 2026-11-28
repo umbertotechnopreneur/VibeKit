@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Windows.Graphics;
 
 namespace Tools.Widgets;
 
@@ -9,6 +10,8 @@ public sealed record DisplayTarget(nint Handle, string Device, string Label, (in
 {
     public string Id => Identifiers[0];
     public string Details { get; init; } = "";
+    internal RectInt32 WorkArea { get; init; }
+    internal bool IsPrimary { get; init; }
     public string[] Identifiers { get; init; } = [Device];
     public bool Matches(string id) =>
         Identifiers.Contains(id, StringComparer.OrdinalIgnoreCase);
@@ -62,6 +65,8 @@ public sealed record DisplayTarget(nint Handle, string Device, string Label, (in
             displays.Add((number, new DisplayTarget(monitor, info.Device, label, (bounds.Left, bounds.Top, width, height))
             {
                 Details = details,
+                WorkArea = new(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top),
+                IsPrimary = (info.Flags & 1) != 0,
                 Identifiers = ids
             }));
             return true;

@@ -10,26 +10,28 @@ cbuffer Parameters : register(b0)
     float4 Tone;
     float4 Finish;
     float4 Glitch;
-    float4 Target;
+    float4 Target; // w is set by an upstream presenter that needs an opaque output
     float4 Effect; // strength, patch preset (1–6), pulse progress (-1 when idle), cycle seed
     float4 Vignette; // intensity, radius, softness, aspect
     float4 VignetteColor; // straight RGB, enabled
 };
 
 float patchRandom(float n) { return frac(sin(n * 12.9898) * 43758.5453); }
-float3 patchTint(float n) {
-    float3 v = abs(frac(n + float3(0.0, 0.6666667, 0.3333333)) * 6.0 - 3.0);
-    return saturate(v - 1.0);
-}
-float3 patch(float2 uv, float seed, float side, float hue, float size) {
-    float along = patchRandom(seed + 1.0);
+float patchWeight(float2 uv, float seed, float side, float radiusScale, float amount) {
+    float along = lerp(0.2, 0.8, patchRandom(seed + 1.0));
     float2 center = side < 1.0 ? float2(along, 0.02) : side < 2.0 ? float2(0.98, along) :
         side < 3.0 ? float2(along, 0.98) : float2(0.02, along);
     float2 radius = float2(0.18 + 0.22 * patchRandom(seed + 2.0),
                            0.18 + 0.25 * patchRandom(seed + 3.0));
-    float2 d = (uv - center) / (radius * size);
-    float strength = 1.0 - smoothstep(0.03, 1.0, dot(d, d));
-    return patchTint(hue) * strength;
+    float2 offset = (uv - center) / radius;
+    float distanceSquared = dot(offset, offset);
+    float2 direction = offset * rsqrt(max(distanceSquared, 0.000001));
+    float2 asymmetry = float2(patchRandom(seed + 5.0), patchRandom(seed + 6.0)) - 0.5;
+    float outline = 1.0 + 0.6 * dot(asymmetry, direction) +
+        (patchRandom(seed + 7.0) - 0.5) * direction.x * direction.y;
+    // The seed fixes the shape for the whole cycle. A Gaussian keeps its edges diffuse at every size.
+    float size = radiusScale * lerp(0.12, 1.0, sqrt(amount)) * outline;
+    return amount * exp2(-4.0 * distanceSquared / (size * size));
 }
 
 float degaussAngle(float phase)
@@ -82,29 +84,19 @@ float4 PSMain(Vertex vertex) : SV_TARGET
     float phase = Effect.z;
     float preset = Effect.y;
     float seed = Effect.w;
-    bool similar = preset == 3.0 || preset == 6.0;
-    bool subtle = preset == 4.0;
-    bool intense = preset >= 5.0;
-    float radius = subtle ? 0.85 : (intense ? 1.25 : 1.0);
-    float intensity = Effect.x * (subtle ? 0.52 : (intense ? 1.55 : 1.0));
-    float firstSide = floor(patchRandom(seed) * 4.0);
-    float firstHue = patchRandom(seed + 4.0);
-    float3 tint = patch(local, seed, firstSide, firstHue, radius);
-    [branch] if (preset > 1.0)
-    {
-        float secondSeed = seed + 19.0;
-        float secondSide = fmod(firstSide + 1.0 + floor(patchRandom(secondSeed) * 3.0), 4.0);
-        float secondHue = similar ? firstHue + 0.055 : firstHue + 0.28 + 0.44 * patchRandom(secondSeed + 4.0);
-        tint += patch(local, secondSeed, secondSide, secondHue, radius);
-    }
-    float coverage = min(1.0, max(max(tint.r, tint.g), tint.b) * intensity);
-    // Between pulses, composite only the colored patches over the live desktop.
-    // An opaque capture would hide capture-excluded overlays such as Retro Terminal.
-    if (phase < 0.0)
-    {
-        float opacity = min(0.35, 0.35 * coverage);
-        return float4(min(tint * (0.35 * intensity), opacity), opacity);
-    }
+    float radius = (preset == 2.0 || preset == 6.0) ? 1.25 : (preset == 3.0 ? 0.78 : 1.0);
+    float peakOpacity = preset == 4.0 ? 0.22 : (preset >= 5.0 ? 0.50 : 0.35);
+    float amount = saturate(Effect.x);
+    float greenSide = floor(patchRandom(seed) * 4.0);
+    float redSide = fmod(greenSide + 2.0, 4.0);
+    float greenWeight = peakOpacity * patchWeight(local, seed, greenSide, radius, amount);
+    float redWeight = peakOpacity * patchWeight(local, seed + 19.0, redSide, radius, amount);
+    float saturation = lerp(0.35, 1.0, amount);
+    float3 green = lerp(0.57, float3(0.22, 0.90, 0.32), saturation);
+    float3 red = lerp(0.57, float3(0.96, 0.20, 0.15), saturation);
+    float opacity = greenWeight + redWeight;
+    float3 patches = green * greenWeight + red * redWeight;
+    [branch] if (phase < 0.0) return float4(patches, opacity);
 
     float aspect = Surface.x / Surface.y;
     float2 current = rotateAroundCenter(local, degaussAngle(phase), aspect);
@@ -114,7 +106,12 @@ float4 PSMain(Vertex vertex) : SV_TARGET
     pixel += sampleComposedFrame(rotateAroundCenter(local, degaussAngle(phase - 0.024), aspect)) * 0.18;
     pixel += sampleComposedFrame(rotateAroundCenter(local, degaussAngle(phase - 0.036), aspect)) * 0.11;
     pixel += sampleComposedFrame(rotateAroundCenter(local, degaussAngle(phase - 0.048), aspect)) * 0.06;
-    float3 color = pixel * (1.0 - 0.35 * coverage) +
-        dot(pixel, float3(0.299, 0.587, 0.114)) * tint * (0.55 * intensity);
-    return float4(saturate(color), 1.0);
+    // Crossfade the captured desktop rather than toggling the whole overlay.
+    float pulseCoverage = smoothstep(0.0, 0.12, phase) * (1.0 - smoothstep(0.80, 1.0, phase));
+    if (Target.w > 0.5) {
+        float3 composed = lerp(sampleComposedFrame(local), pixel, pulseCoverage);
+        return float4(patches + composed * (1.0 - opacity), 1.0);
+    }
+    float backgroundAlpha = (1.0 - opacity) * pulseCoverage;
+    return float4(patches + pixel * backgroundAlpha, opacity + backgroundAlpha);
 }

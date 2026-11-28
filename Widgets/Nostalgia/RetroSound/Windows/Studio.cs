@@ -12,6 +12,19 @@ internal sealed partial class Studio
 {
     internal const string Product = "Retro Sound", Identifier = "RetroSound", InstanceName = @"Local\VibeWare.HardDriveSound";
     private const string Description = "Mechanical drive sounds follow your computer’s disk activity.";
+    internal void Preview(int kind) => Change(() => Native.SoundPreview(kind));
+
+    private void AddTrayCommands(WidgetTrayMenu.Items menu)
+    {
+        menu.Add("Play spin-up", () => Preview(0));
+        menu.Add("Play seeks", () => Preview(2));
+        menu.Add("Play spin-down", () => Preview(3));
+        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)));
+    }
+}
+
+internal sealed partial class StudioPanel
+{
     private readonly ToggleSwitch session = new(), spindle = new();
     private readonly Slider volume = Level(100), density = Level(150);
     private readonly TextBlock volumeValue = new(), densityValue = new();
@@ -65,9 +78,9 @@ internal sealed partial class Studio
             PreferenceRow("Sound profile", "Choose the recordings used for playback.", profiles),
             PreferenceRow("Custom profile", profilePath, Button("Choose folder…", ChooseProfile))));
         page.Children.Add(RowGroup("Preview",
-            PreferenceRow("Spin-up", "Hear the selected drive start.", Button("Play spin-up", () => Preview(0))),
-            PreferenceRow("Seek", "Hear a burst of head movements.", Button("Play seeks", () => Preview(2))),
-            PreferenceRow("Spin-down", "Hear the drive come to rest.", Button("Play spin-down", () => Preview(3)))));
+            PreferenceRow("Spin-up", "Hear the selected drive start.", Button("Play spin-up", () => window.Preview(0))),
+            PreferenceRow("Seek", "Hear a burst of head movements.", Button("Play seeks", () => window.Preview(2))),
+            PreferenceRow("Spin-down", "Hear the drive come to rest.", Button("Play spin-down", () => window.Preview(3)))));
         return page;
     }
 
@@ -78,14 +91,14 @@ internal sealed partial class Studio
         try
         {
             var picker = new FolderPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
             picker.FileTypeFilter.Add("*");
-            if (await picker.PickSingleFolderAsync() is { } folder && !quitting)
+            if (await picker.PickSingleFolderAsync() is { } folder && !window.IsQuitting)
                 Change(() => Native.SoundProfile(folder.Path));
         }
         catch (COMException error)
         {
-            if (!quitting) await new ContentDialog { XamlRoot = root.XamlRoot, Title = "Could not open folder",
+            if (!window.IsQuitting) await new ContentDialog { XamlRoot = root.XamlRoot, Title = "Could not open folder",
                 Content = error.Message, CloseButtonText = "Close" }.ShowAsync();
         }
         finally { choosing = false; }
@@ -96,25 +109,33 @@ internal sealed partial class Studio
 
     private void AddSettings(StackPanel page)
     {
-        session.Toggled += (_, _) => Configure(s => s with { Session = session.IsOn ? 1 : 0 });
+        session.Toggled += (_, _) => Change(() =>
+        {
+            try { App.SignIn.SetEnabled(session.IsOn); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+            {
+                error.Message = "Could not change sign-in startup.";
+                error.IsOpen = true;
+            }
+        });
         page.Children.Add(RowGroup("Startup", PreferenceRow("Start with Windows",
             "Play spin-up at sign-in and spin-down at sign-out.", session)));
     }
 
     private FrameworkElement FooterContent() => Footnote("\uE767", new TextBlock { Text = "Output: System default" });
-    private void Preview(int kind) => Change(() => Native.SoundPreview(kind));
-    private void AddTrayCommands(WidgetTrayMenu.Items menu)
-    {
-        menu.Add("Play spin-up", () => Preview(0));
-        menu.Add("Play seeks", () => Preview(2));
-        menu.Add("Play spin-down", () => Preview(3));
-        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)));
-    }
-
     private void RefreshProduct(bool active)
     {
         Native.SoundRead(out current, out var path);
-        session.IsOn = current.Session != 0;
+        try
+        {
+            var state = App.SignIn.Read();
+            session.IsOn = state.Enabled;
+            session.IsEnabled = !state.Blocked;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+        {
+            session.IsEnabled = false;
+        }
         spindle.IsOn = current.Idle != 0;
         volume.Value = current.Volume;
         density.Value = current.Density;
@@ -131,7 +152,7 @@ internal sealed partial class Studio
 internal static partial class Native
 {
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Playback { internal int Session, Idle, Volume, Quiet, Density, Retry; }
+    internal struct Playback { internal int Idle, Volume, Quiet, Density, Retry; }
     [DllImport(Engine)] internal static extern void SoundRead(out Playback settings, out nint profile);
     [DllImport(Engine)] internal static extern void SoundConfigure(Playback settings);
     [DllImport(Engine, CharSet = CharSet.Unicode, ExactSpelling = true)] internal static extern void SoundProfile(string path);

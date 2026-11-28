@@ -21,8 +21,8 @@ if ($WhenConfigured -and -not [Environment]::GetEnvironmentVariable('VIBEWARE_DE
 }
 $certificate = & (Join-Path $PSScriptRoot 'Get-VibeWareDevelopmentCertificate.ps1') -Publisher $Publisher
 try {
-    $signTool = (Get-Command signtool.exe -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1).Source
+    $signTool = Get-Command signtool.exe -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty Source
     if (-not $signTool) {
         $processor = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
         $architectures = if ($processor -eq 'arm64') { @('arm64', 'x64') } else { @($processor) }

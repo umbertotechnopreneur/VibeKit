@@ -91,7 +91,7 @@ internal sealed class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, MaxDepth = 12 };
     private readonly string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VibeWare", "Vignette", "settings.json");
+        "VibeWare", App.AppId, "settings.json");
     internal string FilePath => path;
 
     internal static IReadOnlyList<Pipeline> Builtins()

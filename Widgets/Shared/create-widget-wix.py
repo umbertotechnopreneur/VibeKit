@@ -181,9 +181,16 @@ def main():
         executables = json.loads(Path(args.executable).read_text(encoding="utf-8"))
         root, package, programs, menu = new_package(
             "Nostalgia", args.version, suite_code, 22000, requirement, "Five VibeWare desktop effects.")
-        count = 0
+        launcher = executables["Launcher"]
+        launcher_payload = payload / "Launcher"
+        icon = family / "Launcher/Assets/Nostalgia.ico"
+        count = add_product(package, programs, menu, launcher_payload, name="Nostalgia",
+                            namespace=suite_code, executable=launcher, registry=r"Software\VibeWare\Nostalgia\Installer",
+                            app_id="biz.umbertogiacobbi.Nostalgia", icon=icon, remove_user_startup=True,
+                            prefix="Launcher_")
         detected = []
-        requirements = []
+        launcher_runtime = read_runtime(launcher_payload, launcher, "x64", "core")
+        requirements = [("core", tuple(map(int, launcher_runtime.split("."))), "Launcher", {"executable": launcher})]
         for widget, entry in catalog.items():
             options = product_options(family, widget, entry, executables[widget])
             count += add_product(package, programs, menu, payload / widget, prefix=widget + "_", **options)
@@ -201,11 +208,10 @@ def main():
             raise ValueError("The suite runtime does not satisfy every included application.")
         payload = payload / runtime_widget
         executable = options["executable"]
-        icon = family / "WaterRipple" / catalog["WaterRipple"]["icon"]
-        child(package, "Property", Id="ARPPRODUCTICON", Value="WaterRipple_AppIcon")
+        child(package, "Property", Id="ARPPRODUCTICON", Value="Launcher_AppIcon")
 
     add_installer_ui(root, payload=payload, executable=executable, output=args.output,
-                     home_url=home, logo=icon, runtime_type=runtime)
+                     home_url=home, logo=icon, runtime_type=runtime, show_completion=True)
     ET.indent(root)
     ET.ElementTree(root).write(args.output, encoding="utf-8", xml_declaration=True)
     print(f"Files in installer: {count}")

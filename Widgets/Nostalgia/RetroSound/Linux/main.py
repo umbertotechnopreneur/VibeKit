@@ -138,6 +138,10 @@ class App(Gtk.Application):
         self.syncing_controls = False
         self.tray_available = False
         self.hidden_to_tray = False
+        self.panel_only = False
+        self.effect_state = Gio.SimpleAction.new_stateful("effect-state", None, GLib.Variant.new_boolean(False))
+        self.effect_state.connect("change-state", lambda *_: None)
+        self.add_action(self.effect_state)
 
     def load(self):
         """Use defaults only on first launch. Validate the complete file before starting audio."""
@@ -209,11 +213,18 @@ class App(Gtk.Application):
             self.show_startup_error()
             return 1
         args = set(command.get_arguments()[1:])
+        enable = "--enable-effect" in args
+        disable = "--disable-effect" in args
         if self.engine is None:
+            if disable:
+                return 0
+            self.panel_only = "--panel-only" in args
             self.start()
             if "--autostart" in args and self.settings["startup"] and self.settings["enabled"]:
                 self.play(0)
-        if "--autostart" not in args:
+        if enable or disable:
+            self.set("enabled", enable and not disable)
+        elif "--autostart" not in args:
             self.activate()
         return 0
 
@@ -295,7 +306,7 @@ class App(Gtk.Application):
             # Acknowledge promptly so audio never holds up sign-out.
             proxy.call("EndSessionResponse", GLib.Variant("(bs)", (True, "")),
                        Gio.DBusCallFlags.NONE, 1000, None, None)
-            if signal == "EndSession" and not self.ending and self.settings["startup"] and self.settings["enabled"] and not self.error:
+            if signal == "EndSession" and not self.ending and self.settings["startup"] and self.settings["enabled"] and not self.error and not self.panel_only:
                 self.ending = True
                 self.engine.lib.hdd_trigger(self.engine.mixer, 1)
                 self.engine.ensure()
@@ -307,6 +318,7 @@ class App(Gtk.Application):
 
     def audio_failed(self, message):
         self.error = message
+        self.effect_state.set_state(GLib.Variant.new_boolean(False))
         self.engine.lib.hdd_configure(self.engine.mixer, 0, 0, False)
         self.show_status(message)
 
@@ -322,8 +334,9 @@ class App(Gtk.Application):
         if self.engine.profile_loaded and not self.engine.lib.hdd_frequency(
                 self.engine.mixer, self.settings["quiet"], self.settings["density"], self.settings["retry"]):
             self.audio_failed("Head retry requires error.wav in the current sound profile.")
-        playing = self.settings["enabled"] and self.engine.profile_loaded and not self.error
+        playing = self.settings["enabled"] and self.engine.profile_loaded and not self.error and not self.panel_only
         self.engine.configure(self.settings, playing)
+        self.effect_state.set_state(GLib.Variant.new_boolean(bool(playing)))
         self.syncing_controls = True
         try:
             self.effect_menu.set_active(bool(playing))
@@ -347,6 +360,8 @@ class App(Gtk.Application):
             self.show_status("Head retry requires error.wav in the current sound profile.")
             return
         self.settings[key] = value
+        if key == "enabled":
+            self.panel_only = False
         # A corrected profile or retry interval can repair a failed startup without restarting the app.
         if not self.engine.profile_loaded and (key == "retry" or (key == "enabled" and value)):
             self.load_profile(self.settings["profile"])
@@ -356,14 +371,14 @@ class App(Gtk.Application):
         self.save()
 
     def update_audio(self):
-        if not self.settings["enabled"] or self.error:
+        if not self.settings["enabled"] or self.error or self.panel_only:
             return True
         self.engine.lib.hdd_activity(self.engine.mixer, self.activity.sample())
         self.engine.ensure()
         return True
 
     def play(self, kind):
-        if not self.settings["enabled"] or self.error:
+        if not self.settings["enabled"] or self.error or self.panel_only:
             self.set("enabled", True)
         if self.error or not self.engine.profile_loaded:
             return

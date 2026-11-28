@@ -19,9 +19,11 @@
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <Compile Include="../../../Shared/WidgetAbout.cs;../../../Shared/WidgetTrayMenu.cs;../../../Shared/WidgetTrayIcon.cs;../../../Shared/DesktopEffectStop.cs;../../../Shared/DiagnosticAboutActions.cs;../../../Shared/VibeWareDiagnostics.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../../Shared/WindowsSignIn.cs" Link="WindowsSignIn.cs" />
     <Content Include="../Assets/VibeWare.png;../Assets/VibeWare-LICENSE.txt" Link="Assets/%(Filename)%(Extension)" />
     <None Include="../Assets/VibeWare.png;../Assets/VibeWare-LICENSE.txt" TargetPath="Nostalgia.WinUI/Assets/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <!-- Ripple's built-in log checks request a temporary diagnostics store. -->
     <InternalsVisibleTo Include="WaterRipple" />
+    <InternalsVisibleTo Include="EffectSwitchChecks" />
   </ItemGroup>
 </Project>

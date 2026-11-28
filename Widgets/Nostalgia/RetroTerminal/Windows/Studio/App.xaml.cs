@@ -13,7 +13,7 @@ public partial class App : Application
     private MainWindow? window;
     private EventWaitHandle? activationRequested;
     private RegisteredWaitHandle? activationWait;
-    private bool startAtSignIn;
+    private bool startAtSignIn, background;
     internal static readonly WindowsSignIn SignIn = new("Retro Terminal");
 
     [STAThread] private static void Main()
@@ -25,11 +25,13 @@ public partial class App : Application
             return;
         }
         bool atSignIn = Array.IndexOf(arguments, WindowsSignIn.StartArgument) >= 0;
+        if (atSignIn && LauncherEffectPreferences.LauncherManagesSignIn("RetroTerminal", "Retro Terminal")) return;
+        bool background = atSignIn || Array.IndexOf(arguments, "--nostalgia-background") >= 0;
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VibeWare.RetroTerminal.Activate");
         using var singleton = new Mutex(false, @"Local\VibeWare.RetroTerminal", out bool created);
         if (!created)
         {
-            if (!atSignIn) activation.Set();
+            if (!background) activation.Set();
             return;
         }
         using var logger = VibeWareDiagnostics.CreateLogger("RetroTerminal");
@@ -50,7 +52,7 @@ public partial class App : Application
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
-                new App { activationRequested = activation, startAtSignIn = atSignIn };
+                new App { activationRequested = activation, startAtSignIn = atSignIn, background = background };
                 Volatile.Write(ref dispatcher, queue);
             });
         }
@@ -88,7 +90,9 @@ public partial class App : Application
             window = null;
             activationWait?.Unregister(null);
         };
-        if (!startAtSignIn || !window.HideToTray()) window.Activate();
+        if (!background) StartupSplash.Attach(window, "Retro Terminal", "Assets/RetroTerminal.ico");
+        if (startAtSignIn) window.SetEffectFromLauncher(true);
+        if (!background || !window.HideToTray()) window.Activate();
     }
 
     [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]

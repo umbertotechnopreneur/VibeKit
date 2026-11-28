@@ -21,9 +21,22 @@ namespace VibeWare.Vignette;
 
 public partial class App : Application
 {
-    internal static readonly WindowsSignIn SignIn = new("Vignette");
+#if VIGNETTE_INSTALLER_BUILD
+    internal const string AppId = "Vignette";
+    internal const string DisplayName = "Vignette";
+    internal const string EmergencyKeys = "Windows + Shift + F10";
+    internal const uint EmergencyKey = 0x79;
+    internal static readonly WindowsSignIn? SignIn = new("Vignette");
+#else
+    internal const string AppId = "VignetteTest";
+    internal const string DisplayName = "Vignette (Test Build)";
+    internal const string EmergencyKeys = "Windows + Shift + F11";
+    internal const uint EmergencyKey = 0x7A;
+    internal static readonly WindowsSignIn? SignIn = null;
+#endif
+    private const string InstanceName = @"Local\VibeWare." + AppId;
     private readonly EventWaitHandle activation;
-    private readonly bool startAtSignIn;
+    private readonly bool startAtSignIn, background;
     private Studio? studio;
     private RegisteredWaitHandle? activationListener;
 
@@ -33,43 +46,46 @@ public partial class App : Application
         string[] args = Environment.GetCommandLineArgs();
         if (args.Contains(WindowsSignIn.RemoveArgument))
         {
-            SignIn.Remove();
+            SignIn?.Remove();
             return;
         }
 
         bool startup = args.Contains(WindowsSignIn.StartArgument);
-        using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VibeWare.Vignette.Activate");
-        using var singleton = new Mutex(false, @"Local\VibeWare.Vignette");
+        bool background = startup || args.Contains("--nostalgia-background");
+        if (startup && (SignIn is null || LauncherEffectPreferences.LauncherManagesSignIn(AppId, DisplayName))) return;
+        using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Activate");
+        using var singleton = new Mutex(false, InstanceName);
         bool primary;
         try { primary = singleton.WaitOne(0); }
         catch (AbandonedMutexException) { primary = true; }
         if (!primary)
         {
-            if (!startup) activation.Set();
+            if (!background) activation.Set();
             return;
         }
 
-        using var logger = VibeWareDiagnostics.CreateLogger("Vignette");
+        using var logger = VibeWareDiagnostics.CreateLogger(AppId);
         Log.Logger = logger;
         Log.Information("Vignette starting Version={Version}", typeof(App).Assembly.GetName().Version);
         try
         {
-            SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi.Vignette");
+            SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi." + AppId);
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Start(_ =>
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
-                new App(activation, startup);
+                new App(activation, startup, background);
             });
         }
         finally { singleton.ReleaseMutex(); }
     }
 
-    private App(EventWaitHandle activation, bool startAtSignIn)
+    private App(EventWaitHandle activation, bool startAtSignIn, bool background)
     {
         this.activation = activation;
         this.startAtSignIn = startAtSignIn;
+        this.background = background;
         InitializeComponent();
     }
 
@@ -104,7 +120,9 @@ public partial class App : Application
             studio = null;
             Exit();
         };
-        if (!startAtSignIn) window.Reveal();
+        if (startAtSignIn) window.SetEffectFromLauncher(true);
+        if (!background) StartupSplash.Attach(window, App.DisplayName, "Vignette.ico");
+        if (!background || !window.HasTray) window.Reveal();
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -140,8 +158,8 @@ internal sealed partial class Studio : Window
     {
         this.store = store;
         this.preferences = preferences;
-        recovery = new DesktopEffectRecovery("Vignette", () => SetEffect(true, automatic: true));
-        Title = "VibeWare – Vignette";
+        recovery = new DesktopEffectRecovery(App.DisplayName, () => SetEffect(true, automatic: true));
+        Title = $"VibeWare – {App.DisplayName}";
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Vignette.ico");
         AppWindow.SetIcon(iconPath);
@@ -180,17 +198,18 @@ internal sealed partial class Studio : Window
         var menu = new WidgetTrayMenu(this, Reveal, () => { ShowSettings(); Reveal(); }, ShowAbout, () => _ = QuitAsync(),
             () => (effect.IsOn, hotkeyRegistered), enabled => SetEffect(enabled),
             items => items.Add("Stop", () => SetEffect(false)));
-        tray = new WidgetTrayIcon(this, "Vignette", iconPath, menu, Reveal);
+        tray = new WidgetTrayIcon(this, App.DisplayName, iconPath, menu, Reveal);
         tray.Show();
 
         subclass = OnWindowMessage;
         if (SetWindowSubclass(handle, subclass, WindowSubclassId, 0))
-            hotkeyRegistered = RegisterHotKey(handle, Hotkey, 0x4000 | 8 | 4, 0x79);
+            hotkeyRegistered = RegisterHotKey(handle, Hotkey, 0x4000 | 8 | 4, App.EmergencyKey);
         UpdateEmergencyShortcut();
         status.Text = hotkeyRegistered ? "Vignette effect is not running." : "The emergency shortcut could not be registered.";
         effect.Toggled += (_, _) => { if (!syncing && !closing) SetEffect(effect.IsOn); };
         AppWindow.Closing += OnClosing;
-        Closed += (_, _) => EndSession();
+        var control = new EffectControl(App.AppId, DispatcherQueue, () => effect.IsOn, SetEffectFromLauncher);
+        Closed += (_, _) => { control.Dispose(); EndSession(); };
         SystemEvents.DisplaySettingsChanged += DisplaysChanged;
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
@@ -198,6 +217,13 @@ internal sealed partial class Studio : Window
         RefreshDisplays();
         RefreshPipelines();
         SyncAppearance();
+    }
+
+    internal bool HasTray => tray.IsVisible;
+
+    internal void SetEffectFromLauncher(bool enabled)
+    {
+        if (!closing && (!enabled || (!quitPending && !effect.IsOn))) SetEffect(enabled);
     }
 
     internal void Reveal()
@@ -511,7 +537,7 @@ internal sealed partial class Studio : Window
         if (closeDialog.FocusIfOpen(this) || dialogOpen || quitPending) return;
         dialogOpen = true;
         WidgetCloseChoice choice;
-        try { choice = await closeDialog.ChooseAsync(this, "Vignette", tray.IsVisible); }
+        try { choice = await closeDialog.ChooseAsync(this, App.DisplayName, tray.IsVisible); }
         catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
             ShowMessage("Could not display close options: " + ex.Message);

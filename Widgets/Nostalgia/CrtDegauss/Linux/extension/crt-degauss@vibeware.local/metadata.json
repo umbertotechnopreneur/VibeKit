@@ -4,7 +4,7 @@
     "description": "Simulate gradual CRT magnetization and manually degauss the primary display.",
     "settings-schema": "org.gnome.shell.extensions.vibeware-crt-degauss",
     "shell-version": ["50"],
-    "version": 5,
-    "version-name": "0.1.4",
+    "version": 6,
+    "version-name": "0.1.5",
     "url": "https://github.com/umbertotechnopreneur/VibeKit"
 }

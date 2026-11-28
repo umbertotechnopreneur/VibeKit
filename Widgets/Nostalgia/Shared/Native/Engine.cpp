@@ -40,12 +40,12 @@ WIDGET_API void WidgetStop()
     engine.reset();
 }
 
-WIDGET_API int WidgetStart(HWND owner, int startup, NotifyUser notify)
+WIDGET_API int WidgetStart(HWND owner, int startup, int panelOnly, NotifyUser notify)
 {
     try {
         initializationError = L"Could not initialize the effect.";
         engine = CreateEngine(owner, notify);
-        if (engine->Initialize(startup != 0) &&
+        if (engine->Initialize(startup != 0, panelOnly != 0) &&
             SetWindowSubclass(owner, WindowMessage, Subclass, 0) &&
             SetTimer(owner, RecoveryTimer, 1000, nullptr)) {
             engine->recovery.Tick(true, engine->Active());

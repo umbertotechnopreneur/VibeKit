@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>1.0.23</Version>
+    <Version>1.0.27</Version>
     <ApplicationIcon>RetroTerminal.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework><TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion><WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest><UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType><WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained><WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
@@ -15,7 +15,6 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <Compile Include="../../../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
     <Compile Include="../../../../Shared/DesktopEffectRecovery.cs" Link="DesktopEffectRecovery.cs" />
-    <Compile Include="../../../../Shared/WindowsSignIn.cs" Link="WindowsSignIn.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="RetroTerminal.ico" Link="Assets/RetroTerminal.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

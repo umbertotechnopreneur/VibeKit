@@ -240,7 +240,8 @@ namespace vibeware::desktop_effect
         void Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* output, ID3D11ShaderResourceView* input,
             const PulseValues& pulse, const VignetteFrame& vignette)
         {
-            const Constants values{{float(textureWidth), float(textureHeight)}, {}, pulse, vignette.shape, vignette.color};
+            const Constants values{{float(textureWidth), float(textureHeight)}, {}, {0.f, 0.f, 0.f, 1.f},
+                pulse, vignette.shape, vignette.color};
             context->UpdateSubresource(constants.Get(), 0, nullptr, &values, 0, 0);
             context->OMSetRenderTargets(1, &output, nullptr);
             context->PSSetShader(pixel.Get(), nullptr, 0);
@@ -257,7 +258,8 @@ namespace vibeware::desktop_effect
     private:
         struct alignas(16) Constants {
             std::array<float, 4> surface;
-            std::array<float, 24> unused;
+            std::array<float, 20> unused;
+            std::array<float, 4> target;
             PulseValues pulse;
             std::array<float, 4> vignette, color;
         };

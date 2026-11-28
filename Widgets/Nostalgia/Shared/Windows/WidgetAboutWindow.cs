@@ -103,9 +103,9 @@ public sealed class WidgetAboutWindow : Window
     }
 
     /// <summary>Decode the largest frame of the actual Windows icon for high-DPI displays.</summary>
-    private static Grid ProductIcon(string path)
+    internal static Grid ProductIcon(string path, double size = 106)
     {
-        var mark = new Image { Width = 106, Height = 106, Stretch = Stretch.Uniform };
+        var mark = new Image { Width = size, Height = size, Stretch = Stretch.Uniform };
         var container = new Grid();
         container.Children.Add(mark);
         mark.Loaded += LoadIcon;

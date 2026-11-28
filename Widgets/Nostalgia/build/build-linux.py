@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the five independent Debian packages and a single package with all five payloads."""
+"""Build the five individual Debian packages and the Nostalgia launcher suite."""
 import argparse
 import json
 import os
@@ -36,22 +36,46 @@ def add_payload(package, target, scratch):
             shutil.copy2(source, destination)
 
 
+def add_launcher(stage):
+    """The launcher is owned by the suite and uses the installed effect controllers."""
+    source = FAMILY / "Launcher/Linux"
+    data = stage / "usr/share/vibeware-nostalgia"
+    data.mkdir(parents=True)
+    shutil.copy2(source / "launcher.js", data)
+    for asset in ("VibeWare.png", "VibeWare-LICENSE.txt"):
+        shutil.copy2(FAMILY / "Shared/Assets" / asset, data)
+    desktop = stage / "usr/share/applications/local.vibeware.Nostalgia.desktop"
+    shutil.copy2(source / desktop.name, desktop)
+    icon = stage / "usr/share/icons/hicolor/128x128/apps/local.vibeware.Nostalgia.png"
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(FAMILY / "Launcher/Assets/Nostalgia.png", icon)
+    launcher = stage / "usr/bin/vibeware-nostalgia"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text('#!/bin/sh\nexec /usr/bin/gjs -m /usr/share/vibeware-nostalgia/launcher.js "$@"\n',
+                        encoding="utf-8")
+    launcher.chmod(0o755)
+
+
 def build_suite(packages, architecture, output):
     """Package all five current builds without requiring separate .deb files at install time."""
     version = json.loads((FAMILY / "build/suite.json").read_text(encoding="utf-8"))["version"]
     filename = f"vibeware-nostalgia_{version}_{architecture}.deb"
     names = [deb_field(package, "Package") for package in packages]
     dependencies = sorted({term.strip() for package in packages
-                           for term in deb_field(package, "Depends").split(",") if term.strip()})
+                           for term in deb_field(package, "Depends").split(",") if term.strip()}
+                          | {"gir1.2-adw-1 (>= 1.5)", "gir1.2-gtk-4.0", "gir1.2-gdkpixbuf-2.0"})
     with package_workspace("Nostalgia", architecture, output, (filename,)) as (stage, results):
         for package in packages:
             add_payload(package, stage, stage.parent)
+        add_launcher(stage)
         docs = stage / "usr/share/doc"
         copyright_file = docs / "vibeware-nostalgia/copyright"
         copyright_file.parent.mkdir()
         copyrights = [f"{name}\n\n{(docs / name / 'copyright').read_text(encoding='utf-8').strip()}"
                       for name in names]
-        copyright_file.write_text("\n\n".join(copyrights) + "\n", encoding="utf-8")
+        launcher_license = (FAMILY / "RetroSound/LICENSE").read_text(encoding="utf-8").strip()
+        copyright_file.write_text("\n\n".join(["Nostalgia launcher\n\n" + launcher_license, *copyrights]) + "\n",
+                                  encoding="utf-8")
         control = stage / "DEBIAN"
         control.mkdir()
         (control / "control").write_text(f"""Package: vibeware-nostalgia
@@ -63,7 +87,8 @@ Maintainer: Umberto Giacobbi
 Depends: {', '.join(dependencies)}
 Conflicts: {', '.join(names)}, vibeware-hard-drive-sound
 Description: Nostalgia desktop effects
- Water Ripple, Vignette, Retro Terminal, CRT Degauss and Retro Sound.
+ Includes the Nostalgia launcher and five independent effects: Water Ripple,
+ Vignette, Retro Terminal, CRT Degauss and Retro Sound.
 """, encoding="utf-8")
         # Refresh global schemas after both installation and removal of the suite.
         for name in ("postinst", "postrm"):

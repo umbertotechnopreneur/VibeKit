@@ -290,7 +290,7 @@ class PanelTaskTests(unittest.TestCase):
         panel.active_operation = "scene"
         stopped = status(recording=False)
         stopped["outputPath"] = "demo.mkv"
-        stopped["liveSnapshot"].update(stopPhase="confirmed", savedPath="demo.mkv")
+        stopped["liveSnapshot"].update(stopPhase="confirmed", stopMessage="Recording stopped", savedPath="demo.mkv")
         panel.obs.record.return_value = stopped
         panel.manual_record()
         panel.manual_record()
@@ -316,6 +316,19 @@ class PanelTaskTests(unittest.TestCase):
         self.assertFalse(panel.obs_connected)
         panel.request_stop()
         self.assertFalse(panel.stop_worker.tasks)
+        panel.obs.record.assert_called_once_with(False)
+
+    def test_rejected_stop_uses_confirmed_obs_rejection_from_core(self):
+        panel = self.panel
+        error = ValueError("The output is not active")
+        error.live_snapshot = dict(panel.live_snapshot, stopPhase="rejected",
+                                   stopMessage="OBS rejected the Stop request.")
+        panel.obs.record.side_effect = error
+        panel.request_stop()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.assertEqual(panel.result_note.text, error.live_snapshot["stopMessage"])
         panel.obs.record.assert_called_once_with(False)
 
     def test_project_validation_precedes_render_or_obs_mutation(self):

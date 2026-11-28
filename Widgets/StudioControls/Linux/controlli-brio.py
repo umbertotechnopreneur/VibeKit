@@ -684,9 +684,9 @@ class BrioPanel(Gtk.Application):
             return
         # Acknowledge on GTK's thread before transport or timer work.
         self.stop_in_flight = True
-        self.stop_notice = self.localizer.text("Stop requested…")
-        self.record_button.set_label(self.stop_notice)
-        self.result_note.set_label(self.stop_notice)
+        self.stop_notice = "Stop requested…"
+        self.record_button.set_label(self.localizer.text(self.stop_notice))
+        self.result_note.set_label(self.stop_display_text())
         self.set_obs_sensitive(False)
         self.visual_pending.clear()
         self.cancel_blur()
@@ -710,10 +710,10 @@ class BrioPanel(Gtk.Application):
             self.obs_result(result, error, "stop_feedback")
         if error and getattr(error, "request_sent", False) and not getattr(error, "live_snapshot", None):
             # The bridge itself disappeared; its last cached snapshot predates this outcome.
-            self.stop_notice = self.localizer.text("Stop outcome unknown · check OBS")
+            self.stop_notice = "Stop outcome unknown · check OBS"
         elif not self.stop_notice or self.live_snapshot.get("stopPhase") in ("idle", "requested", "sent", None):
-            self.stop_notice = self.localizer.text("Stop was not sent.")
-        self.result_note.set_label(self.stop_notice)
+            self.stop_notice = "Stop was not sent."
+        self.result_note.set_label(self.stop_display_text())
         self.set_obs_sensitive(self.obs_connected and not self.action_busy)
 
     def perform(self, function, *args, operation=None):
@@ -885,14 +885,14 @@ class BrioPanel(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def update_stop_notice(self):
-        phase = "requested" if self.stop_in_flight else self.live_snapshot.get("stopPhase")
-        label = {"requested": "Stop requested…", "sent": "Stop requested…",
-                 "confirmed": "Recording stopped", "uncertain": "Stop outcome unknown · check OBS",
-                 "failed": "Stop was not sent."}.get(phase)
-        self.stop_notice = self.localizer.text(label) if label else ""
+        self.stop_notice = "Stop requested…" if self.stop_in_flight else self.live_snapshot.get("stopMessage", "")
+
+    def stop_display_text(self):
+        text = self.localizer.text(self.stop_notice or "")
         path = self.live_snapshot.get("savedPath")
-        if phase == "confirmed" and path:
-            self.stop_notice += " · " + path
+        if self.live_snapshot.get("stopPhase") == "confirmed" and path and self.stop_notice == "Recording stopped":
+            return text + " · " + path
+        return text
 
     def update_recording_status(self, result):
         if self.recording:

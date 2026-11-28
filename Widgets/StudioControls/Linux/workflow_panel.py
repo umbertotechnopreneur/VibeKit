@@ -707,9 +707,7 @@ class LiveDesk:
         ready = commands.get("canCommand", False) and not panel.stop_in_flight
         tr = panel.localizer.text
         snapshot = panel.obs.cached_snapshot or panel.live_snapshot
-        status = snapshot.get("status") or {}
-        fresh = panel.obs_connected and status.get("isFresh", False)
-        current = status.get("sceneName") if fresh else None
+        current = snapshot.get("onAirScene") if panel.obs_connected else None
         self.air.set_label(flow.scene_title(current) if flow and current else tr(current or "Unknown"))
         next_step = snapshot.get("nextStep")
         if flow and not flow.active:
@@ -717,10 +715,8 @@ class LiveDesk:
         self.up_next.set_label(flow.scene_title(next_step["scene"]) if flow and next_step else "—")
         self.clock.set_label(timecode(snapshot["remainingSeconds"]) if flow and flow.active else "—")
         self.recording.set_label(panel.obs_status.get_label())
-        audio_known = fresh and status.get("audioAvailable", {}).get("Mic/Aux", False)
-        muted = status.get("audioMutes", {}).get("Mic/Aux") if audio_known else None
-        self.microphone.set_label(tr("Microphone muted" if muted else "Microphone open")
-                                  if muted is not None else tr("Microphone") + " · " + tr("Unknown"))
+        mic = snapshot.get("microphoneMessage") if panel.obs_connected else None
+        self.microphone.set_label(tr(mic) if mic else tr("Microphone") + " · " + tr("Unknown"))
         self.advance.set_sensitive(bool(ready and flow and not flow.checking and player.mode != "timer"
                                         and player.state == "running"))
         self.pause.set_label(tr("Resume recording" if panel.paused else "Pause recording"))
@@ -728,4 +724,4 @@ class LiveDesk:
         self.hide.set_sensitive(ready and not panel.action_busy)
         self.stop.set_sensitive(commands.get("canStop", False) and not panel.stop_in_flight)
         self.check.set_sensitive(bool(ready and flow and not flow.active and flow.flow["steps"]))
-        self.outcome.set_label(panel.stop_notice)
+        self.outcome.set_label(panel.stop_display_text())

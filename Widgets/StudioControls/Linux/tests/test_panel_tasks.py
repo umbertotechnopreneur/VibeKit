@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from obs_remote import OBSConnectionError, RecordCountdown
+from studio_bridge import OBSConnectionError, RecordCountdown
 from panel_config import DEFAULT_SCREEN_PRESETS, load_screen_presets
 
 
@@ -170,6 +170,8 @@ def make_panel(loop):
         futures=set(),
         pending={},
         worker=Executor(),
+        stop_worker=Executor(),
+        localizer=SimpleNamespace(text=lambda source: source),
         renderer=Executor(),
         camera_worker=Executor(),
         task_errors={},
@@ -209,6 +211,16 @@ def make_panel(loop):
         apply_titles=Mock(),
         frame_screen=Mock(),
     )
+    def model(command, **options):
+        if command == "commands":
+            ready = panel.obs_connected and not options["commandBusy"]
+            return dict(canCommand=ready, canStop=panel.recording and panel.obs_connected,
+                        canStart=ready and not panel.recording, canPause=ready and panel.recording,
+                        audioAvailable={name: True for name in panel.audio_mutes})
+        return True
+
+    panel.obs.live = Mock(side_effect=model)
+    panel.obs.make_record_cue = lambda scene: RecordCountdown(panel.obs, scene)
     return panel, namespace
 
 
@@ -236,7 +248,6 @@ class PanelTaskTests(unittest.TestCase):
     def test_recording_countdown_orders_lights_and_rejects_stale_callbacks(self):
         panel = self.panel
         panel.recording = False
-        panel.obs.ws = object()
         panel.obs.recording_target = Mock(return_value=("Synthetic", None))
         panel.obs.record_after_countdown = Mock()
         panel.workflow = Mock()
@@ -267,8 +278,39 @@ class PanelTaskTests(unittest.TestCase):
         # Client cancellation still wins if the worker was queued after the red light.
         ticket = panel.record_cue
         self.assertTrue(panel.cancel_record_cue())
-        with self.assertRaises(ValueError):
-            ticket.claim()
+        self.assertTrue(ticket.cancelled)
+        self.assertFalse(ticket.begin())
+
+    def test_stop_during_scene_is_acknowledged_once_before_worker_runs(self):
+        panel = self.panel
+        panel.action_busy = True
+        panel.active_operation = "scene"
+        panel.obs.record.return_value = status() | {"outputActive": False, "outputPath": "demo.mkv"}
+        panel.manual_record()
+        panel.manual_record()
+        self.assertEqual(panel.result_note.text, "Stop requested…")
+        self.assertFalse(panel.record_button.sensitive)
+        self.assertEqual(len(panel.stop_worker.tasks), 1)
+        panel.obs.record.assert_not_called()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        panel.obs.record.assert_called_once_with(False)
+        self.assertEqual(panel.result_note.text, "Recording stopped · demo.mkv")
+        self.assertTrue(panel.action_busy)
+
+    def test_disconnect_after_stop_send_reports_uncertain_without_replay(self):
+        panel = self.panel
+        panel.obs.record.side_effect = OBSConnectionError("Connection lost", True)
+        panel.request_stop()
+        panel.stop_worker.run_pending()
+        callback, args = self.loop.idles.pop()
+        callback(*args)
+        self.assertEqual(panel.result_note.text, "Stop outcome unknown · check OBS")
+        self.assertFalse(panel.obs_connected)
+        panel.request_stop()
+        self.assertFalse(panel.stop_worker.tasks)
+        panel.obs.record.assert_called_once_with(False)
 
     def test_card_rendering_keeps_stop_available_on_obs_worker(self):
         panel = self.panel

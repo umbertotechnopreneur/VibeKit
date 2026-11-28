@@ -92,28 +92,25 @@ def run_child() -> int:
     def disconnected():
         raise FileNotFoundError("Test camera: intentionally unavailable")
 
-    class FakeOBS:
+    class FakeOBS(panel.OBS):
         def __init__(self, **_options):
+            super().__init__(synthetic=True)
             self.calls = []
             self.scene_name = "Software Demo"
 
         def status(self):
             if "--offline" in sys.argv:
                 raise panel.OBSConnectionError("Test OBS: intentionally unavailable")
-            return {
-                "currentProgramSceneName": self.scene_name,
-                "outputActive": False,
-                "outputPaused": False,
-                "blurEnabled": True,
-                "blurAvailable": True,
-                "blurIntensity": 4,
-                "screen": {"itemId": 1, "zoom": 1, "x": 0, "y": 0},
-                "vignettes": {
-                    key: {"enabled": True, "strength": 25}
-                    for key in ("screen", "camera", "hardware")
-                },
+            snapshot = self.live("observeTestStatus", status={
+                "sceneName": self.scene_name, "connectionAvailable": True, "isFresh": True,
+                "audioAvailable": {"Mic/Aux": True, "Desktop Audio": True},
                 "audioMutes": {"Mic/Aux": True, "Desktop Audio": True},
-            }
+                "blurEnabled": True, "blurAvailable": True, "blurIntensity": 4,
+                "screen": {"sceneName": self.scene_name, "itemId": 1, "zoom": 1, "x": 0, "y": 0},
+                "vignettes": {key: {"enabled": True, "strength": 25}
+                              for key in ("screen", "camera", "hardware")},
+            })
+            return self._status({"status": snapshot["status"], "liveSnapshot": snapshot})
 
         def workflow_preflight(self, required, transitions=()):
             assert list(transitions) == ["fade", "default"]
@@ -143,8 +140,6 @@ def run_child() -> int:
         def vignette(self, *arguments):
             self.calls.append(("vignette", arguments))
 
-        def close(self):
-            pass
 
     panel.snapshot = disconnected
     panel.move_to_side_monitor = lambda _: False
@@ -188,7 +183,10 @@ def run_child() -> int:
             assert any(
                 kind == "vignette" and args == ("screen", False, 43) for kind, args in app.obs.calls
             ), app.obs.calls
-        assert app.tabs.get_n_pages() == 4
+        assert app.tabs.get_n_pages() == 5
+        if "--offline" not in sys.argv:
+            assert app.live_desk.air.get_label() == "Software Demo"
+            assert app.live_desk.microphone.get_label() == "Microphone muted"
         app.theme_selector.set_selected(0)
         assert app.effective_theme == "light"
         assert panel.load_theme() == "light"

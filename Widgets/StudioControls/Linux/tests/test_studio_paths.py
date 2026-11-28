@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import lab_titles
-import obs_remote
+import studio_bridge
 import studio_paths
 import diagnostics
 
@@ -77,8 +77,8 @@ class PathsTests(unittest.TestCase):
                 self.assertFalse((target / "Intro-card.png").exists())
 
     def test_obs_read_only_construction_does_not_create_working_assets(self):
-        with patch.object(obs_remote, "working_assets") as working:
-            controller = obs_remote.OBS(config_path="unused-config.json")
+        with patch.object(studio_paths, "working_assets") as working:
+            controller = studio_bridge.OBS(config_path="unused-config.json")
             working.assert_not_called()
             working.return_value = Path("synthetic-working-assets")
             self.assertEqual(controller.assets_root, Path("synthetic-working-assets"))

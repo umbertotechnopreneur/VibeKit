@@ -6,7 +6,7 @@ import subprocess
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from threading import Event
 
-from obs_remote import OBS, OBSConnectionError, RecordCountdown
+from studio_bridge import OBS, OBSConnectionError, StudioLibrary
 from screen_framing import VIGNETTES
 from lab_titles import load_config, atomic_bytes, prepare_cards, CONFIG, FIELD_LIMITS
 from camera_controls import (
@@ -21,7 +21,7 @@ from camera_controls import (
 from panel_config import load_screen_presets
 from localization import LANGUAGES, load_language, save_language
 from studio_paths import bundled_assets, user_data_home, working_assets
-from workflows import WorkflowLibrary, LEGACY_PROJECT_ID
+from workflows import LEGACY_PROJECT_ID
 from panel_theme import SCENE_COLORS, THEMES, load_theme, save_theme, resolve_theme, theme_css
 from diagnostics import configure_diagnostics, export_diagnostics, get_logger
 from memory_watchdog import start_watchdog
@@ -33,7 +33,7 @@ gi.require_version("GdkX11", "4.0")
 from gi.repository import Gio, GLib, Gtk, Gdk, Pango  # noqa: E402 — select GI versions before importing
 from window_placement import move_to_side_monitor  # noqa: E402 — imports selected GI types
 
-from workflow_panel import WorkflowPanel  # noqa: E402
+from workflow_panel import LiveDesk, WorkflowPanel  # noqa: E402
 from gtk_localization import PanelLocalization  # noqa: E402 — GTK versions selected above
 
 logger = get_logger(__name__)
@@ -69,7 +69,7 @@ SCENES = (
     (
         "Privacy",
         "changes-prevent-symbolic",
-        "Pause / privacy",
+        "Hide video",
         "Screen hidden · audio stays as set",
     ),
 )
@@ -94,6 +94,11 @@ class BrioPanel(Gtk.Application):
     record_cue = None
     record_cue_timer = None
     library = None
+    live_desk = None
+    stop_in_flight = False
+    stop_notice = ""
+    commands = {}
+    live_snapshot = {}
 
     def __init__(self):
         super().__init__(application_id=APP_ID)
@@ -105,6 +110,7 @@ class BrioPanel(Gtk.Application):
         self.presets = load_presets()
         self.default_card_assets = working_assets()
         self.obs = OBS(assets_root=self.default_card_assets)
+        self.stop_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="record-stop")
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="obs")
         self.polling = False
         self.action_busy = False
@@ -129,8 +135,8 @@ class BrioPanel(Gtk.Application):
         self.card_project_id = None
         self.card_drafts = {}
         try:
-            self.library = WorkflowLibrary(
-                self.workflow_directory / "workflows.json", self.title_values["name"]
+            self.library = StudioLibrary(
+                self.workflow_directory / "workflows.json", self.title_values["name"], bridge=self.obs
             )
             self.switch_card_project()
         except (ValueError, OSError) as error:
@@ -224,6 +230,8 @@ class BrioPanel(Gtk.Application):
             self.add_tab(tabs, Gtk.Label(label=self.library_error, wrap=True), "Workflow")
         else:
             self.workflow = WorkflowPanel(self, self.library, SCENES)
+        self.live_desk = LiveDesk(self)
+        tabs.set_current_page(0)
         self.localizer.attach(self.window)
         self.refresh()
         self.poll_obs()
@@ -602,17 +610,15 @@ class BrioPanel(Gtk.Application):
         if self.record_cue is not None:
             self.cancel_record_cue()
             return
-        if self.closing or self.action_busy or not self.obs_connected:
-            return
         if self.recording:
-            if self.workflow:
-                self.workflow.manual_override()
-            self.perform(self.obs.record, False)
+            self.request_stop()
+            return
+        if self.closing or self.action_busy or self.stop_in_flight or not self.obs_connected:
             return
         if self.workflow is None or not self.workflow.timer_options.lead_in_enabled:
             self.perform(self.obs.record, True)
             return
-        cue = RecordCountdown(self.obs.ws, self.current_scene)
+        cue = self.obs.make_record_cue(self.current_scene)
         self.record_cue = cue
         self.record_button.set_label("Cancel recording countdown")
 
@@ -681,8 +687,47 @@ class BrioPanel(Gtk.Application):
             self.workflow.manual_override()
         self.perform(self.obs.pause, not self.paused)
 
+    def request_stop(self):
+        if self.stop_in_flight or self.closing or not self.obs_connected or not self.recording:
+            return
+        # Acknowledge on GTK's thread before transport or timer work.
+        self.stop_in_flight = True
+        self.stop_notice = self.localizer.text("Stop requested…")
+        self.record_button.set_label(self.stop_notice)
+        self.result_note.set_label(self.stop_notice)
+        self.set_obs_sensitive(False)
+        self.visual_pending.clear()
+        self.cancel_blur()
+        self.cancel_record_cue()
+
+        def stop():
+            if not self.obs.live("requestStop"):
+                return None
+            return self.obs.record(False)
+
+        self.submit_task(stop, (), self.finish_stop, operation="record_stop", executor=self.stop_worker)
+        if self.workflow:
+            self.workflow.manual_override()
+
+    def finish_stop(self, result, error, _operation):
+        self.stop_in_flight = False
+        if result is None or error:
+            phase = (getattr(error, "live_snapshot", None) or {}).get("stopPhase")
+            uncertain = phase == "uncertain" or getattr(error, "request_sent", False)
+            self.stop_notice = self.localizer.text(
+                "Stop outcome unknown · check OBS" if uncertain else "Stop was not sent."
+            )
+        else:
+            path = result.get("outputPath")
+            self.stop_notice = self.localizer.text("Recording stopped") + (" · " + path if path else "")
+        # Stop completion must not clear the busy flag of another request.
+        if error or result:
+            self.obs_result(result, error, "stop_feedback")
+        self.result_note.set_label(self.stop_notice)
+        self.set_obs_sensitive(self.obs_connected and not self.action_busy)
+
     def perform(self, function, *args, operation=None):
-        if self.action_busy or self.closing:
+        if self.action_busy or self.closing or self.stop_in_flight:
             return False
         self.action_busy = True
         self.active_operation = operation or function.__name__
@@ -731,12 +776,22 @@ class BrioPanel(Gtk.Application):
         future.add_done_callback(finished)
 
     def set_obs_sensitive(self, enabled):
+        if not self.stop_in_flight:
+            try:
+                self.commands = self.obs.live("commands", connecting=not self.obs_connected,
+                    commandBusy=not enabled, countdownPending=self.record_cue is not None)
+            except (OSError, ValueError):
+                self.commands = {}
+        enabled = self.commands.get("canCommand", False) and not self.stop_in_flight
+        if self.live_desk:
+            self.live_desk.render()
         for button in self.scene_buttons.values():
             button.set_sensitive(enabled)
-        self.record_button.set_sensitive(enabled or self.record_cue is not None)
-        self.pause_button.set_sensitive(enabled and self.recording)
+        self.record_button.set_sensitive(not self.stop_in_flight and (self.record_cue is not None
+            or self.commands.get("canStart", False) or self.commands.get("canStop", False)))
+        self.pause_button.set_sensitive(not self.stop_in_flight and self.commands.get("canPause", False))
         for name, button in self.audio_buttons.items():
-            button.set_sensitive(enabled and name in self.audio_mutes)
+            button.set_sensitive(enabled and self.commands.get("audioAvailable", {}).get(name, False))
         self.blur_button.set_sensitive(enabled and self.blur_available)
         self.blur_slider.set_sensitive(enabled and self.blur_available)
         self.screen_box.set_sensitive(enabled and self.screen_item is not None)
@@ -747,13 +802,25 @@ class BrioPanel(Gtk.Application):
         self.title_apply_button.set_sensitive(not self.applying_titles and not self.action_busy)
 
     def obs_result(self, result, error, operation):
-        is_action = operation != "poll"
+        is_action = operation not in ("poll", "stop_feedback")
         if is_action:
             self.action_busy = False
             self.active_operation = None
             self.blur_writing = False
-        else:
+        elif operation == "poll":
             self.polling = False
+        snapshot = getattr(error, "live_snapshot", None) if error else result.get("liveSnapshot")
+        if snapshot is not None:
+            # Workers can finish in one order and reach GTK in another. Render the
+            # current core observation even if this callback contains an older one.
+            try:
+                self.live_snapshot = self.obs.live("snapshot")
+            except (OSError, ValueError):
+                self.live_snapshot = snapshot
+            current = self.live_snapshot.get("status")
+            if result is not None and current:
+                result = self.obs._status({"status": current, "liveSnapshot": self.live_snapshot})
+            self.update_stop_notice()
         if error:
             self.cancel_record_cue()
             self.visual_pending.clear()
@@ -841,6 +908,16 @@ class BrioPanel(Gtk.Application):
         self.set_obs_sensitive(self.obs_connected and not self.action_busy)
         return GLib.SOURCE_REMOVE
 
+    def update_stop_notice(self):
+        phase = self.live_snapshot.get("stopPhase")
+        label = {"requested": "Stop requested…", "sent": "Stop requested…",
+                 "confirmed": "Recording stopped", "uncertain": "Stop outcome unknown · check OBS",
+                 "failed": "Stop was not sent."}.get(phase)
+        self.stop_notice = self.localizer.text(label) if label else ""
+        path = self.live_snapshot.get("savedPath")
+        if phase == "confirmed" and path:
+            self.stop_notice += " · " + path
+
     def update_recording_status(self, result):
         if self.recording:
             state = ("Ⅱ PAUSED " if self.paused else "● REC ") + result.get("outputTimecode", "")
@@ -850,7 +927,8 @@ class BrioPanel(Gtk.Application):
             state += " · status refresh pending"
         self.obs_status.set_label(state + " · " + (self.current_scene or "Unknown scene"))
         record_label = "■  Stop and save recording" if self.recording else "●  Start recording"
-        self.record_button.set_label("Cancel recording countdown" if self.record_cue else record_label)
+        self.record_button.set_label("Stop requested…" if self.stop_in_flight else
+                                     "Cancel recording countdown" if self.record_cue else record_label)
         self.pause_button.set_label("Resume recording" if self.paused else "Pause recording")
 
     def update_audio_status(self):
@@ -1014,6 +1092,7 @@ class BrioPanel(Gtk.Application):
             values = load_config(config)
             if not config.exists():
                 values["name"] = project["name"]
+        self.obs.live("setProject", project=values)
         self.title_values = values
         if hasattr(self, "title_entries"):
             for key, entry in self.title_entries.items():
@@ -1383,6 +1462,7 @@ class BrioPanel(Gtk.Application):
                 GLib.source_remove(timer)
         for future in self.futures:
             future.cancel()
+        self.stop_worker.shutdown(wait=False, cancel_futures=True)
         self.worker.submit(self.obs.close)
         self.worker.shutdown(wait=False)
         self.renderer.shutdown(wait=False, cancel_futures=True)

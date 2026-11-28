@@ -5,7 +5,7 @@ from threading import Event
 
 import gi
 
-from obs_remote import WorkflowTransitionRecoveryError
+from studio_bridge import StudioPlayback, WorkflowTransitionRecoveryError
 from panel_theme import SCENE_COLORS
 from presenter_timer import PresenterTimer
 from timer_options import TimerOptions
@@ -21,7 +21,7 @@ from workflow_widgets import (
     timecode,
     tool_button,
 )
-from workflows import Playback, new_step
+from workflows import new_step
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
@@ -32,7 +32,7 @@ class WorkflowPanel:
         self.panel = panel
         self.library = library
         self.scenes = {name: (icon, title) for name, icon, title, _ in scenes}
-        self.player = Playback()
+        self.player = StudioPlayback(panel.obs)
         self.current = 0
         self.selected = None
         self.manager = None
@@ -412,6 +412,39 @@ class WorkflowPanel:
         self.player.start_timer(self.timer_options.free_seconds)
         self.schedule()
 
+    def check(self):
+        """Check the selected workflow without sending a scene or recording command."""
+        if self.active or not self.flow["steps"] or not self.panel.obs_connected:
+            return
+        self.checking = True
+        self.cancel = cancel = Event()
+        steps = deepcopy(self.flow["steps"])
+        self.display()
+
+        def finished(_value, error, _operation):
+            if cancel.is_set():
+                return
+            self.checking = False
+            message = str(error) if error else self.tr("Workflow ready")
+            self.panel.live_desk.preflight.set_label(message)
+            if error:
+                index = getattr(error, "step_index", None)
+                if isinstance(index, int) and 0 <= index < len(steps):
+                    # GtkNotebook can wrap pages in an internal GtkStack.
+                    for position in range(self.panel.tabs.get_n_pages()):
+                        child = self.panel.tabs.get_nth_page(position)
+                        if self.page.is_ancestor(child):
+                            self.panel.tabs.set_current_page(position)
+                            break
+                    self.choose_step(steps[index]["id"])
+                    self.reveal_step(steps[index]["id"])
+                self.notice.set_label(message)
+            self.display()
+
+        self.panel.submit_task(self.panel.obs.workflow_preflight,
+            ([step["scene"] for step in steps], [step.get("transition", "default") for step in steps]),
+            finished, operation="workflow_check")
+
     def start(self, live):
         if self.active or not self.flow["steps"]:
             return
@@ -616,6 +649,8 @@ class WorkflowPanel:
         self.status.set_label(
             title + (" · " + timecode(player.remaining) if active and not self.checking else "")
         )
+        if self.panel.live_desk is not None:
+            self.panel.live_desk.render()
         if self.timer_window is not None and self.timer_window.get_visible():
             self.timer_window.update_display("Checking OBS…" if self.checking else state)
 
@@ -626,3 +661,68 @@ class WorkflowPanel:
             self.ticker = None
         if self.timer_window is not None:
             self.timer_window.destroy()
+
+class LiveDesk:
+    """Render native live controls. Scene identifiers sent to OBS stay untranslated."""
+
+    def __init__(self, panel):
+        self.panel = panel
+        page = box(True, 12)
+        panel.add_tab(panel.tabs, page, "Live desk", position=0)
+        self.air = self.metric(page, "On air")
+        self.up_next = self.metric(page, "Next scene")
+        self.clock = self.metric(page, "Scene remaining")
+        self.recording = text(style="heading")
+        self.microphone = text(style="heading")
+        self.outcome = text()
+        self.outcome.set_wrap(True)
+        self.preflight = text()
+        self.preflight.set_wrap(True)
+        self.advance = button("Next", lambda: panel.workflow.next_step())
+        self.pause = button("Pause", panel.manual_pause)
+        self.hide = button("Hide video", lambda: panel.manual_scene("Privacy"))
+        self.stop = button("Stop and save", panel.request_stop)
+        self.check = button("Check workflow", lambda: panel.workflow.check())
+        actions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                              row_spacing=8, column_spacing=8, min_children_per_line=1)
+        for item in (self.advance, self.pause, self.hide, self.stop):
+            actions.insert(item, -1)
+        add(page, self.recording, self.microphone, actions, self.outcome, self.check, self.preflight)
+        self.render()
+
+    @staticmethod
+    def metric(parent, label):
+        value = text(style="title-2")
+        value.set_wrap(True)
+        add(parent, text(label, "dim-label"), value)
+        return value
+
+    def render(self):
+        panel = self.panel
+        flow = panel.workflow
+        player = flow.player if flow else None
+        commands = panel.commands
+        ready = commands.get("canCommand", False) and not panel.stop_in_flight
+        tr = panel.localizer.text
+        current = panel.current_scene if panel.obs_connected else None
+        self.air.set_label(flow.scene_title(current) if flow and current else tr(current or "Unknown"))
+        upcoming = None
+        if flow:
+            if flow.active and player.steps and player.index + 1 < len(player.steps):
+                upcoming = player.steps[player.index + 1]["scene"]
+            elif not flow.active and flow.flow["steps"]:
+                upcoming = flow.flow["steps"][0]["scene"]
+        self.up_next.set_label(flow.scene_title(upcoming) if upcoming else "—")
+        self.clock.set_label(timecode(player.remaining) if flow and flow.active else "—")
+        self.recording.set_label(panel.obs_status.get_label())
+        muted = panel.audio_mutes.get("Mic/Aux") if panel.obs_connected else None
+        self.microphone.set_label(tr("Microphone muted" if muted else "Microphone open")
+                                  if muted is not None else tr("Microphone") + " · " + tr("Unknown"))
+        self.advance.set_sensitive(bool(ready and flow and not flow.checking and player.mode != "timer"
+                                        and player.state == "running"))
+        self.pause.set_label(tr("Resume recording" if panel.paused else "Pause recording"))
+        self.pause.set_sensitive(commands.get("canPause", False) and not panel.stop_in_flight)
+        self.hide.set_sensitive(ready and not panel.action_busy)
+        self.stop.set_sensitive(commands.get("canStop", False) and not panel.stop_in_flight)
+        self.check.set_sensitive(bool(ready and flow and not flow.active and flow.flow["steps"]))
+        self.outcome.set_label(panel.stop_notice)

@@ -14,6 +14,9 @@ internal static class WindowsVerification
         LocalSettings.VerificationDirectory = temporary;
         try
         {
+            var fitted = MainWindow.FitWindow(new(-1280, 40, 1280, 680), int.MaxValue, -80, 960, 900);
+            Require(fitted.X == -960 && fitted.Y == 40 && fitted.Width == 960 && fitted.Height == 680,
+                "Window bounds must fit the work area on a repositioned or smaller monitor.");
             Directory.CreateDirectory(temporary);
             var settings = new PanelSettings { Theme = "Dark", ProtectedPassword = LocalSettings.ProtectPassword("synthetic-test-password") };
             LocalSettings.Save(settings);

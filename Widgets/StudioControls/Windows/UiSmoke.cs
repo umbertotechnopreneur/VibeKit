@@ -30,6 +30,8 @@ internal static class UiSmoke
         temporary = Path.Combine(Path.GetTempPath(), "StudioControls-ui-smoke-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         LocalSettings.VerificationDirectory = temporary;
+        File.WriteAllText(Path.Combine(temporary, "window-placement.json"),
+            """{"Monitor":"disconnected-test-display","X":2147483647,"Y":2147483647,"Width":1120,"Height":940,"Maximized":false}""");
         WriteReport("RUNNING: isolated native WinUI startup and appearance check.");
     }
 
@@ -48,12 +50,13 @@ internal static class UiSmoke
         {
             await opening.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var body = (StackPanel)((ScrollViewer)dialog.Content).Content;
-            var sections = body.Children.OfType<Expander>().ToArray();
-            var commands = (StackPanel)((StackPanel)sections[1].Content).Children.OfType<StackPanel>().Single();
+            var choices = body.Children.OfType<Grid>().Single();
+            var workflows = (StackPanel)((StackPanel)((Border)choices.Children[1]).Child).Children.Single();
+            var commands = (Panel)workflows.Children.Last();
             Button Action(string key) => commands.Children.OfType<Button>().Single(button =>
                 AutomationProperties.GetName(button) == strings.Text(key));
             var form = body.Children.OfType<StackPanel>().Single();
-            if (sections.Length != 2 || sections.Any(section => !section.IsExpanded) || Action("Remove workflow").IsEnabled)
+            if (choices.Children.Count != 2 || choices.Visibility != Visibility.Visible || Action("Remove workflow").IsEnabled)
                 throw new InvalidOperationException("Library sections or last-workflow protection failed.");
 
             Invoke(Action("Duplicate"));

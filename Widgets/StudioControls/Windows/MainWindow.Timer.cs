@@ -272,8 +272,7 @@ public sealed partial class MainWindow
     private async Task VerifyWorkflowUiAsync()
     {
         if (!UiSmoke.Enabled) throw new InvalidOperationException("Isolated verification required.");
-        var tabs = root.Children.OfType<TabView>().Single();
-        tabs.SelectedIndex = tabs.TabItems.Count - 1;
+        navigation.SelectedItem = workflowPage;
         root.UpdateLayout();
         await InsertStepAsync("Intro", 0);
         await InsertStepAsync("Thank you", 1);

@@ -229,6 +229,7 @@ public sealed partial class MainWindow
     private void UpdateEnabled(bool connected)
     {
         bool ready = connected && !commandBusy && !connecting && !stopPending && !manualTakeoverPending;
+        disconnect.IsEnabled = client is not null && !connecting && !commandBusy && !stopPending;
         foreach (var button in sceneButtons.Values) button.IsEnabled = ready;
         bool countdownPending = recordingCue?.IsPending == true;
         record.IsEnabled = recordingCue is null && ready && state is { IsRecording: false, IsFresh: true };
@@ -241,6 +242,7 @@ public sealed partial class MainWindow
         blur.IsEnabled = blurIntensity.IsEnabled = ready && state?.BlurAvailable == true;
         screenZoom.IsEnabled = ready && state?.Screen is not null;
         screenX.IsEnabled = screenY.IsEnabled = screenZoom.IsEnabled && screenZoom.Value > 1;
+        refreshScreenPresets?.Invoke();
         foreach (var (key, controls) in vignettes)
             controls.Toggle.IsEnabled = controls.Slider.IsEnabled = ready && state?.Vignettes.ContainsKey(key) == true;
         UpdateWorkflowControls();
@@ -306,6 +308,7 @@ public sealed partial class MainWindow
     private async Task RunCameraAsync(Func<CancellationToken, Task> operation)
     {
         cameraBusy = true;
+        refreshCameraPresets?.Invoke();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         try
         {
@@ -328,7 +331,7 @@ public sealed partial class MainWindow
             cameraNotice.Text = "Camera controls unavailable: " + error.Message;
             Diagnostics.Record("camera.controls", error);
         }
-        finally { cameraBusy = false; }
+        finally { cameraBusy = false; refreshCameraPresets?.Invoke(); }
     }
 
     private void SetCameraState(IReadOnlyDictionary<CameraProperty, CameraValue> values)

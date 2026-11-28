@@ -4599,6 +4599,596 @@
       "Privacy는 보호 장면으로 전환하고 진행 중인 워크플로를 종료합니다. 오디오 상태는 유지됩니다.",
       "Privacy 切换到隐私场景并结束当前流程。音频状态保持不变。",
       "Privacy はプライバシー画面に切り替え、実行中のワークフローを終了します。音声は現在の設定を維持します。"
+    ],
+    "Info": [
+      "Info",
+      "Info",
+      "Thông tin",
+      "Infos",
+      "Info",
+      "정보",
+      "信息",
+      "情報"
+    ],
+    "Camera": [
+      "Videocamera",
+      "Camera",
+      "Máy quay",
+      "Caméra",
+      "Kamera",
+      "카메라",
+      "摄像头",
+      "カメラ"
+    ],
+    "Workflow editor": [
+      "Editor workflow",
+      "Workflow editor",
+      "Trình sửa quy trình",
+      "Éditeur de séquences",
+      "Ablaufeditor",
+      "워크플로 편집기",
+      "工作流编辑器",
+      "ワークフロー編集"
+    ],
+    "OBS connection": [
+      "Connessione a OBS",
+      "OBS connection",
+      "Kết nối OBS",
+      "Connexion à OBS",
+      "OBS-Verbindung",
+      "OBS 연결",
+      "OBS 连接",
+      "OBS 接続"
+    ],
+    "Scene collection": [
+      "Raccolta scene",
+      "Scene collection",
+      "Bộ sưu tập cảnh",
+      "Collection de scènes",
+      "Szenensammlung",
+      "장면 모음",
+      "场景集合",
+      "シーンコレクション"
+    ],
+    "Support": [
+      "Assistenza",
+      "Support",
+      "Hỗ trợ",
+      "Assistance",
+      "Hilfe",
+      "지원",
+      "支持",
+      "サポート"
+    ],
+    "Enable the WebSocket server in OBS before connecting.": [
+      "In OBS apri Strumenti → Impostazioni server WebSocket e attiva il server.",
+      "Enable the WebSocket server in OBS before connecting.",
+      "Trong OBS, mở Công cụ → Cài đặt máy chủ WebSocket rồi bật máy chủ.",
+      "Dans OBS, ouvrez Outils → Paramètres du serveur WebSocket et activez le serveur.",
+      "In OBS unter Werkzeuge → WebSocket-Servereinstellungen den Server aktivieren.",
+      "OBS에서 도구 → WebSocket 서버 설정을 열고 서버를 켜세요.",
+      "在 OBS 中打开「工具 → WebSocket 服务器设置」并启用服务器。",
+      "OBS の「ツール → WebSocket サーバー設定」でサーバーを有効にします。"
+    ],
+    "Enter the address of the computer running OBS. Use 127.0.0.1 when OBS is on this computer.": [
+      "Inserisci l’indirizzo del computer su cui è aperto OBS. Se usi OBS su questo PC, lascia 127.0.0.1.",
+      "Enter the address of the computer running OBS. Use 127.0.0.1 when OBS is on this computer.",
+      "Nhập địa chỉ máy tính đang chạy OBS. Dùng 127.0.0.1 nếu OBS chạy trên máy này.",
+      "Saisissez l’adresse de l’ordinateur qui exécute OBS. Sur cet ordinateur, utilisez 127.0.0.1.",
+      "Adresse des Rechners eingeben, auf dem OBS läuft. Für diesen PC 127.0.0.1 verwenden.",
+      "OBS가 실행 중인 컴퓨터의 주소를 입력하세요. 이 컴퓨터라면 127.0.0.1을 사용하세요.",
+      "输入运行 OBS 的计算机地址。在本机运行时，使用 127.0.0.1。",
+      "OBS を実行しているコンピューターのアドレスを入力します。この PC なら 127.0.0.1 を使います。"
+    ],
+    "Use the port shown in OBS under Tools → WebSocket Server Settings. The default is 4455.": [
+      "Copia la porta indicata in OBS in Strumenti → Impostazioni server WebSocket. La porta predefinita è 4455.",
+      "Use the port shown in OBS under Tools → WebSocket Server Settings. The default is 4455.",
+      "Dùng cổng trong OBS ở Công cụ → Cài đặt máy chủ WebSocket. Mặc định là 4455.",
+      "Utilisez le port indiqué dans Outils → Paramètres du serveur WebSocket dans OBS. Le port par défaut est 4455.",
+      "Den Port aus Werkzeuge → WebSocket-Servereinstellungen in OBS verwenden. Der Standard ist 4455.",
+      "OBS의 도구 → WebSocket 서버 설정에 표시된 포트를 사용하세요. 기본값은 4455입니다.",
+      "使用 OBS「工具 → WebSocket 服务器设置」中显示的端口，默认为 4455。",
+      "OBS の「ツール → WebSocket サーバー設定」に表示されたポートを使います。初期値は 4455 です。"
+    ],
+    "Enter the server password from OBS. Windows protects the saved password for your account.": [
+      "Inserisci la password del server WebSocket indicata in OBS. Windows la protegge per l’account con cui hai effettuato l’accesso.",
+      "Enter the server password from OBS. Windows protects the saved password for your account.",
+      "Nhập mật khẩu máy chủ từ OBS. Windows bảo vệ mật khẩu đã lưu cho tài khoản của bạn.",
+      "Saisissez le mot de passe du serveur indiqué dans OBS. Windows protège le mot de passe enregistré pour votre compte.",
+      "Das Serverpasswort aus OBS eingeben. Windows schützt das gespeicherte Passwort für dieses Benutzerkonto.",
+      "OBS의 서버 암호를 입력하세요. Windows가 계정에 저장된 암호를 보호합니다.",
+      "输入 OBS 的服务器密码。Windows 会为当前账户保护已保存的密码。",
+      "OBS のサーバーパスワードを入力します。保存したパスワードは Windows がユーザー単位で保護します。"
+    ],
+    "Choose the language for labels and help. Project text stays as entered.": [
+      "Scegli la lingua delle etichette e degli aiuti. I testi che hai scritto per il progetto mantengono la loro lingua.",
+      "Choose the language for labels and help. Project text stays as entered.",
+      "Chọn ngôn ngữ cho nhãn và trợ giúp. Văn bản dự án giữ nguyên như đã nhập.",
+      "Choisissez la langue des libellés et de l’aide. Le texte du projet reste tel que vous l’avez saisi.",
+      "Sprache für Beschriftungen und Hilfe wählen. Projekttexte bleiben in der eingegebenen Sprache.",
+      "레이블과 도움말의 언어를 선택하세요. 프로젝트 문구는 입력한 언어로 유지됩니다.",
+      "选择标签和帮助的语言。项目文字保留输入时的语言。",
+      "ラベルとヘルプの言語を選びます。プロジェクトの文章は入力した言語のままです。"
+    ],
+    "Camera presets": [
+      "Preset videocamera",
+      "Camera presets",
+      "Khung hình máy quay đã lưu",
+      "Cadrages caméra",
+      "Kameravorgaben",
+      "카메라 프리셋",
+      "摄像头预设",
+      "カメラプリセット"
+    ],
+    "Screen presets": [
+      "Preset schermo",
+      "Screen presets",
+      "Khung hình màn hình đã lưu",
+      "Cadrages écran",
+      "Bildschirmvorgaben",
+      "화면 프리셋",
+      "屏幕预设",
+      "画面プリセット"
+    ],
+    "Recall": [
+      "Richiama",
+      "Recall",
+      "Áp dụng",
+      "Rappeler",
+      "Abrufen",
+      "불러오기",
+      "调用",
+      "呼び出す"
+    ],
+    "No framing saved yet.": [
+      "Nessuna inquadratura salvata.",
+      "No framing saved yet.",
+      "Chưa lưu khung hình nào.",
+      "Aucun cadrage enregistré.",
+      "Noch kein Bildausschnitt gespeichert.",
+      "아직 저장된 구도가 없습니다.",
+      "尚未保存取景。",
+      "構図はまだ保存されていません。"
+    ],
+    "Replace with current": [
+      "Sostituisci con l’attuale",
+      "Replace with current",
+      "Thay bằng khung hiện tại",
+      "Remplacer par le cadrage actuel",
+      "Durch aktuellen Ausschnitt ersetzen",
+      "현재 구도로 교체",
+      "用当前取景替换",
+      "現在の構図で上書き"
+    ],
+    "Save current framing": [
+      "Salva inquadratura attuale",
+      "Save current framing",
+      "Lưu khung hình hiện tại",
+      "Enregistrer le cadrage actuel",
+      "Aktuellen Ausschnitt speichern",
+      "현재 구도 저장",
+      "保存当前取景",
+      "現在の構図を保存"
+    ],
+    "Choose a slot to see its saved framing. Recall applies it. Saving stores your current adjustments in the selected slot.": [
+      "Seleziona un preset per vedere i valori salvati. Richiama applica quei valori. Salva o sostituisci per memorizzare l’inquadratura attuale nel preset selezionato.",
+      "Choose a slot to see its saved framing. Recall applies it. Saving stores your current adjustments in the selected slot.",
+      "Chọn một ô để xem khung hình đã lưu. Áp dụng sẽ dùng các giá trị đó. Lưu sẽ ghi các điều chỉnh hiện tại vào ô đã chọn.",
+      "Choisissez un emplacement pour voir le cadrage enregistré. Rappeler l’applique. Enregistrer mémorise les réglages actuels à cet emplacement.",
+      "Einen Speicherplatz wählen, um den gespeicherten Ausschnitt zu sehen. Abrufen wendet ihn an. Speichern legt die aktuellen Einstellungen auf diesem Platz ab.",
+      "슬롯을 선택하면 저장된 구도가 표시됩니다. 불러오기를 누르면 해당 구도가 적용되고, 저장을 누르면 현재 설정이 선택한 슬롯에 저장됩니다.",
+      "选择预设可查看已保存的取景。「调用」会应用该取景，保存则会将当前设置写入所选预设。",
+      "プリセットを選ぶと保存済みの構図を確認できます。「呼び出す」で適用し、保存すると現在の設定が選択中のプリセットに記録されます。"
+    ],
+    "Change the camera’s magnification. The available range and step size depend on the selected camera.": [
+      "Regola l’ingrandimento della videocamera. Il modello selezionato determina l’intervallo disponibile e la precisione di ogni scatto.",
+      "Change the camera’s magnification. The available range and step size depend on the selected camera.",
+      "Điều chỉnh độ phóng đại. Phạm vi và bước điều chỉnh phụ thuộc vào máy quay đã chọn.",
+      "Réglez le grossissement. La plage et le pas de réglage dépendent de la caméra choisie.",
+      "Die Kameravergrößerung anpassen. Bereich und Schrittweite hängen von der gewählten Kamera ab.",
+      "카메라 배율을 조정합니다. 조정 범위와 간격은 선택한 카메라에 따라 다릅니다.",
+      "调整摄像头放大倍率。范围和步长取决于选定的摄像头。",
+      "カメラの倍率を変えます。調整範囲と刻み幅は選んだカメラによって異なります。"
+    ],
+    "Move the camera framing horizontally using the driver’s range. Some cameras require zoom before the framing can move.": [
+      "Sposta l’inquadratura a destra o a sinistra entro i limiti del driver. Su alcune videocamere occorre prima aumentare lo zoom.",
+      "Move the camera framing horizontally using the driver’s range. Some cameras require zoom before the framing can move.",
+      "Di chuyển khung hình ngang trong phạm vi của trình điều khiển. Một số máy quay cần phóng to trước.",
+      "Déplacez le cadrage horizontalement dans les limites du pilote. Certaines caméras exigent d’abord un zoom.",
+      "Den Ausschnitt im Treiberbereich horizontal verschieben. Bei manchen Kameras zuerst hineinzoomen.",
+      "드라이버가 허용하는 범위에서 구도를 좌우로 옮깁니다. 일부 카메라는 먼저 확대해야 합니다.",
+      "在驱动允许的范围内水平移动取景。部分摄像头需要先放大。",
+      "ドライバーの範囲内で構図を左右に移動します。機種によっては先にズームが必要です。"
+    ],
+    "Move the camera framing vertically using the driver’s range. Some cameras require zoom before the framing can move.": [
+      "Sposta l’inquadratura in alto o in basso entro i limiti del driver. Su alcune videocamere occorre prima aumentare lo zoom.",
+      "Move the camera framing vertically using the driver’s range. Some cameras require zoom before the framing can move.",
+      "Di chuyển khung hình dọc trong phạm vi của trình điều khiển. Một số máy quay cần phóng to trước.",
+      "Déplacez le cadrage verticalement dans les limites du pilote. Certaines caméras exigent d’abord un zoom.",
+      "Den Ausschnitt im Treiberbereich vertikal verschieben. Bei manchen Kameras zuerst hineinzoomen.",
+      "드라이버가 허용하는 범위에서 구도를 위아래로 옮깁니다. 일부 카메라는 먼저 확대해야 합니다.",
+      "在驱动允许的范围内垂直移动取景。部分摄像头需要先放大。",
+      "ドライバーの範囲内で構図を上下に移動します。機種によっては先にズームが必要です。"
+    ],
+    "Soften the webcam background in OBS. The blur filter must be available for this scene.": [
+      "Sfoca lo sfondo della webcam in OBS. Per attivare l’effetto, la scena deve avere il filtro di sfocatura disponibile.",
+      "Soften the webcam background in OBS. The blur filter must be available for this scene.",
+      "Làm mờ nền webcam trong OBS. Cảnh phải có bộ lọc làm mờ.",
+      "Floutez l’arrière-plan de la webcam dans OBS. Le filtre de flou doit être disponible pour cette scène.",
+      "Den Webcam-Hintergrund in OBS weichzeichnen. Der Weichzeichner muss für diese Szene verfügbar sein.",
+      "OBS에서 웹캠 배경을 흐리게 합니다. 이 장면에 흐림 필터가 있어야 합니다.",
+      "在 OBS 中虚化摄像头背景。该场景必须提供模糊滤镜。",
+      "OBS でウェブカメラの背景をぼかします。このシーンでぼかしフィルターが使える必要があります。"
+    ],
+    "Move the crop left or right after zooming in. Set the position to 0 to centre it horizontally.": [
+      "Dopo aver aumentato lo zoom, sposta la porzione di schermo visibile a destra o a sinistra. Il valore 0 la centra in orizzontale.",
+      "Move the crop left or right after zooming in. Set the position to 0 to centre it horizontally.",
+      "Sau khi phóng to, di chuyển vùng cắt sang trái hoặc phải. Đặt 0 để căn giữa theo chiều ngang.",
+      "Après un zoom, déplacez la zone cadrée vers la gauche ou la droite. La valeur 0 la centre horizontalement.",
+      "Nach dem Vergrößern den Ausschnitt nach links oder rechts bewegen. 0 zentriert ihn horizontal.",
+      "확대 후 잘라낼 영역을 좌우로 옮깁니다. 0으로 설정하면 가로로 가운데에 맞춥니다.",
+      "放大后，向左或向右移动裁剪区域。设为 0 可水平居中。",
+      "拡大した後、切り出す範囲を左右に動かします。0 で水平方向の中央に戻ります。"
+    ],
+    "Move the crop up or down after zooming in. Set the position to 0 to centre it vertically.": [
+      "Dopo aver aumentato lo zoom, sposta la porzione di schermo visibile in alto o in basso. Il valore 0 la centra in verticale.",
+      "Move the crop up or down after zooming in. Set the position to 0 to centre it vertically.",
+      "Sau khi phóng to, di chuyển vùng cắt lên hoặc xuống. Đặt 0 để căn giữa theo chiều dọc.",
+      "Après un zoom, déplacez la zone cadrée vers le haut ou le bas. La valeur 0 la centre verticalement.",
+      "Nach dem Vergrößern den Ausschnitt nach oben oder unten bewegen. 0 zentriert ihn vertikal.",
+      "확대 후 잘라낼 영역을 위아래로 옮깁니다. 0으로 설정하면 세로로 가운데에 맞춥니다.",
+      "放大后，向上或向下移动裁剪区域。设为 0 可垂直居中。",
+      "拡大した後、切り出す範囲を上下に動かします。0 で垂直方向の中央に戻ります。"
+    ],
+    "Intro & thank you": [
+      "Introduzione e ringraziamenti",
+      "Intro & thank you",
+      "Mở đầu và cảm ơn",
+      "Introduction et remerciements",
+      "Intro und Abspann",
+      "소개 및 감사 인사",
+      "片头与致谢",
+      "イントロと謝辞"
+    ],
+    "The main title on the intro and closing cards. It also identifies the project on the chapter card.": [
+      "Il titolo principale sulle schede iniziale e finale. Compare anche sulla scheda del capitolo per identificare il progetto.",
+      "The main title on the intro and closing cards. It also identifies the project on the chapter card.",
+      "Tiêu đề chính trên thẻ mở đầu và kết thúc. Tên này cũng xuất hiện trên thẻ chương để nhận diện dự án.",
+      "Le titre principal des cartons d’introduction et de fin. Il identifie aussi le projet sur le carton de chapitre.",
+      "Der Haupttitel auf der Intro- und der Schlusskarte. Er kennzeichnet das Projekt auch auf der Kapitelkarte.",
+      "시작 및 마무리 카드의 주 제목입니다. 장 카드에도 프로젝트 이름으로 표시됩니다.",
+      "片头卡和片尾卡上的主标题，也会出现在章节卡上，用于标识项目。",
+      "冒頭と締めのカードに表示するメインタイトルです。章カードにもプロジェクト名として表示されます。"
+    ],
+    "Label above title": [
+      "Testo sopra il titolo",
+      "Label above title",
+      "Dòng trên tiêu đề",
+      "Texte au-dessus du titre",
+      "Text über dem Titel",
+      "제목 위 문구",
+      "标题上方文字",
+      "タイトル上のテキスト"
+    ],
+    "A short line above the project title on the intro and closing cards. Use the name of your series or studio.": [
+      "Una breve riga sopra il titolo sulle schede iniziale e finale. Puoi usarla per il nome della serie o dello studio.",
+      "A short line above the project title on the intro and closing cards. Use the name of your series or studio.",
+      "Dòng chữ ngắn phía trên tiêu đề dự án ở thẻ mở đầu và kết thúc. Có thể dùng tên loạt video hoặc tên studio.",
+      "Une ligne courte au-dessus du titre sur les cartons d’introduction et de fin. Indiquez par exemple le nom de votre série ou de votre studio.",
+      "Eine kurze Zeile über dem Projekttitel auf der Intro- und der Schlusskarte, etwa der Name Ihrer Reihe oder Ihres Studios.",
+      "시작 및 마무리 카드에서 프로젝트 제목 위에 표시할 짧은 문구입니다. 시리즈나 스튜디오 이름을 넣어 보세요.",
+      "片头卡和片尾卡中位于项目标题上方的短句。可填写系列或工作室名称。",
+      "冒頭と締めのカードでタイトルの上に表示する短いテキストです。シリーズ名やスタジオ名などを入力します。"
+    ],
+    "A line below the main title on both cards. Use it to tell viewers what this episode covers.": [
+      "Una riga sotto il titolo su entrambe le schede. Anticipa agli spettatori l’argomento dell’episodio.",
+      "A line below the main title on both cards. Use it to tell viewers what this episode covers.",
+      "Một dòng bên dưới tiêu đề chính trên cả hai thẻ. Dùng dòng này để giới thiệu nội dung của tập.",
+      "Une ligne sous le titre principal des deux cartons. Annoncez le sujet de cet épisode.",
+      "Eine Zeile unter dem Haupttitel auf beiden Karten. Beschreiben Sie kurz, worum es in dieser Folge geht.",
+      "두 카드에서 주 제목 아래에 표시할 한 줄입니다. 시청자에게 이번 편의 주제를 알려 주세요.",
+      "两张卡片主标题下的一行文字。可用来告诉观众本期的主题。",
+      "両方のカードでメインタイトルの下に表示する一文です。今回の内容を視聴者に伝えます。"
+    ],
+    "The paragraph below the subtitle on both cards. Keep it short enough to read on video.": [
+      "Il paragrafo sotto il sottotitolo su entrambe le schede. Bastano poche righe che si leggano facilmente nel video.",
+      "The paragraph below the subtitle on both cards. Keep it short enough to read on video.",
+      "Đoạn văn dưới phụ đề trên cả hai thẻ. Viết ngắn gọn để người xem kịp đọc trong video.",
+      "Le paragraphe sous le sous-titre des deux cartons. Restez bref pour qu’il soit lisible à l’écran.",
+      "Der Absatz unter dem Untertitel auf beiden Karten. Halten Sie ihn kurz genug, damit er im Video gut lesbar ist.",
+      "두 카드에서 부제 아래에 나오는 단락입니다. 시청자가 영상에서 읽을 수 있도록 짧게 쓰세요.",
+      "两张卡片副标题下的正文。请尽量简短，让观众能在视频中读完。",
+      "両方のカードでサブタイトルの下に表示する段落です。動画内で読み切れる長さにします。"
+    ],
+    "An address shown as text on the intro and closing cards, in the order entered. Leave unused links empty.": [
+      "L’indirizzo compare come testo sulle schede iniziale e finale. I link seguono l’ordine dei campi. Lascia vuoti quelli che non usi.",
+      "An address shown as text on the intro and closing cards, in the order entered. Leave unused links empty.",
+      "Địa chỉ xuất hiện dưới dạng văn bản trên thẻ mở đầu và kết thúc, theo thứ tự nhập. Để trống các liên kết không dùng.",
+      "L’adresse s’affiche en toutes lettres sur les cartons d’introduction et de fin, dans l’ordre de saisie. Laissez les liens inutilisés vides.",
+      "Die Adresse erscheint als Text auf der Intro- und der Schlusskarte. Die Reihenfolge entspricht der Eingabe. Ungenutzte Felder können leer bleiben.",
+      "시작 및 마무리 카드에 입력한 순서대로 표시할 주소입니다. 사용하지 않는 링크는 비워 두세요.",
+      "地址按输入顺序以文字形式显示在片头卡和片尾卡上。未使用的链接可留空。",
+      "冒頭と締めのカードに、入力順でテキストとして表示するアドレスです。使用しないリンクは空欄のままで構いません。"
+    ],
+    "Project links": [
+      "Link del progetto",
+      "Project links",
+      "Liên kết dự án",
+      "Liens du projet",
+      "Projektlinks",
+      "프로젝트 링크",
+      "项目链接",
+      "プロジェクトのリンク"
+    ],
+    "The main heading on the Chapter card. Use the name of the next section.": [
+      "Il titolo principale sulla scheda Capitolo. Inserisci il nome della sezione che stai per presentare.",
+      "The main heading on the Chapter card. Use the name of the next section.",
+      "Tiêu đề chính trên thẻ Chương. Hãy nhập tên của phần tiếp theo.",
+      "Le titre principal du carton de chapitre. Indiquez le nom de la section qui va commencer.",
+      "Die Hauptüberschrift auf der Kapitelkarte. Geben Sie den Namen des nächsten Abschnitts ein.",
+      "장 카드의 주 제목입니다. 다음 부분의 이름을 입력하세요.",
+      "章节卡上的主标题。可填写下一节的名称。",
+      "章カードの見出しです。次のセクションの名前を入力します。"
+    ],
+    "A line below the chapter title. Describe what the viewer will see in this section.": [
+      "Una riga sotto il titolo del capitolo. Descrivi cosa vedrà lo spettatore in questa sezione.",
+      "A line below the chapter title. Describe what the viewer will see in this section.",
+      "Một dòng bên dưới tiêu đề chương. Mô tả những gì người xem sắp thấy trong phần này.",
+      "Une ligne sous le titre du chapitre. Décrivez ce que le public va voir dans cette section.",
+      "Eine Zeile unter dem Kapiteltitel. Beschreiben Sie, was das Publikum in diesem Abschnitt sehen wird.",
+      "장 제목 아래에 표시할 한 줄입니다. 시청자가 이 부분에서 무엇을 보게 될지 설명하세요.",
+      "章节标题下的一行文字。可描述观众将在本节看到的内容。",
+      "章タイトルの下に表示する一文です。このセクションで紹介する内容を入力します。"
+    ],
+    "Caption above the left image in the comparison scene. For example, enter Before.": [
+      "La didascalia sopra l’immagine di sinistra nella scena di confronto. Per esempio, «Prima».",
+      "Caption above the left image in the comparison scene. For example, enter Before.",
+      "Chú thích phía trên hình bên trái trong cảnh so sánh. Ví dụ: Trước.",
+      "La légende au-dessus de l’image de gauche dans la scène de comparaison, par exemple « Avant ».",
+      "Die Beschriftung über dem linken Bild in der Vergleichsszene, zum Beispiel „Vorher“.",
+      "비교 장면에서 왼쪽 이미지 위에 표시하는 설명입니다. 예를 들어 ‘이전’이라고 입력하세요.",
+      "对比场景中左侧画面上方的说明，例如“之前”。",
+      "比較シーンの左の画像の上に表示する説明です。例として「変更前」と入力します。"
+    ],
+    "Caption above the right image in the comparison scene. For example, enter After.": [
+      "La didascalia sopra l’immagine di destra nella scena di confronto. Per esempio, «Dopo».",
+      "Caption above the right image in the comparison scene. For example, enter After.",
+      "Chú thích phía trên hình bên phải trong cảnh so sánh. Ví dụ: Sau.",
+      "La légende au-dessus de l’image de droite dans la scène de comparaison, par exemple « Après ».",
+      "Die Beschriftung über dem rechten Bild in der Vergleichsszene, zum Beispiel „Nachher“.",
+      "비교 장면에서 오른쪽 이미지 위에 표시하는 설명입니다. 예를 들어 ‘이후’라고 입력하세요.",
+      "对比场景中右侧画面上方的说明，例如“之后”。",
+      "比較シーンの右の画像の上に表示する説明です。例として「変更後」と入力します。"
+    ],
+    "Branding": [
+      "Loghi e marchio",
+      "Branding",
+      "Nhận diện thương hiệu",
+      "Identité visuelle",
+      "Markenauftritt",
+      "로고 및 브랜드",
+      "品牌标识",
+      "ロゴとブランド"
+    ],
+    "Choose a local PNG, JPG or BMP for the intro and closing cards. Apply copies the image into the project.": [
+      "Scegli un PNG, JPG o BMP dal computer per le schede iniziale e finale. Quando applichi le modifiche, l’immagine viene copiata nel progetto.",
+      "Choose a local PNG, JPG or BMP for the intro and closing cards. Apply copies the image into the project.",
+      "Chọn tệp PNG, JPG hoặc BMP trên máy cho thẻ mở đầu và kết thúc. Khi áp dụng, ảnh được sao chép vào dự án.",
+      "Choisissez un fichier PNG, JPG ou BMP local pour les cartons d’introduction et de fin. Appliquer copie l’image dans le projet.",
+      "Wählen Sie eine lokale PNG-, JPG- oder BMP-Datei für die Intro- und Schlusskarte. Beim Anwenden wird das Bild ins Projekt kopiert.",
+      "시작 및 마무리 카드에 사용할 로컬 PNG, JPG 또는 BMP 파일을 선택하세요. 적용하면 이미지가 프로젝트에 복사됩니다.",
+      "从本机选择用于片头卡和片尾卡的 PNG、JPG 或 BMP 文件。应用后图片会复制到项目中。",
+      "冒頭と締めのカードに使う PNG、JPG、BMP ファイルを選びます。適用すると画像がプロジェクトにコピーされます。"
+    ],
+    "Set the intro volume from 0% to 100%. Apply sends the chosen level to OBS.": [
+      "Regola il volume dell’introduzione da 0% a 100%. Applica le modifiche per inviare il livello scelto a OBS.",
+      "Set the intro volume from 0% to 100%. Apply sends the chosen level to OBS.",
+      "Đặt âm lượng mở đầu từ 0% đến 100%. Nhấn áp dụng để gửi mức đã chọn sang OBS.",
+      "Réglez le volume de l’introduction de 0 % à 100 %. Appliquez pour envoyer ce niveau à OBS.",
+      "Legen Sie die Intro-Lautstärke zwischen 0 % und 100 % fest. Beim Anwenden wird der gewählte Pegel an OBS gesendet.",
+      "인트로 음량을 0%에서 100%까지 설정하세요. 적용하면 선택한 음량이 OBS로 전송됩니다.",
+      "将片头音量设为 0% 至 100%。应用后会将所选音量发送到 OBS。",
+      "イントロの音量を 0% から 100% で指定します。適用すると設定した音量が OBS に送られます。"
+    ],
+    "Compare the planned workflow length with this target. Enter 0 to turn the target off.": [
+      "Confronta la durata prevista della scaletta con questo obiettivo. Inserisci 0 per disattivarlo.",
+      "Compare the planned workflow length with this target. Enter 0 to turn the target off.",
+      "So sánh thời lượng dự kiến của kịch bản với mục tiêu này. Nhập 0 để tắt mục tiêu.",
+      "Comparez la durée prévue du conducteur à cette cible. Saisissez 0 pour la désactiver.",
+      "Vergleichen Sie die geplante Ablaufdauer mit dieser Zeitvorgabe. Mit 0 schalten Sie die Vorgabe aus.",
+      "계획한 진행표 길이와 이 목표를 비교합니다. 0을 입력하면 목표가 해제됩니다.",
+      "将流程表的计划时长与此目标比较。输入 0 可关闭目标。",
+      "進行表の予定時間とこの目標を比較します。0 を入力すると目標を無効にできます。"
+    ],
+    "How long this step runs before the workflow moves to the next scene. Enter whole seconds.": [
+      "Quanto dura questo passaggio prima che la scaletta avanzi alla scena successiva. Inserisci un numero intero di secondi.",
+      "How long this step runs before the workflow moves to the next scene. Enter whole seconds.",
+      "Thời gian bước này chạy trước khi kịch bản chuyển sang cảnh tiếp theo. Nhập số giây nguyên.",
+      "La durée de cette étape avant que le conducteur passe à la scène suivante. Saisissez un nombre entier de secondes.",
+      "Die Dauer dieses Schritts, bevor der Ablauf zur nächsten Szene wechselt. Geben Sie ganze Sekunden ein.",
+      "진행표가 다음 장면으로 넘어가기 전까지 이 단계가 지속되는 시간입니다. 초 단위의 정수를 입력하세요.",
+      "流程进入下一场景前，此步骤持续的时间。请输入整数秒。",
+      "進行表が次のシーンに移るまでの、このステップの長さです。秒数を整数で入力します。"
+    ],
+    "Choose how OBS enters this scene during playback. OBS default uses the configured transition.": [
+      "Scegli come OBS entra nella scena durante la scaletta. Con «Predefinita di OBS» viene usata la transizione configurata in OBS.",
+      "Choose how OBS enters this scene during playback. OBS default uses the configured transition.",
+      "Chọn cách OBS chuyển vào cảnh này khi chạy kịch bản. Mặc định OBS dùng hiệu ứng chuyển cảnh đã cấu hình.",
+      "Choisissez comment OBS passe à cette scène pendant la lecture. L’option par défaut utilise la transition configurée dans OBS.",
+      "Wählen Sie, wie OBS bei der Wiedergabe in diese Szene wechselt. Mit dem OBS-Standard wird der in OBS konfigurierte Übergang verwendet.",
+      "재생할 때 OBS가 이 장면으로 전환하는 방식을 선택하세요. OBS 기본값은 OBS에 설정된 전환을 사용합니다.",
+      "选择播放时 OBS 如何切换到该场景。“OBS 默认”会使用 OBS 中配置的转场。",
+      "再生中に OBS がこのシーンに切り替わる方法を選びます。OBS の既定値では、OBS に設定されているトランジションを使います。"
+    ],
+    "A cue for the presenter during this step. Enable Show scene note in Timer settings to read it on the timer.": [
+      "Un promemoria per chi presenta questo passaggio. Attiva «Mostra il promemoria della scena» nelle impostazioni del timer per leggerlo sul timer.",
+      "A cue for the presenter during this step. Enable Show scene note in Timer settings to read it on the timer.",
+      "Lời nhắc cho người thuyết trình trong bước này. Bật Hiện ghi chú cảnh trong cài đặt bộ đếm giờ để đọc lời nhắc trên bộ đếm giờ.",
+      "Un aide-mémoire pour la personne qui présente cette étape. Activez « Afficher la note de scène » dans les réglages du minuteur pour l’y lire.",
+      "Ein Hinweis für die Moderation dieses Schritts. Aktivieren Sie „Szenennotiz anzeigen“ in den Timer-Einstellungen, um ihn auf dem Timer zu lesen.",
+      "이 단계에서 발표자가 볼 메모입니다. 타이머 설정에서 ‘장면 메모 표시’를 켜면 타이머에서 읽을 수 있습니다.",
+      "此步骤中给主讲人的提示。在计时器设置中启用“显示场景备注”，即可在计时器上阅读。",
+      "このステップで発表者が参照するメモです。タイマー設定で「シーンのメモを表示」を有効にするとタイマーで読めます。"
+    ],
+    "Choose the project whose workflows you want to see. Open switches to the selected project and workflow.": [
+      "Seleziona il progetto per visualizzare le sue scalette. Con «Apri» passi al progetto e alla scaletta selezionati.",
+      "Choose the project whose workflows you want to see. Open switches to the selected project and workflow.",
+      "Chọn dự án để xem các kịch bản của dự án đó. Nhấn Mở để chuyển sang dự án và kịch bản đã chọn.",
+      "Sélectionnez un projet pour afficher ses conducteurs. Ouvrir passe au projet et au conducteur sélectionnés.",
+      "Wählen Sie ein Projekt, um dessen Ablaufpläne zu sehen. Mit Öffnen wechseln Sie zum gewählten Projekt und Ablaufplan.",
+      "진행표를 보려는 프로젝트를 선택하세요. 열기를 누르면 선택한 프로젝트와 진행표로 이동합니다.",
+      "选择一个项目以查看其中的流程表。点击“打开”会切换到所选项目和流程表。",
+      "進行表を表示したいプロジェクトを選びます。「開く」で選択したプロジェクトと進行表に切り替わります。"
+    ],
+    "Choose a sequence from this project. Open loads its steps into the workflow editor.": [
+      "Scegli una scaletta del progetto. Con «Apri» carichi i suoi passaggi nell’editor.",
+      "Choose a sequence from this project. Open loads its steps into the workflow editor.",
+      "Chọn một kịch bản trong dự án. Nhấn Mở để tải các bước vào trình chỉnh sửa kịch bản.",
+      "Choisissez un conducteur de ce projet. Ouvrir charge ses étapes dans l’éditeur.",
+      "Wählen Sie einen Ablaufplan dieses Projekts. Mit Öffnen laden Sie seine Schritte in den Editor.",
+      "이 프로젝트의 진행표를 선택하세요. 열기를 누르면 진행표의 단계가 편집기에 로드됩니다.",
+      "选择此项目中的一个流程表。点击“打开”会将其步骤载入编辑器。",
+      "このプロジェクトの進行表を選びます。「開く」で各ステップをエディターに読み込みます。"
+    ],
+    "Choose Compact or Large for the separate presenter window.": [
+      "Scegli il formato compatto o grande per la finestra separata del presentatore.",
+      "Choose Compact or Large for the separate presenter window.",
+      "Chọn cỡ Gọn hoặc Lớn cho cửa sổ riêng của người thuyết trình.",
+      "Choisissez le format compact ou grand pour la fenêtre du présentateur.",
+      "Wählen Sie die kompakte oder große Ansicht für das separate Moderationsfenster.",
+      "별도의 발표자 창을 작게 또는 크게 표시할지 선택하세요.",
+      "为独立的演示者窗口选择紧凑或大尺寸。",
+      "独立した発表者用ウィンドウのサイズをコンパクトまたは大から選びます。"
+    ],
+    "Show the upcoming scene beside the current one on the presenter timer.": [
+      "Mostra sul timer del presentatore la scena successiva accanto a quella in corso.",
+      "Show the upcoming scene beside the current one on the presenter timer.",
+      "Hiển thị cảnh kế tiếp bên cạnh cảnh hiện tại trên bộ đếm giờ của người thuyết trình.",
+      "Affichez la scène à venir à côté de la scène en cours sur le minuteur du présentateur.",
+      "Zeigen Sie auf dem Moderationstimer die nächste Szene neben der aktuellen an.",
+      "발표자 타이머에 현재 장면과 다음 장면을 나란히 표시합니다.",
+      "在演示者计时器上，将下一场景显示在当前场景旁边。",
+      "発表者用タイマーで、現在のシーンの横に次のシーンを表示します。"
+    ],
+    "Add a second countdown for the time left in the entire workflow.": [
+      "Aggiunge un secondo conto alla rovescia per il tempo che resta fino alla fine della scaletta.",
+      "Add a second countdown for the time left in the entire workflow.",
+      "Thêm một bộ đếm ngược cho thời gian còn lại của toàn bộ kịch bản.",
+      "Ajoutez un second compte à rebours pour le temps restant sur l’ensemble du conducteur.",
+      "Zeigen Sie einen zweiten Countdown für die verbleibende Zeit des gesamten Ablaufs an.",
+      "전체 진행표의 남은 시간을 보여 주는 두 번째 카운트다운을 추가합니다.",
+      "增加一个倒计时，用于显示整个流程的剩余时间。",
+      "進行表全体の残り時間を示す二つ目のカウントダウンを追加します。"
+    ],
+    "Display the note from the current workflow step on the presenter timer.": [
+      "Mostra sul timer del presentatore il promemoria del passaggio in corso.",
+      "Display the note from the current workflow step on the presenter timer.",
+      "Hiển thị ghi chú của bước hiện tại trên bộ đếm giờ của người thuyết trình.",
+      "Affichez la note de l’étape en cours sur le minuteur du présentateur.",
+      "Zeigen Sie die Notiz des aktuellen Ablaufschritts auf dem Moderationstimer an.",
+      "현재 단계의 메모를 발표자 타이머에 표시합니다.",
+      "在演示者计时器上显示当前流程步骤的备注。",
+      "現在のステップに登録したメモを発表者用タイマーに表示します。"
+    ],
+    "Display the latest connection and recording status reported by OBS on the timer.": [
+      "Mostra sul timer lo stato più recente della connessione e della registrazione comunicato da OBS.",
+      "Display the latest connection and recording status reported by OBS on the timer.",
+      "Hiển thị trên bộ đếm giờ trạng thái kết nối và ghi hình mới nhất do OBS báo về.",
+      "Affichez sur le minuteur le dernier état de connexion et d’enregistrement communiqué par OBS.",
+      "Zeigen Sie auf dem Timer den zuletzt von OBS gemeldeten Verbindungs- und Aufnahmestatus an.",
+      "OBS가 마지막으로 보고한 연결 및 녹화 상태를 타이머에 표시합니다.",
+      "在计时器上显示 OBS 最近报告的连接和录制状态。",
+      "OBS が最後に報告した接続状態と録画状態をタイマーに表示します。"
+    ],
+    "Wait three seconds after Start recording. The presenter sees a light for each second.": [
+      "Attende tre secondi dopo «Avvia registrazione». Il presentatore vede un segnale luminoso per ogni secondo.",
+      "Wait three seconds after Start recording. The presenter sees a light for each second.",
+      "Đợi ba giây sau khi nhấn Bắt đầu ghi. Người thuyết trình thấy một đèn tín hiệu cho mỗi giây.",
+      "Attendez trois secondes après le lancement de l’enregistrement. Un voyant s’allume à chaque seconde pour le présentateur.",
+      "Warten Sie nach dem Startbefehl drei Sekunden bis zur Aufnahme. Pro Sekunde sieht die moderierende Person ein Lichtsignal.",
+      "녹화 시작을 누른 뒤 3초간 기다립니다. 발표자는 매초 표시등을 볼 수 있습니다.",
+      "点击开始录制后等待三秒。演示者每秒会看到一个信号灯。",
+      "録画開始を押してから 3 秒待ちます。発表者には 1 秒ごとにランプが点灯します。"
+    ],
+    "Light the timer signal shortly before the current countdown ends.": [
+      "Accende il segnale del timer poco prima della fine del conto alla rovescia in corso.",
+      "Light the timer signal shortly before the current countdown ends.",
+      "Bật đèn báo của bộ đếm giờ ngay trước khi lượt đếm ngược hiện tại kết thúc.",
+      "Allumez le voyant du minuteur peu avant la fin du compte à rebours en cours.",
+      "Lassen Sie das Signal kurz vor Ablauf des aktuellen Countdowns aufleuchten.",
+      "현재 카운트다운이 끝나기 직전에 타이머 표시등을 켭니다.",
+      "在当前倒计时即将结束时点亮计时器信号灯。",
+      "現在のカウントダウンが終了する少し前にタイマーのランプを点灯します。"
+    ],
+    "Choose how many seconds before the end the light turns on, from 1 to 60.": [
+      "Scegli con quanti secondi di anticipo si accende il segnale, da 1 a 60.",
+      "Choose how many seconds before the end the light turns on, from 1 to 60.",
+      "Chọn thời điểm bật đèn, từ 1 đến 60 giây trước khi kết thúc.",
+      "Choisissez quand le voyant s’allume, entre 1 et 60 secondes avant la fin.",
+      "Legen Sie fest, wie viele Sekunden vor Ablauf das Licht aufleuchtet. Möglich sind 1 bis 60 Sekunden.",
+      "종료 몇 초 전에 표시등을 켤지 1초에서 60초 사이로 설정하세요.",
+      "选择在结束前多少秒亮灯，范围为 1 至 60 秒。",
+      "終了の何秒前にランプを点灯するかを 1～60 秒で指定します。"
+    ],
+    "Set the length of a standalone countdown. Start timer runs it without changing OBS scenes.": [
+      "Imposta la durata di un conto alla rovescia indipendente. «Avvia timer» lo fa partire lasciando invariata la scena di OBS.",
+      "Set the length of a standalone countdown. Start timer runs it without changing OBS scenes.",
+      "Đặt thời lượng đếm ngược độc lập. Bắt đầu đếm giờ sẽ chạy bộ đếm mà không chuyển cảnh OBS.",
+      "Réglez la durée d’un compte à rebours indépendant. Démarrer le minuteur le lance en conservant la scène OBS.",
+      "Legen Sie die Dauer eines separaten Countdowns fest. Mit Timer starten läuft er ohne Szenenwechsel in OBS.",
+      "독립 카운트다운의 길이를 설정하세요. 타이머 시작을 누르면 OBS 장면을 바꾸지 않고 카운트다운이 시작됩니다.",
+      "设置独立倒计时的时长。点击“启动计时器”会开始倒计时并保持当前 OBS 场景。",
+      "単独のカウントダウンの長さを指定します。「タイマーを開始」で OBS のシーンを切り替えずに開始できます。"
+    ],
+    "Screen framing": [
+      "Inquadratura schermo",
+      "Screen framing",
+      "Khung hình màn hình",
+      "Cadrage de l’écran",
+      "Bildausschnitt",
+      "화면 구도",
+      "屏幕取景",
+      "画面の構図"
+    ],
+    "Vignettes": [
+      "Vignettature",
+      "Vignettes",
+      "Hiệu ứng tối viền",
+      "Vignettage",
+      "Vignetten",
+      "비네트",
+      "暗角",
+      "周辺減光"
+    ],
+    "Intensity": [
+      "Intensità",
+      "Intensity",
+      "Cường độ",
+      "Intensité",
+      "Stärke",
+      "강도",
+      "强度",
+      "強さ"
+    ],
+    "Choose a scene from the palette or drag it here.": [
+      "Scegli una delle scene disponibili o trascinala qui.",
+      "Choose a scene from the palette or drag it here.",
+      "Chọn một cảnh trong bảng cảnh hoặc kéo cảnh vào đây.",
+      "Choisissez une scène dans la palette ou faites-la glisser ici.",
+      "Wählen Sie eine Szene aus der Palette oder ziehen Sie sie hierher.",
+      "팔레트에서 장면을 선택하거나 여기로 끌어오세요.",
+      "从场景面板选择一个场景，或将它拖到这里。",
+      "パレットからシーンを選ぶか、ここにドラッグしてください。"
+    ],
+    "About": [
+      "Informazioni",
+      "About",
+      "Giới thiệu",
+      "À propos",
+      "Über Studio Controls",
+      "정보",
+      "关于",
+      "このアプリについて"
     ]
   }
 }

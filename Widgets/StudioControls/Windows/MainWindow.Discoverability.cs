@@ -93,6 +93,70 @@ public sealed partial class MainWindow
 
     private static void ActionHelp(FrameworkElement control, string action) => Help(control, ActionDescriptions[action]);
 
+    // Keep help outside the input so an unavailable control can still be explained.
+    private static Grid FieldLabel(Control input, string label, string description)
+    {
+        var caption = Text(label);
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetLabeledBy(input, caption);
+        AutomationProperties.SetName(input, label);
+        AutomationProperties.SetHelpText(input, description);
+        var details = Text(description);
+        details.MaxWidth = 320;
+        var flyout = new Flyout { Content = details };
+        var info = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE946", FontSize = 14 },
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+            Padding = new(4), MinWidth = 26, MinHeight = 26, Flyout = flyout
+        };
+        AutomationProperties.SetName(info, "Info · " + label);
+        AutomationProperties.SetHelpText(info, description);
+        var tooltipText = Text(description);
+        tooltipText.MaxWidth = 300;
+        ToolTipService.SetToolTip(info, new ToolTip { Content = tooltipText });
+        info.RegisterPropertyChangedCallback(AutomationProperties.HelpTextProperty, (_, _) =>
+            tooltipText.Text = AutomationProperties.GetHelpText(info));
+        flyout.Opening += (_, _) => details.Text = AutomationProperties.GetHelpText(info);
+        var heading = WithTrailing(caption, info);
+        heading.ColumnSpacing = 3;
+        heading.HorizontalAlignment = HorizontalAlignment.Left;
+        return heading;
+    }
+
+    private static StackPanel Field(Control input, string label, string description)
+    {
+        var field = Column(2);
+        field.Children.Add(FieldLabel(input, label, description));
+        field.Children.Add(input);
+        return field;
+    }
+
+    private static StackPanel SliderField(Slider slider, string label, string description, string unit = "")
+    {
+        var value = Text("");
+        value.VerticalAlignment = VerticalAlignment.Center;
+        value.Tag = NativeLocalization.UserText;
+        void ShowValue() => value.Text = slider.IsEnabled ? slider.Value.ToString("0.##") + unit : "—";
+        slider.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => ShowValue());
+        slider.ValueChanged += (_, _) => ShowValue();
+        ShowValue();
+        var field = Column(0);
+        field.Children.Add(WithTrailing(FieldLabel(slider, label, description), value));
+        field.Children.Add(slider);
+        return field;
+    }
+
+    private static Border Card(params FrameworkElement[] children)
+    {
+        var content = Column(8);
+        foreach (var child in children) content.Children.Add(child);
+        return new Border
+        {
+            Child = content, Style = (Style)Application.Current.Resources["PanelCardStyle"]
+        };
+    }
+
     private void AddSceneHelp(Button button, SceneStyle style, SceneDefinition scene, string action)
     {
         var labels = Column(4);
@@ -125,7 +189,7 @@ public sealed partial class MainWindow
         subtitle.FontSize = 12;
         subtitle.Opacity = .78;
         header.Children.Add(subtitle);
-        var section = Section(title, new Border { Child = body, Padding = new(0, 10, 0, 0) }, open);
+        var section = Section(title, body, open);
         section.Header = header;
         AutomationProperties.SetName(section, title);
         return section;
@@ -154,7 +218,12 @@ public sealed partial class MainWindow
         }
 
         Arrange(1);
-        layout.SizeChanged += (_, e) => Arrange(e.NewSize.Width >= breakpoint ? maximum : 1);
+        layout.SizeChanged += (_, e) =>
+        {
+            // The breakpoint is the width needed for a pair, including the gutter.
+            int count = (int)((e.NewSize.Width + layout.ColumnSpacing) / ((breakpoint + layout.ColumnSpacing) / 2));
+            Arrange(Math.Clamp(count, 1, maximum));
+        };
         return layout;
     }
 

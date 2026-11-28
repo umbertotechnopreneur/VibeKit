@@ -15,7 +15,8 @@ public sealed partial class MainWindow
     private long deckRun;
     private bool deckLiveWorkflow;
     private DateTime deckObsConfirmedAt;
-    private readonly CheckBox deckEnabled = new() { Content = "Use it as a secondary monitor", Visibility = Visibility.Collapsed };
+    private readonly CheckBox deckEnabled = new() { MinWidth = 28, Padding = new(0) };
+    private readonly StackPanel deckOption = new() { Orientation = Orientation.Horizontal, Spacing = 4, Visibility = Visibility.Collapsed };
     private readonly StackPanel deckMissing = Column(4);
     private bool deckPublished, deckBusy;
     private DeckState? previousDeckState;
@@ -39,13 +40,15 @@ public sealed partial class MainWindow
         deckMissing.Children.Add(Text("Have a Ulanzi D200H? Connect it and open a compatible UlanziDeck controller."));
         deckMissing.Children.Add(link);
         deckEnabled.IsChecked = settings.UseUlanziDeck;
-        ActionHelp(deckEnabled, "Use it as a secondary monitor");
+        deckOption.Children.Add(deckEnabled);
+        deckOption.Children.Add(FieldLabel(deckEnabled, "Use it as a secondary monitor",
+            "The wide display shows the next scene and the recording status confirmed by OBS."));
         deckEnabled.Checked += (_, _) => SetDeckEnabled(true);
         deckEnabled.Unchecked += (_, _) => SetDeckEnabled(false);
-        content.Children.Add(deckEnabled);
+        content.Children.Add(deckOption);
         content.Children.Add(deckMissing);
         content.Children.Add(ActionButton("Learn more", ShowDeckHelpAsync));
-        return DetailSection("VibeWare · UlanziDeck D200H", "Show the scene countdown on the dock.", content, open: true);
+        return Section("VibeWare · UlanziDeck D200H", content, settings.UseUlanziDeck);
     }
 
     private async Task ShowDeckHelpAsync()
@@ -108,7 +111,7 @@ public sealed partial class MainWindow
         try
         {
             bool available = FreshDeckFile(Path.Combine(DeckDirectory, "dock-v1"), TimeSpan.FromSeconds(3));
-            deckEnabled.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            deckOption.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             deckMissing.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
             if (!available || !settings.UseUlanziDeck)
             {

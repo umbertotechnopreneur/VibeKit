@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using System.Text.Json;
 using VibeKit.StudioControls.Core;
 
@@ -8,10 +9,18 @@ namespace VibeKit.StudioControls.Windows;
 
 public sealed partial class MainWindow
 {
+    private static ComboBox? FindPresetSelector(DependencyObject node)
+    {
+        if (node is ComboBox combo && AutomationProperties.GetAutomationId(combo) == "PresetSelector") return combo;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindPresetSelector(VisualTreeHelper.GetChild(node, i)) is { } match) return match;
+        return null;
+    }
+
     private async Task VerifyDiscoverabilityUiAsync()
     {
         if (!UiSmoke.Enabled) throw new InvalidOperationException("Isolated verification required.");
-        var tabs = root.Children.OfType<TabView>().Single();
+        var pages = navigation.MenuItems.Cast<NavigationViewItem>().ToArray();
         var previousSize = AppWindow.ClientSize;
         var palette = (Grid)((Expander)paletteSurface.Content).Content;
         var comparison = (Button)palette.Children[6];
@@ -39,25 +48,68 @@ public sealed partial class MainWindow
         try
         {
             double scale = root.XamlRoot.RasterizationScale;
-            AppWindow.ResizeClient(new((int)(520 * scale), (int)(780 * scale)));
-            for (int index = 0; index < tabs.TabItems.Count; index++)
+            foreach (int width in new[] { 450, 740, 1100 })
             {
-                tabs.SelectedIndex = index;
-                languageSelector.SelectedIndex = index == 1 ? 4 : index == 2 ? 0 : 1;
-                await Task.Delay(180);
-                root.UpdateLayout();
-                var item = (TabViewItem)tabs.TabItems[index];
-                var scroll = (ScrollViewer)item.Content;
-                if (scroll.ScrollableWidth > 1)
-                    throw new InvalidOperationException($"Tab still scrolls horizontally at 520 DIPs: {item.Header}.");
-                if (UiSmoke.PreviewDirectory is { } previews && index is 1 or 2 or 3)
-                    await SaveElementAsync(root, previews, $"tab-compact-{index}.png");
+                languageSelector.SelectedIndex = width == 450 ? 4 : width == 740 ? 0 : 1;
+                SelectTheme(width == 450 ? "Dark" : "Light", persist: false);
+                AppWindow.ResizeClient(new((int)(width * scale), (int)(780 * scale)));
+                foreach (var page in pages)
+                {
+                    navigation.SelectedItem = page;
+                    await Task.Delay(420);
+                    root.UpdateLayout();
+                    var scroll = (ScrollViewer)page.Tag;
+                    if (!ReferenceEquals(navigation.Content, scroll) || scroll.ScrollableWidth > 1)
+                        throw new InvalidOperationException($"Page navigation or width failed at {width} DIPs: {page.Content}.");
+                    if (page == pages[0])
+                    {
+                        var bottom = languageSelector.TransformToVisual(root).TransformPoint(new(0, languageSelector.ActualHeight)).Y;
+                        var navigationTop = navigation.TransformToVisual(root).TransformPoint(new(0, 0)).Y;
+                        if (bottom > navigationTop + 1)
+                            throw new InvalidOperationException("The language picker overlaps the page navigation.");
+                        var hostPoint = host.TransformToVisual(root).TransformPoint(new(0, 0));
+                        var portPoint = port.TransformToVisual(root).TransformPoint(new(0, 0));
+                        if (hostPoint.X >= portPoint.X && Math.Abs(hostPoint.Y - portPoint.Y) < 2)
+                            throw new InvalidOperationException("OBS endpoint fields overlap.");
+                    }
+                    if (page == pages[2] || page == pages[3])
+                    {
+                        var selector = FindPresetSelector(scroll) ?? throw new InvalidOperationException("Preset selector is missing.");
+                        string expected = localization.Text(page == pages[2] ? "Wide" : "Overview");
+                        if (!Equals(selector.SelectionBoxItem, expected))
+                            throw new InvalidOperationException($"The displayed preset did not switch to {localization.Language}.");
+                    }
+                    if (page == pages[3])
+                    {
+                        var groups = vignettes.Values.Select(pair => pair.Slider.TransformToVisual(root).TransformPoint(new(0, 0))).ToArray();
+                        if (width == 1100 && groups.Select(point => Math.Round(point.X)).Distinct().Count() != groups.Length)
+                            throw new InvalidOperationException("Wide vignette controls failed to form independent columns.");
+                    }
+                    if (page == pages[4])
+                    {
+                        var field = projectFields["Name"];
+                        var caption = AutomationProperties.GetLabeledBy(field) as TextBlock
+                            ?? throw new InvalidOperationException("Project name is missing its label.");
+                        var info = ((Grid)caption.Parent).Children.OfType<Button>().Single();
+                        string help = AutomationProperties.GetHelpText(field);
+                        if (string.IsNullOrWhiteSpace(help) || ToolTipService.GetToolTip(info) is not ToolTip { Content: TextBlock tip }
+                            || tip.Text != help || tip.TextWrapping != TextWrapping.Wrap)
+                            throw new InvalidOperationException("Field help is missing or in the wrong language.");
+                        UiSmoke.Invoke(info);
+                        var flyout = (Flyout)info.Flyout;
+                        try { await UiSmoke.WaitForAsync(() => flyout.IsOpen && ((TextBlock)flyout.Content).Text == help); }
+                        finally { flyout.Hide(); }
+                    }
+                    if (UiSmoke.PreviewDirectory is { } previews)
+                        await SaveElementAsync(root, previews, $"page-{Array.IndexOf(pages, page)}-{width}.png");
+                }
             }
+            navigation.SelectedItem = workflowPage;
             if (UiSmoke.PreviewDirectory is { } directory)
             {
                 ((Expander)paletteSurface.Content).IsExpanded = true;
                 await Task.Delay(180);
-                ((ScrollViewer)((TabViewItem)tabs.TabItems[^1]).Content).ScrollToVerticalOffset(paletteSurface.TransformToVisual(root).TransformPoint(new(0, 0)).Y);
+                ((ScrollViewer)workflowPage.Tag).ScrollToVerticalOffset(paletteSurface.TransformToVisual(root).TransformPoint(new(0, 0)).Y);
                 await Task.Delay(180);
                 ToolTipService.SetPlacementTarget(comparison, comparison);
                 tooltip.IsOpen = true;
@@ -92,7 +144,7 @@ public sealed partial class MainWindow
             await UpdateDeckAsync();
             var first = JsonSerializer.Deserialize<DeckState>(File.ReadAllBytes(DeckStatePath), SettingsStore.JsonOptions);
             if (first is not { Version: 1, Running: true, Recording: false } ||
-                deckEnabled.Visibility != Visibility.Visible)
+                deckOption.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("The rehearsal countdown was not shared with the connected deck.");
             var path = Path.Combine(DeckDirectory, "action-verify.json");
             void Send(long ticket) => File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(
@@ -107,7 +159,7 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("The current deck action did not extend the scene exactly once.");
             File.Delete(connected);
             await UpdateDeckAsync();
-            if (File.Exists(DeckStatePath) || deckEnabled.Visibility != Visibility.Collapsed)
+            if (File.Exists(DeckStatePath) || deckOption.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("The deck stayed enabled after disconnecting.");
         }
         finally

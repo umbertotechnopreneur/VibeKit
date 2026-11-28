@@ -6,11 +6,13 @@ import ctypes
 import ctypes.util
 import datetime as dt
 import fcntl
+import locale
 import math
 import os
 import re
 import random
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 import shutil
 import sys
@@ -29,7 +31,7 @@ sys.excepthook = report_unhandled
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo, Gio
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango, PangoCairo, Gio
 from tray import StatusTray
 import cairo
 
@@ -99,26 +101,21 @@ window.micro {
     box-shadow: inset 0 0 3px alpha(#bc683d, .12);
 }
 window.micro:backdrop { border-color: transparent; box-shadow: none; }
-window.micro.settings-open { background: transparent; border-color: transparent; box-shadow: none; }
-.settings-open .widget-preview, .settings-panel {
-    background: @window_bg_color;
-    color: @window_fg_color;
-    border-radius: 20px;
-    box-shadow: inset 0 0 0 1px alpha(@window_fg_color, .18);
-}
 .micro .flip-caption { font-size: 12px; opacity: .85; }
 .micro.big .flip-caption { font-size: 14px; }
 .micro separator.metric-divider { background-color: alpha(@window_fg_color, .26); min-width: 1px; }
 .micro menubutton.voucher-count > button { padding: 0; border-width: 0; min-width: 0; min-height: 0; }
-.micro.big button.icon-action { padding: 6px; min-width: 21px; min-height: 21px; }
-.micro.big button.icon-action image { -gtk-icon-size: 18px; }
-.micro button.icon-action { padding: 5px; min-width: 18px; min-height: 18px; }
-.micro button.icon-action image { -gtk-icon-size: 16px; }
-.micro button.compact-action { background: alpha(@window_fg_color, .10); border: 1px solid alpha(@window_fg_color, .35); }
-.micro button.icon-action.close-action { color: #e01b24; }
-.micro button.icon-action.close-action image { -gtk-icon-size: 22px; }
-.micro.big button.icon-action.close-action image { -gtk-icon-size: 24px; }
-.micro button.icon-action.brand-action { padding: 0; }
+.micro menubutton.widget-menu > button { padding: 5px; min-width: 18px; min-height: 18px; }
+.micro menubutton.widget-menu > button image { color: @accent_color; -gtk-icon-size: 18px; }
+.micro.big menubutton.widget-menu > button { padding: 6px; min-width: 21px; min-height: 21px; }
+.micro.big menubutton.widget-menu > button image { -gtk-icon-size: 21px; }
+.widget-menu-popup button, .widget-menu-popup .menu-switch-row { padding: 6px 10px; }
+.widget-menu-popup .menu-pin { color: @blue_3; }
+.widget-menu-popup .menu-compact { color: @purple_2; }
+.widget-menu-popup .menu-settings { color: @orange_3; }
+.widget-menu-popup .menu-about { color: @green_4; }
+.widget-menu-popup .menu-vibeware { color: @yellow_4; }
+.widget-menu-popup .menu-exit { color: @red_3; }
 .heading { font-size: 15px; }
 .dim { opacity: .70; font-size: 12px; }
 .warning { color: @window_fg_color; font-weight: 650; }
@@ -130,11 +127,6 @@ window.micro.settings-open { background: transparent; border-color: transparent;
 .history-bar trough, .history-bar progress { min-height: 4px; }
 .chart-number { font-family: monospace; font-size: 11px; font-weight: 650; }
 progressbar trough, progressbar progress { min-height: 7px; }
-button.icon-action { background: transparent; border: none; box-shadow: none; padding: 9px; min-width: 20px; color: @window_fg_color; }
-button.icon-action:hover, button.icon-action:active { color: @window_fg_color; }
-button.icon-action:hover { background: alpha(@window_fg_color, .07); }
-button.icon-action:active { background: alpha(@accent_bg_color, .15); }
-button.icon-action:checked { color: @accent_bg_color; background: alpha(@accent_bg_color, .15); }
 window.widget-about, .widget-about .about-body { background-color: #fff4dc; color: #232a2f; }
 .widget-about .about-body { font-family: monospace; font-size: 15px; }
 .widget-about .about-body label { color: #232a2f; }
@@ -188,19 +180,32 @@ class SlotLayout:
     rows: int
     row_height: int
 
-    @property
-    def start(self):
-        return (self.width - self.columns * self.pitch) / 2
+
+def flap_grain(seed):
+    # Keep the two stamped textures as vector paths, shared by all display sizes.
+    randomizer = random.Random(seed)
+    cr = cairo.Context(cairo.RecordingSurface(cairo.CONTENT_ALPHA, None))
+    for _ in range(135):
+        cr.rectangle(randomizer.random() * 150, randomizer.random() * 44,
+                     .35 + randomizer.random() * 1.4, .35 + randomizer.random() * .8)
+    return cr.copy_path()
 
 
 class FlipTile(LabeledDisplay):
     DEFAULT_SHADOW = CreaseShadow(5, (52/255, 10/255, 13/255, .44), (24/255, 6/255, 7/255))
     CHARACTER_ADVANCE = .62
+    CHARACTER_PADDING = 3
     VALUE_FONT_SIZE = 20
     MINIMUM_WIDTH = 30
     FACE_PADDING = 12
     INFO_WIDTH = 22
     VERTICAL_PADDING = 2
+    INK = (1, 250 / 255, 240 / 255)
+    GRAIN = (flap_grain(41), flap_grain(67))
+    FLAP_TONES = (
+        (0, 45, 46, 49), (.08, 37, 38, 41), (.14, 67, 68, 72), (.48, 56, 57, 61),
+        (.52, 45, 46, 50), (.82, 47, 48, 52), (.88, 29, 30, 33), (.93, 48, 49, 53), (1, 29, 30, 33),
+    )
 
     def __init__(self, name, caption, width, *, info=False, wrap_value=False, worn=False,
                  sizing_text=None, crease_shadow=DEFAULT_SHADOW, digit_delay=(300, 1000), compact_accent=False):
@@ -211,7 +216,6 @@ class FlipTile(LabeledDisplay):
         super().__init__(caption, display)
         self.face = face
         self.name = name
-        self.base_width = width
         self.wrap_value = wrap_value
         self.sizing_text = sizing_text
         self.crease_shadow = crease_shadow
@@ -219,22 +223,22 @@ class FlipTile(LabeledDisplay):
         if not 0 <= digit_delay[0] <= digit_delay[1]:
             raise ValueError("Digit delays must be an ascending range in milliseconds.")
         self.digit_delay = digit_delay
-        noise = random.Random(name)
-        self.grain = [(noise.random(), noise.random(), noise.random()) for _ in range(150)] if worn else ()
+        self.worn = worn
         self.progress = None
         self.scale = 1
-        self.available_width = width
         self.info = None
         if info:
             self.info = Gtk.Label(label="ⓘ")
             self.info.add_css_class("dim")
             display.append(self.info)
+        pitch = self.VALUE_FONT_SIZE * self.CHARACTER_ADVANCE + 2 * self.CHARACTER_PADDING
+        self.base_width = max(width, self.width_for_face(math.ceil(self.FACE_PADDING + len(sizing_text or "") * pitch), 1))
+        self.available_width = self.base_width
         self.value = "—"
         self.accent = None
-        self.ink = (1, 1, 1)
+        self.ink = self.INK
         self.layout = None
         self.characters = []
-        self.line_spans = []
         self.digit_flips = {}
         self.ticking = False
         self.face.set_draw_func(self.draw)
@@ -244,15 +248,24 @@ class FlipTile(LabeledDisplay):
     def text_columns(self, value):
         return 1 if self.wrap_value else max(1, len(value), len(self.sizing_text or ""))
 
-    def face_insets(self):
-        return self.FACE_PADDING + (self.INFO_WIDTH if self.info is not None else 0)
+    def face_width(self, available, scale):
+        return available - (self.INFO_WIDTH if self.info is not None else 0)
 
-    def font_limit(self, available, value):
-        return max(1, available - self.face_insets()) / (self.CHARACTER_ADVANCE * self.text_columns(value))
+    def width_for_face(self, face, scale):
+        return face + (self.INFO_WIDTH if self.info is not None else 0)
 
-    def width_for_font(self, font_size):
-        text_width = font_size * self.CHARACTER_ADVANCE * self.text_columns(self.value)
-        return max(self.MINIMUM_WIDTH, math.ceil(text_width + self.face_insets()))
+    def effective_padding(self, pitch, scale):
+        # In a very narrow tile, leave at least half of each slot for the glyph.
+        return min(self.CHARACTER_PADDING * scale, pitch / 4)
+
+    def font_limit(self, available, value, scale):
+        pitch = max(1, self.face_width(available, scale) - self.FACE_PADDING) / self.text_columns(value)
+        return (pitch - 2 * self.effective_padding(pitch, scale)) / self.CHARACTER_ADVANCE
+
+    def width_for_font(self, font_size, scale):
+        pitch = font_size * self.CHARACTER_ADVANCE + 2 * self.CHARACTER_PADDING * scale
+        text_width = pitch * self.text_columns(self.value)
+        return max(self.MINIMUM_WIDTH, self.width_for_face(math.ceil(text_width + self.FACE_PADDING), scale))
 
     def resize(self, scale, available=None, font_size=None):
         available = round(self.base_width * scale) if available is None else available
@@ -274,12 +287,14 @@ class FlipTile(LabeledDisplay):
         yield value
 
     def update_slots(self, value, animate, flaps, duration):
-        width = self.available_width - (self.INFO_WIDTH if self.info is not None else 0)
+        width = self.face_width(self.available_width, self.scale)
         space = max(1, width - self.FACE_PADDING)
-        minimum = 1 if self.wrap_value else max(1, len(value), len(self.sizing_text or ""))
-        font_size = min(self.font_size, self.font_limit(self.available_width, value))
-        pitch = font_size * self.CHARACTER_ADVANCE
-        columns = max(minimum, math.floor(space / pitch + .00001))
+        minimum = self.text_columns(value)
+        font_size = min(self.font_size, self.font_limit(self.available_width, value, self.scale))
+        desired_pitch = font_size * self.CHARACTER_ADVANCE + 2 * self.effective_padding(space / minimum, self.scale)
+        columns = max(minimum, math.floor(space / desired_pitch + .00001))
+        # Distribute the remaining width across complete flaps, including blanks.
+        pitch = space / columns
         lines = tuple(self.wrap(value, columns)) if self.wrap_value else (value,)
         row_height = round(26 * self.scale) + 2 * self.VERTICAL_PADDING
         layout = SlotLayout(width, font_size, pitch, columns, len(lines), row_height)
@@ -294,10 +309,8 @@ class FlipTile(LabeledDisplay):
             self.face.set_content_width(width)
             self.face.set_content_height(layout.row_height * layout.rows)
 
-        self.line_spans = []
         for row, line in enumerate(lines):
             first = (columns - len(line)) // 2
-            self.line_spans.append((first, first + len(line)))
             for column in range(columns):
                 index = column - first
                 target = line[index] if 0 <= index < len(line) else " "
@@ -345,7 +358,7 @@ class FlipTile(LabeledDisplay):
             self.face.add_tick_callback(self.tick)
 
     def set_colors(self, *, accent=None, warning=False):
-        ink = (1, .71, .19) if warning else (1, 1, 1)
+        ink = (1, 194 / 255, 51 / 255) if warning else self.INK
         if self.ink == ink and self.accent == accent:
             return
         self.ink, self.accent = ink, accent
@@ -363,89 +376,154 @@ class FlipTile(LabeledDisplay):
     def draw(self, area, cr, width, height):
         self.draw_face(cr, width, height)
         layout = self.layout
-        font = Pango.FontDescription("Monospace Bold")
+        font = Pango.FontDescription()
+        font.set_family("Consolas, Ubuntu Sans Mono, monospace")
+        font.set_weight(Pango.Weight.SEMIBOLD)
         font.set_absolute_size(layout.font_size * Pango.SCALE)
         glyph = PangoCairo.create_layout(cr)
         glyph.set_font_description(font)
+        glyph.set_text("0", -1)
+        digit_ink, _ = glyph.get_extents()
+        text_top = layout.row_height / 2 - (digit_ink.y + digit_ink.height / 2) / Pango.SCALE
+        flap = self.flap_gradient(layout.row_height)
+        flap_width = layout.columns * layout.pitch
+        left = (width - flap_width) / 2
+        for row in range(layout.rows):
+            cr.save()
+            cr.translate(0, row * layout.row_height)
+            cr.set_source(flap)
+            cr.rectangle(left, 1, flap_width, layout.row_height - 2)
+            cr.fill()
+            cr.restore()
         now = time.monotonic()
-        for row, (first, end) in enumerate(self.line_spans):
+        for row in range(layout.rows):
             y = row * layout.row_height
             for column in range(layout.columns):
-                x = layout.start + column * layout.pitch
+                x = left + column * layout.pitch
                 slot = row * layout.columns + column
                 char = self.characters[slot]
                 flip = self.digit_flips.get(slot)
+                cr.save()
+                cr.rectangle(x, y + 1, layout.pitch, layout.row_height - 2)
+                cr.clip()
                 if flip and flip.start < now < flip.start + flip.duration:
-                    self.draw_flip(cr, glyph, char, flip, now, x, y)
+                    self.draw_flip(cr, glyph, char, flip, now, x, y, y + text_top, flap)
                 else:
-                    self.draw_character(cr, glyph, self.visible_character(slot, now), x, y)
-                if first <= column < end - 1:
-                    cr.set_source_rgba(.02, .016, .016, .9)
-                    cr.rectangle(x + layout.pitch - 1, y + 4, 1, layout.row_height - 8)
-                    cr.fill()
+                    self.draw_character(cr, glyph, self.visible_character(slot, now), x, y + text_top)
+                cr.restore()
+            cr.set_source_rgba(100 / 255, 102 / 255, 106 / 255, .75)
+            for column in range(layout.columns):
+                x = left + column * layout.pitch
+                cr.rectangle(x + 1, y + 4, max(0, layout.pitch - 3), 1)
+            cr.fill()
+            cr.set_source_rgba(0, 0, 0, .5)
+            for column in range(1, layout.columns):
+                cr.rectangle(left + column * layout.pitch - 1, y + 4, 1, layout.row_height - 8)
+            cr.fill()
             self.draw_seam(cr, width, y, layout.row_height)
+        self.draw_grain(cr, width, height)
         self.draw_progress(cr, width, height)
+
+    def flap_gradient(self, height):
+        flap = cairo.LinearGradient(0, 0, 0, height)
+        for offset, r, g, b in self.FLAP_TONES:
+            flap.add_color_stop_rgb(offset, r / 255, g / 255, b / 255)
+        return flap
 
     def draw_character(self, cr, glyph, char, x, y):
         if char == " ":
             return
         glyph.set_text(char, -1)
-        text_width, text_height = glyph.get_size()
-        cr.move_to(x + (self.layout.pitch - text_width / Pango.SCALE) / 2,
-                   y + (self.layout.row_height - text_height / Pango.SCALE) / 2)
+        ink, _ = glyph.get_extents()
+        cr.move_to(x + self.layout.pitch / 2 - (ink.x + ink.width / 2) / Pango.SCALE, y)
         cr.set_source_rgb(*self.ink)
         PangoCairo.show_layout(cr, glyph)
 
-    def draw_flip(self, cr, glyph, char, flip, now, x, y):
+    def draw_flip(self, cr, glyph, char, flip, now, x, y, text_y, flap):
         phase = (now - flip.start) / flip.duration
-        self.draw_half(cr, glyph, char, x, y, True, 1)
-        self.draw_half(cr, glyph, flip.before, x, y, False, 1)
-        if phase < .5:
-            self.draw_half(cr, glyph, flip.before, x, y, True, math.cos(phase * math.pi))
-        else:
-            self.draw_half(cr, glyph, char, x, y, False, math.sin((phase - .5) * math.pi))
-
-    def draw_half(self, cr, glyph, char, x, y, top, scale):
-        height = self.layout.row_height / 2
-        center = y + height
+        half = self.layout.row_height / 2
+        hinge = y + half
+        self.draw_character(cr, glyph, char, x, text_y)
         cr.save()
-        cr.rectangle(x, y if top else center, self.layout.pitch, height)
+        cr.rectangle(x, hinge, self.layout.pitch, half)
         cr.clip()
-        cr.translate(0, center)
-        cr.scale(1, max(.001, scale))
-        cr.translate(0, -center)
-        shade = .12 if top else .06
-        cr.set_source_rgb(shade, shade, shade)
-        cr.rectangle(x, y if top else center, self.layout.pitch, height)
-        cr.fill()
-        self.draw_character(cr, glyph, char, x, y)
+        self.paint_flap(cr, glyph, flip.before, x, y, text_y, flap)
         cr.restore()
+
+        top = phase < .5
+        angle = math.pi * (phase if top else 1 - phase)
+        cosine = math.cos(angle)
+        if cosine < .001:
+            return
+        # Project the rotating plate around its hinge. A few narrow affine bands
+        # give Cairo the taper of WinUI's PlaneProjection at any device scale.
+        depth = math.sin(angle) / 1000
+        direction = -1 if top else 1
+        center_x = x + self.layout.pitch / 2
+        cr.save()
+        cr.rectangle(x, y if top else hinge, self.layout.pitch, half)
+        cr.clip()
+        cr.push_group()
+        self.paint_flap(cr, glyph, flip.before if top else char, x, y, text_y, flap)
+        paper = cr.pop_group()
+        near = projected_near = 0
+        for band in range(1, 5):
+            far = half * band / 4
+            projected_far = far * cosine / (1 - far * depth)
+            band_top = hinge - projected_far if top else hinge + projected_near
+            cr.save()
+            cr.set_antialias(cairo.ANTIALIAS_NONE)
+            cr.rectangle(x, band_top, self.layout.pitch, projected_far - projected_near)
+            cr.clip()
+            cr.translate(center_x, hinge + direction * projected_near)
+            cr.scale(1 / (1 - (near + far) / 2 * depth), (projected_far - projected_near) / (far - near))
+            cr.translate(-center_x, -(hinge + direction * near))
+            cr.set_source(paper)
+            cr.paint()
+            cr.restore()
+            near, projected_near = far, projected_far
+        cr.restore()
+
+    def paint_flap(self, cr, glyph, char, x, y, text_y, flap):
+        cr.save()
+        cr.translate(0, y)
+        cr.set_source(flap)
+        cr.paint()
+        self.draw_character(cr, glyph, char, x, text_y - y)
+        cr.restore()
+
+    @staticmethod
+    def rounded_rectangle(cr, x, y, width, height, radius):
+        radius = min(radius, width / 2, height / 2)
+        cr.new_sub_path()
+        for cx, cy, a, b in ((x + width - radius, y + radius, -math.pi / 2, 0),
+                              (x + width - radius, y + height - radius, 0, math.pi / 2),
+                              (x + radius, y + height - radius, math.pi / 2, math.pi),
+                              (x + radius, y + radius, math.pi, 3 * math.pi / 2)):
+            cr.arc(cx, cy, radius, a, b)
+        cr.close_path()
 
     def draw_face(self, cr, width, height):
         cr.save()
-        radius = 7
-        for cx, cy, a, b in ((width-radius, radius, -math.pi/2, 0),
-                              (width-radius, height-radius, 0, math.pi/2),
-                              (radius, height-radius, math.pi/2, math.pi),
-                              (radius, radius, math.pi, 3*math.pi/2)):
-            cr.arc(cx, cy, radius, a, b)
-        cr.close_path()
-        edge = .02
+        self.rounded_rectangle(cr, .5, .5, width - 1, height - 1, 5.5)
         gradient = cairo.LinearGradient(0, 0, 0, height)
-        gradient.add_color_stop_rgb(0, .15, .15, .15)
-        gradient.add_color_stop_rgb(1, .05, .05, .05)
+        gradient.add_color_stop_rgb(0, 45 / 255, 46 / 255, 49 / 255)
+        gradient.add_color_stop_rgb(1, 29 / 255, 30 / 255, 33 / 255)
         cr.set_source(gradient)
         cr.fill_preserve()
-        cr.set_source_rgb(edge, edge, edge)
-        cr.set_line_width(2)
+        cr.set_source_rgb(20 / 255, 21 / 255, 23 / 255)
+        cr.set_line_width(1)
         cr.stroke()
-        if self.grain:
-            for shade, opacity in ((0, .24), (1, .12)):
-                cr.set_source_rgba(shade, shade, shade, opacity)
-                for x, y, tone in self.grain:
-                    if int(tone * 2) == shade:
-                        cr.rectangle(4 + x * (width - 8), 3 + y * (height - 6), .4 + tone, .7)
-                cr.fill()
+        cr.restore()
+
+    def draw_grain(self, cr, width, height):
+        cr.save()
+        cr.translate(4, 2)
+        cr.scale((width - 8) / 150, (height - 4) / 44)
+        for shade, opacity in enumerate((.28, .13) if self.worn else (.18, .09)):
+            cr.set_source_rgba(shade, shade, shade, opacity)
+            cr.append_path(self.GRAIN[shade])
+            cr.fill()
         cr.restore()
 
     def draw_seam(self, cr, width, y, height):
@@ -459,14 +537,15 @@ class FlipTile(LabeledDisplay):
             gradient.add_color_stop_rgba(.5, *shadow.color)
             gradient.add_color_stop_rgba(1, *shadow.color[:3], 0)
             cr.set_source(gradient)
-            cr.rectangle(2, center - spread, width - 4, spread * 2)
+            cr.rectangle(1, center - spread, width - 2, spread * 2)
             cr.fill()
-        cr.set_source_rgb(*(shadow.line if shadow else (.02, .02, .02)))
+        line = shadow.line if shadow else (.02, .02, .02)
+        cr.set_source_rgba(*line, .85)
         cr.set_line_width(1.5)
-        cr.move_to(2, center)
-        cr.line_to(width - 2, center)
+        cr.move_to(1, center)
+        cr.line_to(width - 1, center)
         cr.stroke()
-        cr.set_source_rgb(.42, .42, .42)
+        cr.set_source_rgb(114 / 255, 116 / 255, 119 / 255)
         for x in (1, width - 4):
             cr.rectangle(x, center - 4.5, 3, 9)
             cr.fill()
@@ -483,6 +562,180 @@ class FlipTile(LabeledDisplay):
             cr.line_to(7 + (width - 14) * self.progress, y)
             cr.stroke()
             cr.restore()
+
+
+class CreditsPercentageTile(FlipTile):
+    DESCRIPTION = ("Current credit balance divided by the Credit alert threshold in Settings. "
+                   "The meter shows up to 100% and needs a positive threshold.")
+    GREEN_LENSES = 9
+    AMBER_LENSES = 5
+    RED_LENSES = 2
+    LENS_COUNT = GREEN_LENSES + AMBER_LENSES + RED_LENSES
+    MINIMUM_WIDTH = 120
+    GAP = 8
+    TRACK_INSETS = 8
+    VALUE_SHARE = .34
+    LENS_IMAGE_SIZE = 96
+    LENS_IMAGE_RADIUS = 30
+    OFF = (0x65666B, 0x37383C, 0x17171A)
+    LENS_COLORS = (((0xA4F9C4, 0x31C67D, 0x065239),) * GREEN_LENSES
+                   + ((0xFFD997, 0xFF922E, 0x963100),) * AMBER_LENSES
+                   + ((0xFFB1AB, 0xFF4640, 0x8B1218),) * RED_LENSES)
+
+    def __init__(self):
+        self.meter = Gtk.DrawingArea()
+        self.active_lenses = 0
+        self.lens_images = {palette: self.make_lens(palette) for palette in {self.OFF, *self.LENS_COLORS}}
+        sizing_text = "99.9%"
+        pitch = self.VALUE_FONT_SIZE * self.CHARACTER_ADVANCE + 2 * self.CHARACTER_PADDING
+        self.value_preferred = math.ceil(self.FACE_PADDING + len(sizing_text) * pitch)
+        self.preferred = self.value_preferred + self.GAP + self.TRACK_INSETS + self.LENS_COUNT * 12
+        super().__init__("Remaining Credits Percentage", "Remaining Credits Percentage", self.preferred,
+                         sizing_text=sizing_text)
+        self.display.append(self.meter)
+        self.meter.set_draw_func(self.draw_meter)
+        self.set_detail(self.DESCRIPTION)
+        self.meter.set_tooltip_text(self.DESCRIPTION)
+
+    def face_width(self, available, scale):
+        share = (available - round(self.GAP * scale)) * self.VALUE_SHARE
+        return round(min(self.value_preferred * scale, max(40 * scale, share)))
+
+    def width_for_face(self, face, scale):
+        total = round(self.GAP * scale) + math.ceil(face / self.VALUE_SHARE)
+        return max(self.MINIMUM_WIDTH, min(round(self.preferred * scale), total))
+
+    def resize(self, scale, available=None, font_size=None):
+        super().resize(scale, available, font_size)
+        gap = round(self.GAP * scale)
+        self.display.set_spacing(gap)
+        meter_width = self.available_width - self.layout.width - gap
+        if self.meter.get_content_width() != meter_width:
+            self.meter.set_content_width(meter_width)
+        if self.meter.get_content_height() != self.layout.row_height:
+            self.meter.set_content_height(self.layout.row_height)
+
+    def set_percentage(self, percent, animate):
+        if percent is not None:
+            percent = Decimal(str(percent))
+        if percent is None:
+            self.update("—", animate)
+        elif percent == 0 or percent == 100:
+            self.update(f"{int(percent)}%", animate)
+        else:
+            rounded = min(Decimal("99.9"), max(Decimal("0.1"),
+                          percent.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)))
+            self.update(locale.format_string("%g", rounded) + "%", animate)
+        active_lenses = math.ceil(percent * self.LENS_COUNT / 100) if percent else 0
+        if self.active_lenses != active_lenses:
+            self.active_lenses = active_lenses
+            self.meter.queue_draw()
+
+    @classmethod
+    def make_lens(cls, palette):
+        # A small supersampled optical surface is shared by all lamps of a color.
+        # Its texture stays attached to the glass when a lamp switches on or off.
+        image = cairo.ImageSurface(cairo.FORMAT_ARGB32, cls.LENS_IMAGE_SIZE, cls.LENS_IMAGE_SIZE)
+        cr = cairo.Context(image)
+        cr.translate(cls.LENS_IMAGE_SIZE / 2, cls.LENS_IMAGE_SIZE / 2)
+        cr.scale(cls.LENS_IMAGE_RADIUS, cls.LENS_IMAGE_RADIUS)
+        highlight, body, edge = [tuple(((rgb >> shift) & 255) / 255 for shift in (16, 8, 0))
+                                 for rgb in palette]
+        lit = palette != cls.OFF
+        if lit:
+            glow = cairo.RadialGradient(0, .08, .67, 0, .08, 1.55)
+            for offset, opacity in ((0, .52), (.42, .30), (.73, .09), (1, 0)):
+                glow.add_color_stop_rgba(offset, *body, opacity)
+            cr.set_source(glow)
+            cr.paint()
+
+        socket = cairo.LinearGradient(-.20, -.95, .20, .95)
+        socket.add_color_stop_rgb(0, .035, .036, .04)
+        socket.add_color_stop_rgb(.50, .10, .105, .11)
+        socket.add_color_stop_rgb(1, .41, .40, .39)
+        cr.set_source(socket)
+        cr.arc(0, 0, 1, 0, math.tau)
+        cr.fill()
+        cr.arc(0, 0, .86, 0, math.tau)
+        cr.clip()
+        glass = cairo.RadialGradient(.10, .20, 0, 0, 0, .90)
+        glass.add_color_stop_rgb(0, *highlight)
+        glass.add_color_stop_rgb(.44, *body)
+        glass.add_color_stop_rgb(.76, *body)
+        glass.add_color_stop_rgb(1, *edge)
+        cr.set_source(glass)
+        cr.paint()
+
+        # Molded pinpricks catch light on one edge and leave a shallow pit on the other.
+        specks = random.Random(41)
+        for _ in range(58):
+            x, y = specks.uniform(-.85, .85), specks.uniform(-.85, .85)
+            size = specks.uniform(.026, .052)
+            cr.new_sub_path()
+            cr.arc(x, y, size, 0, math.tau)
+        pits = cr.copy_path()
+        cr.set_source_rgba(0, 0, 0, .25)
+        cr.fill()
+        cr.save()
+        cr.translate(-.025, -.035)
+        cr.append_path(pits)
+        cr.set_source_rgba(1, 1, 1, .18)
+        cr.fill()
+        cr.restore()
+
+        # Cool reflection at the crown and a small amber fringe on the opposite rim.
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_width(.058)
+        cr.set_source_rgba(.52, .84, 1, .56 if lit else .34)
+        cr.arc(.015, .025, .76, 1.05 * math.pi, 1.53 * math.pi)
+        cr.stroke()
+        cr.set_source_rgba(1, .65, .40, .43 if lit else .16)
+        cr.arc(-.025, -.02, .77, .05 * math.pi, .38 * math.pi)
+        cr.stroke()
+
+        cr.translate(-.26, -.40)
+        cr.rotate(-.38)
+        cr.scale(.40, .18)
+        glint = cairo.RadialGradient(0, 0, 0, 0, 0, 1)
+        glint.add_color_stop_rgba(0, 1, 1, 1, .89 if lit else .60)
+        glint.add_color_stop_rgba(.45, .93, .97, 1, .46 if lit else .27)
+        glint.add_color_stop_rgba(1, .86, .94, 1, 0)
+        cr.set_source(glint)
+        cr.paint()
+        return image
+
+    def draw_meter(self, area, cr, width, height):
+        self.draw_face(cr, width, height)
+        scale = self.scale
+        pitch = (width - self.TRACK_INSETS * scale) / self.LENS_COUNT
+        track_height = height - 6 * scale
+        radius = min(15 * scale, pitch - 2 * scale, track_height) / 2
+        if radius <= 0:
+            return
+        cr.save()
+        cr.translate(self.TRACK_INSETS * scale / 2, 3 * scale)
+        flap = self.flap_gradient(track_height)
+        y = track_height / 2
+        for i, palette in enumerate(self.LENS_COLORS):
+            left = i * pitch + .5 * scale
+            cr.set_source(flap)
+            cr.rectangle(left, 0, pitch - scale, track_height)
+            cr.fill()
+            cr.set_source_rgba(24/255, 6/255, 7/255, 217/255)
+            cr.rectangle(left, y - .6 * scale, pitch - scale, 1.2 * scale)
+            cr.fill()
+            x = (i + .5) * pitch
+            glass = self.lens_images[palette if i >= self.LENS_COUNT - self.active_lenses else self.OFF]
+            cr.save()
+            cr.rectangle(left, 0, pitch - scale, track_height)
+            cr.clip()
+            cr.translate(x, y)
+            cr.scale(radius / self.LENS_IMAGE_RADIUS, radius / self.LENS_IMAGE_RADIUS)
+            cr.set_source_surface(glass, -self.LENS_IMAGE_SIZE / 2, -self.LENS_IMAGE_SIZE / 2)
+            cr.get_source().set_filter(cairo.FILTER_BEST)
+            cr.paint()
+            cr.restore()
+        cr.restore()
 
 
 class VoucherTile(FlipTile):
@@ -583,52 +836,78 @@ def wrap_box(spacing=8, center=False):
 
 
 class TrafficSignal(Gtk.Box):
-    LIGHTS = ((1, .26, .19), (1, .76, .16), (.27, .91, .38))
+    LIGHTS = ((1, 67 / 255, 48 / 255), (1, 195 / 255, 54 / 255), (68 / 255, 232 / 255, 94 / 255))
+    LENS_CENTERS = (.242, .506, .769)
 
     def __init__(self):
         super().__init__(valign=Gtk.Align.CENTER)
         self.set_size_request(44, 128)
-        self.glow = Gtk.DrawingArea(can_target=False)
-        overlay = Gtk.Overlay(hexpand=True, vexpand=True)
-        self.signal_pictures = Gtk.Overlay(can_target=False)
-        self.signal_pictures.set_child(Gtk.Box())
-        overlay.set_child(self.signal_pictures)
-        self.append(overlay)
-        self.glow.set_draw_func(self.draw_glow)
-        self.layers = []
-        for color in ("green", "amber", "red"):
-            source = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ROOT / f"Branding/signal-{color}.png"), -1, 384, True)
-            picture = Gtk.Picture(paintable=Gdk.Texture.new_for_pixbuf(source), can_shrink=True, can_target=False)
-            self.signal_pictures.add_overlay(picture)
-            self.layers.append(picture)
-        overlay.add_overlay(self.glow)
+        self.picture = self.load_picture()
+        self.face = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
+        self.face.set_draw_func(self.draw)
+        self.append(self.face)
         self.weights = (1, 0, 0)
+        self.flicker = 1
         self.last_remaining = None
         self.next_flicker = time.monotonic() + 300
-        self.apply_weights(self.weights)
         self.set_opacity(.35)
+
+    @staticmethod
+    def load_picture():
+        source = cairo.ImageSurface.create_from_png(str(ROOT / "Branding/signal-graphite.png"))
+        # Keep a 3× raster for the 128px widget instead of holding the master artwork in memory.
+        scale = 384 / source.get_height()
+        picture = cairo.ImageSurface(cairo.FORMAT_ARGB32, round(source.get_width() * scale), 384)
+        context = cairo.Context(picture)
+        context.scale(scale, scale)
+        context.set_source_surface(source)
+        context.get_source().set_filter(cairo.FILTER_BEST)
+        context.paint()
+        return picture
 
     def apply_weights(self, weights):
         self.weights = weights
-        for layer, level in zip(self.layers, weights):
-            layer.set_opacity(level)
-        self.glow.queue_draw()
+        self.face.queue_draw()
 
-    def draw_glow(self, area, cr, width, height):
+    def draw(self, area, cr, width, height):
+        if not width or not height:
+            return
+        asset_width = self.picture.get_width()
+        asset_height = self.picture.get_height()
+        scale = min(width / asset_width, height / asset_height)
+        fitted_width, fitted_height = asset_width * scale, asset_height * scale
+        left, top = (width - fitted_width) / 2, (height - fitted_height) / 2
+        cr.save()
+        cr.translate(left, top)
+        cr.scale(scale, scale)
+        cr.set_source_surface(self.picture)
+        cr.paint()
+        cr.restore()
+
+        if self.last_remaining is None:
+            return
         _, amber, red = self.weights
         strengths = (red, amber * (1 - red), (1 - amber) * (1 - red))
-        for i, (color, power) in enumerate(zip(self.LIGHTS, strengths)):
-            if not power or self.last_remaining is None:
+        for lens, color, power in zip(self.LENS_CENTERS, self.LIGHTS, strengths):
+            if not power:
                 continue
-            x, y, radius = width / 2, height * (.20 + i * .29), width * .70
-            glow = cairo.RadialGradient(x, y, 0, x, y, radius)
-            power = math.sqrt(power)
-            glow.add_color_stop_rgba(0, *color, .67 * power)
-            glow.add_color_stop_rgba(.33, *color, .49 * power)
-            glow.add_color_stop_rgba(.55, *color, .29 * power)
-            glow.add_color_stop_rgba(1, *color, 0)
-            cr.set_source(glow)
+            x, y = width / 2, top + fitted_height * lens
+            power = math.sqrt(power) * self.flicker
+            bloom = cairo.RadialGradient(x, y, 0, x, y, fitted_width * .64)
+            for stop, alpha in ((0, .40), (.32, .29), (.58, .12), (1, 0)):
+                bloom.add_color_stop_rgba(stop, *color, alpha * power)
+            cr.set_source(bloom)
             cr.paint()
+
+            # Screen lights the lens without covering its etched texture.
+            light = cairo.RadialGradient(x, y, 0, x, y, fitted_width * .37)
+            for stop, alpha in ((0, 225 / 255), (.55, .72), (.84, .40), (1, 0)):
+                light.add_color_stop_rgba(stop, *color, alpha * power)
+            cr.save()
+            cr.set_operator(cairo.OPERATOR_SCREEN)
+            cr.set_source(light)
+            cr.paint()
+            cr.restore()
 
     def update(self, remaining, detail, animate):
         self.set_tooltip_text(detail)
@@ -663,20 +942,17 @@ class TrafficSignal(Gtk.Box):
 
         def tick(*_):
             if self.last_remaining is None:
-                self.signal_pictures.set_opacity(1)
+                self.flicker = 1
                 return False
             elapsed = min(1, (time.monotonic() - now) / .28)
-            self.signal_pictures.set_opacity(1 - .09 * math.sin(2 * math.pi * elapsed) ** 2 * (1 - elapsed))
+            self.flicker = 1 - .09 * math.sin(2 * math.pi * elapsed) ** 2 * (1 - elapsed)
+            self.face.queue_draw()
             return elapsed < 1
 
         self.add_tick_callback(tick)
 
 
 class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
-    APP_ICON_SIZE = 64
-    MANIFESTO_ICON_SIZE = 84
-    BRAND_SPACING = 8
-
     def __init__(self, app):
         # Adw.ApplicationWindow imposes a minimum height larger than the strip.
         super().__init__(application=app, title="OpenAI Usage", default_width=1240, default_height=80,
@@ -685,8 +961,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.clock_cycle_start = None
         self.settings = {}
         self.settings_ready = False
-        self.settings_panel = None
-        self.settings_window_size = None
+        self.settings_window = None
         self.settings_status_label = None
         self.settings_save_source = 0
         self.backend = invoke
@@ -717,91 +992,32 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.initial_fit_done = False
         self.layout_width = 1240
         self.resize_surface = None
-        self.highest_credits = 0
         self.connect("close-request", self.on_close)
 
         strip = self.strip = wrap_box()
         strip.set_hexpand(True)
         strip.set_valign(Gtk.Align.START)
-        self.brand = Gtk.Image.new_from_file(str(ROOT / "Branding/app-icon-512.png"))
-        self.brand.set_pixel_size(self.APP_ICON_SIZE)
-        self.project_link = Gtk.LinkButton(uri=PROJECT_URL, child=self.brand, valign=Gtk.Align.CENTER,
-                                           tooltip_text="OpenAI Usage project page\nConnecting to Codex…")
-        self.manifesto_mark = about_mark("VibeWare.png", self.MANIFESTO_ICON_SIZE)
-        self.manifesto_mark.set_pixel_size(self.MANIFESTO_ICON_SIZE)
-        self.manifesto_mark.set_size_request(self.MANIFESTO_ICON_SIZE, self.MANIFESTO_ICON_SIZE)
-        self.manifesto_mark.set_halign(Gtk.Align.CENTER)
-        self.manifesto_mark.set_valign(Gtk.Align.CENTER)
-        self.manifesto_mark.set_can_target(False)
-        manifesto = Gtk.LinkButton(uri=MANIFESTO_URL, child=self.manifesto_mark, valign=Gtk.Align.CENTER,
-                                   tooltip_text="VibeWare manifesto")
-        for link, label in ((self.project_link, "OpenAI Usage project page"), (manifesto, "VibeWare manifesto")):
-            link.add_css_class("icon-action")
-            link.add_css_class("brand-action")
-            link.update_property([Gtk.AccessibleProperty.LABEL], [label])
 
         self.signal = TrafficSignal()
         self.signal.set_valign(Gtk.Align.START)
         self.allowance_tile = FlipTile("Allowance remaining", "Allowance left", 115, worn=True, compact_accent=True)
-        self.credits_tile = FlipTile("Remaining Credits", "Remaining Credits", 108, sizing_text="000,000", worn=True, compact_accent=True)
+        self.credits_tile = FlipTile("Remaining Credits", "Remaining Credits", 108, sizing_text="000,000", worn=True)
+        self.credits_percentage_tile = CreditsPercentageTile()
         self.estimate_tile = FlipTile("Time to run out", "Time to run out", 152)
         self.voucher_tile = VoucherTile()
         self.voucher_expiry_tile = FlipTile("Next voucher expiry", "Next voucher expiry", 160, info=True, sizing_text="00/00 00:00")
-        self.metrics = (self.allowance_tile, self.credits_tile, self.estimate_tile, self.voucher_tile, self.voucher_expiry_tile)
+        self.metrics = (self.allowance_tile, self.credits_tile, self.credits_percentage_tile,
+                        self.estimate_tile, self.voucher_tile, self.voucher_expiry_tile)
         self.reset_clock = FlipTile("Auto reset clock", "Auto reset clock", 403,
                                     sizing_text="WEDNESDAY 00 SEPTEMBER 00")
 
-        actions = self.actions = box(3, True)
-        actions.set_halign(Gtk.Align.END)
-        self.problem=Gtk.Button(icon_name="dialog-warning-symbolic",tooltip_text="Connection status")
-        self.problem.add_css_class("icon-action")
-        self.problem.connect("clicked",self.show_settings)
-        self.problem.set_visible(False)
-        actions.append(self.problem)
-        self.pin = Gtk.ToggleButton(icon_name="view-pin-symbolic")
-        self.pin.add_css_class("icon-action")
-        self.pin.set_sensitive(False)
-        self.pin.set_tooltip_text("Always on top is available on X11 with a compatible window manager")
-        self.syncing_pin = False
-        self.pin.connect("toggled", self.on_pin_toggled)
-        compact_icon = Gtk.DrawingArea(content_width=16, content_height=16, can_target=False)
-        def draw_compact_icon(_area, cr, _width, _height):
-            color = self.get_color()
-            cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
-            for x, height in ((2, 6), (7, 10), (12, 15)):
-                cr.rectangle(x, 16 - height, 3, height)
-            cr.fill()
-        compact_icon.set_draw_func(draw_compact_icon)
-        self.details_button = Gtk.ToggleButton(child=compact_icon, valign=Gtk.Align.CENTER)
-        self.details_button.add_css_class("icon-action")
-        self.details_button.add_css_class("compact-action")
-        self.details_button.set_active(True)
-        actions.append(self.pin)
         self.connect("map", self.on_window_mapped)
-        for icon,title,callback in [("emblem-system-symbolic","Settings",self.toggle_settings),
-                                    ("help-about-symbolic","About OpenAI Usage",self.show_about)]:
-            button=Gtk.Button(icon_name=icon,tooltip_text=title)
-            button.add_css_class("icon-action")
-            button.connect("clicked",lambda _,cb=callback:cb())
-            actions.append(button)
-        close = Gtk.Button(icon_name="window-close-symbolic", tooltip_text="Close")
-        close.add_css_class("icon-action")
-        close.add_css_class("close-action")
-        close.connect("clicked", lambda _: self.close())
-        actions.append(self.details_button)
-        actions.append(close)
-        brands = self.brands = box(self.BRAND_SPACING, True)
-        brands.set_halign(Gtk.Align.CENTER)
-        brands.append(self.project_link)
-        brands.append(manifesto)
-        rail = self.rail = box(6)
-        rail.set_valign(Gtk.Align.START)
-        rail.append(actions)
-        rail.append(brands)
+        self.menu_button = self.build_widget_menu()
         self.build_details()
         self.modules = [
             ("allowance", self.allowance_tile, "Percentage still available in the selected Codex quota."),
-            ("credits", self.credits_tile, "Remaining credit balance. The bar compares it with the highest balance seen this session."),
+            ("credits", self.credits_tile, "Remaining credit balance reported by Codex."),
+            ("credits-percentage", self.credits_percentage_tile, CreditsPercentageTile.DESCRIPTION),
             ("estimate", self.estimate_tile, "Estimated time until the selected quota runs out at your observed usage rate."),
             ("vouchers", self.voucher_tile, "Vouchers you can use now for a manual quota reset. Click the count for their expiration dates."),
             # Keep the existing field ID for saved visibility and ordering.
@@ -824,13 +1040,12 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         body.set_margin_bottom(8)
         body.append(self.signal)
         body.append(strip)
-        body.append(rail)
+        body.append(self.menu_button)
         surface = self.widget_preview = Gtk.ScrolledWindow(child=body, overlay_scrolling=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
         drag = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("pressed", self.begin_move)
-        surface.add_css_class("widget-preview")
         surface.set_vexpand(True)
         self.window_content = box(6)
         self.window_content.append(surface)
@@ -840,8 +1055,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         motion.connect("leave", lambda controller: controller.get_widget().set_cursor(None))
         self.window_content.add_controller(motion)
         self.set_child(self.window_content)
-        self.details_button.connect("toggled", self.details_toggled)
-        self.problem.connect("notify::visible", lambda *_: self.fit_layout(self.layout_width))
+        self.compact_switch.connect("notify::active", self.details_toggled)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.details_key_pressed)
         self.add_controller(keys)
@@ -849,13 +1063,75 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         try:
             self.tray=StatusTray({"open":self.present,"about":self.show_about,"settings":self.show_settings,
                                  "website":lambda:Gio.AppInfo.launch_default_for_uri("https://umbertogiacobbi.biz",None),
-                                 "manifesto":lambda:Gio.AppInfo.launch_default_for_uri(MANIFESTO_URL,None),
+                                 "manifesto":self.open_manifesto,
                                  "exit":self.exit_application})
         except Exception as error:
             log_event("tray.unavailable",type(error).__name__)
         self.clock_id=GLib.timeout_add(1000,self.tick)
         self.refresh_id=GLib.timeout_add_seconds(60,self.refresh)
         self.refresh()
+
+    def build_widget_menu(self):
+        menu = self.widget_menu = Gtk.Popover()
+        menu.add_css_class("widget-menu-popup")
+        rows = box(2)
+        menu.set_child(rows)
+
+        def row(title, icon_name, style):
+            icon = Gtk.Image(icon_name=icon_name)
+            icon.add_css_class("menu-" + style)
+            label = Gtk.Label(label=title, xalign=0, hexpand=True)
+            content = box(10, horizontal=True)
+            content.append(icon)
+            content.append(label)
+            return content, icon, label
+
+        def item(title, icon_name, style, callback=None, toggle=False):
+            content, icon, label = row(title, icon_name, style)
+            button = (Gtk.ToggleButton if toggle else Gtk.Button)(child=content)
+            button.add_css_class("flat")
+
+            def on_clicked(_):
+                menu.popdown()
+                if callback is not None:
+                    callback()
+
+            button.connect("clicked", on_clicked)
+            rows.append(button)
+            return button, icon, label
+
+        self.pin, _, self.pin_label = item("Pin", "view-pin-symbolic", "pin", toggle=True)
+        self.pin.set_sensitive(False)
+        self.syncing_pin = False
+        self.pin.connect("toggled", self.on_pin_toggled)
+        compact_row, _, _ = row("Compact mode", "view-restore-symbolic", "compact")
+        compact_row.add_css_class("menu-switch-row")
+        self.compact_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.compact_switch.update_property([Gtk.AccessibleProperty.LABEL], ["Compact mode"])
+        compact_row.append(self.compact_switch)
+        rows.append(compact_row)
+        self.settings_item, self.settings_icon, _ = item("Settings", "emblem-system-symbolic", "settings", self.show_settings)
+        item("About", "help-about-symbolic", "about", self.show_about)
+        item("VibeWare", "web-browser-symbolic", "vibeware", self.open_manifesto)
+        item("Exit", "system-log-out-symbolic", "exit", self.exit_application)
+        trigger = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.START, popover=menu)
+        trigger.add_css_class("widget-menu")
+        trigger.set_tooltip_text("Widget menu\nConnecting to Codex…")
+        trigger.update_property([Gtk.AccessibleProperty.LABEL], ["Widget menu"])
+        return trigger
+
+    @staticmethod
+    def open_manifesto():
+        Gio.AppInfo.launch_default_for_uri(MANIFESTO_URL, None)
+
+    def update_menu_status(self, status, warning=False):
+        if self.settings_item.get_tooltip_text() != status:
+            self.menu_button.set_tooltip_text("Widget menu\n" + status)
+            self.settings_item.set_tooltip_text(status)
+            self.settings_item.update_property([Gtk.AccessibleProperty.DESCRIPTION], [status])
+        icon = "dialog-warning-symbolic" if warning else "emblem-system-symbolic"
+        if self.settings_icon.get_icon_name() != icon:
+            self.settings_icon.set_from_icon_name(icon)
 
     def x11_surface(self):
         surface = self.get_surface()
@@ -893,6 +1169,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.syncing_pin = True
         self.pin.set_active(enabled)
         self.syncing_pin = False
+        self.pin_label.set_label("Unpin" if enabled else "Pin")
         self.pin.set_tooltip_text("Always on top: " + ("on" if enabled else "off") + " (window manager permitting)")
         try:
             request_x11_state(surface, enabled, b"_NET_WM_STATE_ABOVE")
@@ -918,6 +1195,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             log_event("window.topmost.failed", str(error))
             return
         button.set_tooltip_text("Always on top: " + ("on" if enabled else "off") + " (window manager permitting)")
+        self.pin_label.set_label("Unpin" if enabled else "Pin")
         self.update_settings(alwaysOnTop=enabled)
 
     def received(self,settings,state,revision):
@@ -953,16 +1231,27 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
                            + state.get("forecastDetail", "Collecting quota history."))
         self.estimate_tile.set_detail(estimate_detail)
         credits = state.get("creditsLabel", "Unavailable")
-        balance = state.get("creditsBalance")
-        if balance is not None:
-            self.highest_credits = max(self.highest_credits, balance)
         self.set_progress(self.allowance_tile, remaining)
-        self.set_progress(self.credits_tile, balance / self.highest_credits * 100 if balance is not None and self.highest_credits else None)
         self.credits_tile.update("—" if credits == "Unavailable" else credits.upper(),
                                  animate and self.credits_tile.get_mapped())
         self.credits_tile.set_detail(f"Credits remaining as reported by Codex: {credits}. The displayed balance is rounded to a whole number.")
+        self.update_credit_percentage(state, animate)
         self.voucher_tile.show_vouchers(state.get("resetVoucherCount"), state.get("resetVoucherExpirations", []),
                                        animate and self.voucher_tile.get_mapped())
+
+    def update_credit_percentage(self, state, animate):
+        balance = state.get("creditsBalanceExact", state.get("creditsBalance"))
+        budget = self.settings.get("creditsAlertThreshold")
+        percent = None
+        if type(budget) is int and budget > 0 and balance is not None:
+            try:
+                amount = Decimal(str(balance))
+            except InvalidOperation:
+                amount = None
+            if amount is not None and amount.is_finite() and amount >= 0:
+                percent = min(amount, budget) / budget * 100
+        tile = self.credits_percentage_tile
+        tile.set_percentage(percent, animate and tile.get_mapped())
 
     def update_voucher_expiry(self, now):
         expirations = self.state.get("resetVoucherExpirations") or []
@@ -989,35 +1278,29 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
     def build_details(self):
         self.detail_tiles = (
             FlipTile("5-hour allowance", "5-hour allowance", 112),
-            FlipTile("5-hour auto reset in", "5-hour reset in", 125),
+            FlipTile("5-hour auto reset in", "5-hour reset in", 125, sizing_text="00h 00m"),
             FlipTile("Weekly allowance", "Weekly allowance", 118),
-            FlipTile("Weekly auto reset", "Weekly auto reset", 152),
+            FlipTile("Weekly auto reset", "Weekly auto reset", 152, sizing_text="00/00 00:00"),
             FlipTile("Run-out estimate", "Run-out estimate", 158),
-            FlipTile("Selected auto reset in", "Auto reset in", 132),
-            FlipTile("Will the quota last?", "Will the quota last?", 442, wrap_value=True),
+            FlipTile("Selected auto reset in", "Auto reset in", 132, sizing_text="00d 00h"),
+            FlipTile("Will the quota last?", "Will the quota last?", 442,
+                     wrap_value=True, sizing_text="EXPECTED TO LAST UNTIL RESET"),
         )
 
-    def details_toggled(self, button):
+    def details_toggled(self, switch, _):
         surface = self.get_surface()
-        restore = self.expanded_size if button.get_active() else None
-        if not button.get_active() and surface is not None:
-            self.expanded_size = self.settings_window_size or (surface.get_width(), surface.get_height())
-        elif button.get_active():
+        compact = switch.get_active()
+        restore = None if compact else self.expanded_size
+        if compact and surface is not None:
+            self.expanded_size = (surface.get_width(), surface.get_height())
+        elif not compact:
             self.expanded_size = None
         self.apply_size()
-        if self.settings_panel is None:
-            self.queue_fit_height(restore)
-        elif restore:
-            self.settings_window_size = restore
-        elif not button.get_active() and self.settings_window_size is not None:
-            self.settings_window_size = (self.settings_window_size[0], 0)
+        self.queue_fit_height(restore)
 
     def details_key_pressed(self, _, key, *_args):
-        if key == Gdk.KEY_Escape and self.settings_panel is not None:
-            self.hide_settings()
-            return True
-        if key == Gdk.KEY_Escape and self.details_button.get_active():
-            self.details_button.set_active(False)
+        if key == Gdk.KEY_Escape and not self.widget_menu.get_mapped() and not self.compact_switch.get_active():
+            self.compact_switch.set_active(True)
             return True
         return False
 
@@ -1176,10 +1459,9 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             status += " · " + timestamp.astimezone().strftime("%H:%M:%S")
         if stale:
             status += " · STALE"
-        self.project_link.set_tooltip_text("OpenAI Usage project page\n" + status)
         problem_status = "Saving settings before closing…" if self.exit_pending else self.settings_error or status
-        self.problem.set_tooltip_text(problem_status)
-        self.problem.set_visible(self.exit_pending or bool(self.settings_error) or not self.state.get("connected",False) or stale)
+        warning = self.exit_pending or bool(self.settings_error) or not self.state.get("connected", False) or stale
+        self.update_menu_status(problem_status, warning)
         if seconds==0 and time.monotonic()-self.last_reset_refresh>=60:
             self.last_reset_refresh=time.monotonic()
             self.refresh()
@@ -1219,8 +1501,14 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
 
     def ordered_modules(self):
         available = {module[0]: module for module in self.modules}
-        ordered = [available.pop(key) for key in self.settings.get("fieldOrder") or [] if key in available]
-        return ordered + list(available.values())
+        saved = self.settings.get("fieldOrder") or []
+        ordered = [available.pop(key) for key in saved if key in available] + list(available.values())
+        if "credits-percentage" not in saved:
+            percentage_at = next(i for i, module in enumerate(ordered) if module[0] == "credits-percentage")
+            percentage = ordered.pop(percentage_at)
+            credits_at = next(i for i, module in enumerate(ordered) if module[0] == "credits")
+            ordered.insert(credits_at + 1, percentage)
+        return ordered
 
     def module_enabled(self, key):
         setting = self.LEGACY_MODULE_KEYS.get(key)
@@ -1237,13 +1525,10 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.update_settings(hiddenFields=hidden if enabled else hidden + [key])
 
     def apply_size(self):
-        expanded = self.details_button.get_active()
+        expanded = not self.compact_switch.get_active()
         details = expanded and self.settings.get("enableDetailsBar", False)
         visible = [widget for key, widget, _ in self.ordered_modules()
                    if self.module_enabled(key) and (widget not in self.detail_tiles or details)]
-        label = "Compact mode" if expanded else "Expand widget"
-        self.details_button.set_tooltip_text(label)
-        self.details_button.update_property([Gtk.AccessibleProperty.LABEL], [label])
         current = list(WrapLayout.children(self.strip))
         if current != visible:
             while self.strip.get_first_child() is not None:
@@ -1255,35 +1540,29 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
 
     def fit_layout(self, width):
         layout = self.strip.get_layout_manager()
-        expanded = self.details_button.get_active()
+        expanded = not self.compact_switch.get_active()
         big = self.settings.get("bigSize", False) and width >= 375
         scale = 1 + LARGER_WIDGET_PERCENT / 100 if big else 1
         (self.add_css_class if big else self.remove_css_class)("big")
         opacity = self.settings.get("windowOpacityPercent", 100) / 100
-        settings_open = self.settings_panel is not None
-        self.set_opacity(1 if settings_open else opacity)
-        self.widget_preview.set_opacity(opacity if settings_open else 1)
+        self.set_opacity(opacity)
         tiles = list(WrapLayout.children(self.strip))
         preferred = {tile: round(tile.base_width * scale) for tile in tiles}
 
-        command_width = self.actions.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        menu_width = self.menu_button.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
         gaps = max(0, len(tiles) - 1) * layout.spacing
         margins = self.body.get_margin_start() + self.body.get_margin_end() + 2
         spacing = self.body.get_spacing()
-        plain_width = command_width + margins + spacing
-        # Reserve the real command width before deciding whether metrics wrap.
-        decorate = expanded and len(tiles) > 1 and sum(preferred.values()) + gaps > width - plain_width
-        self.signal.set_visible(decorate)
-        self.brands.set_visible(decorate)
+        plain_width = menu_width + margins + spacing
+        self.signal.set_visible(expanded)
         signal_width = 30 if width < 530 else 44
-        rail_width = self.rail.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
-        chrome = rail_width + margins + spacing
-        if decorate:
+        chrome = plain_width
+        if expanded:
             chrome += signal_width + spacing
 
         minimum = max(300, chrome + FlipTile.MINIMUM_WIDTH)
         if not expanded:
-            minimum_tiles = len(tiles) * FlipTile.MINIMUM_WIDTH
+            minimum_tiles = sum(tile.MINIMUM_WIDTH for tile in tiles)
             minimum = max(minimum, chrome + gaps + round(max(minimum_tiles, sum(preferred.values()) * .6)))
             surface = self.get_surface()
             monitor = self.get_display().get_monitor_at_surface(surface) if surface else None
@@ -1307,23 +1586,13 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.fit_tile_fonts(scale, widths)
 
         strip_height = self.strip.measure(Gtk.Orientation.VERTICAL, available)[1]
-        rail_height = self.rail.measure(Gtk.Orientation.VERTICAL, rail_width)[1]
-        if decorate:
-            self.signal.set_size_request(signal_width, min(128, strip_height))
+        menu_height = self.menu_button.measure(Gtk.Orientation.VERTICAL, menu_width)[1]
+        signal_height = min(128, max(menu_height, strip_height)) if expanded else 0
+        if expanded:
+            self.signal.set_size_request(signal_width, signal_height)
         vertical_insets = self.body.get_margin_top() + self.body.get_margin_bottom() + 2
-        # Keep the controls and both logos in view even when a resized window needs scrolling.
-        height = max(strip_height, rail_height) + vertical_insets
-        if settings_open:
-            surface = self.get_surface()
-            monitor = self.get_display().get_monitor_at_surface(surface) if surface else None
-            preview_cap = min(240, monitor.get_geometry().height // 3) if monitor else 240
-            preview = max(rail_height + vertical_insets, min(height, preview_cap))
-            self.widget_preview.set_size_request(-1, preview - 2)
-            self.set_size_request(minimum, preview + 124)
-            height = preview + 450
-        else:
-            self.widget_preview.set_size_request(-1, -1)
-            self.set_size_request(minimum, rail_height + vertical_insets)
+        height = max(strip_height, menu_height) + vertical_insets
+        self.set_size_request(minimum, menu_height + vertical_insets)
         return max(width, minimum), height
 
     @staticmethod
@@ -1332,14 +1601,14 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         # distributing spare space towards the preferred widths.
         low, high = 0, FlipTile.VALUE_FONT_SIZE * scale
         for tile, width in preferred.items():
-            high = min(high, tile.font_limit(width, tile.value))
+            high = min(high, tile.font_limit(width, tile.value, scale))
         for _ in range(8):
             size = (low + high) / 2
-            if sum(min(preferred[tile], tile.width_for_font(size)) for tile in preferred) <= available:
+            if sum(min(preferred[tile], tile.width_for_font(size, scale)) for tile in preferred) <= available:
                 low = size
             else:
                 high = size
-        widths = {tile: min(width, tile.width_for_font(low)) for tile, width in preferred.items()}
+        widths = {tile: min(width, tile.width_for_font(low, scale)) for tile, width in preferred.items()}
         used = sum(widths.values())
         flexible = sum(preferred.values()) - used
         fraction = max(0, min(1, (available - used) / flexible)) if flexible else 0
@@ -1349,12 +1618,12 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
     def fit_tile_fonts(scale, widths):
         font_size = FlipTile.VALUE_FONT_SIZE * scale
         for tile, width in widths.items():
-            font_size = min(font_size, tile.font_limit(width, tile.value))
+            font_size = min(font_size, tile.font_limit(width, tile.value, scale))
         for tile, width in widths.items():
             tile.resize(scale, width, font_size)
 
     def fit_initial_size(self):
-        if self.settings_panel is None and not self.initial_fit_done and self.settings_ready and self.get_mapped():
+        if not self.initial_fit_done and self.settings_ready and self.get_mapped():
             self.initial_fit_done = True
             self.queue_fit_height()
 
@@ -1363,7 +1632,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             GLib.source_remove(self.fit_source)
             self.fit_source = 0
 
-    def queue_fit_height(self, restore=None, minimum_width=0):
+    def queue_fit_height(self, restore=None):
         self.cancel_fit_height()
 
         def fit():
@@ -1372,7 +1641,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             if self.closed or not self.get_mapped() or surface is None:
                 return False
             width = restore[0] if restore else surface.get_width()
-            width, height = self.fit_layout(max(width, minimum_width))
+            width, height = self.fit_layout(width)
             if restore:
                 height = max(height, restore[1])
             monitor = self.get_display().get_monitor_at_surface(surface)
@@ -1508,8 +1777,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         if edge is None:
             target = widget.pick(x, y, Gtk.PickFlags.DEFAULT)
             while target is not None:
-                if (target is self.settings_panel
-                        or isinstance(target, (Gtk.Button, Gtk.MenuButton, Gtk.Scrollbar))):
+                if isinstance(target, (Gtk.Button, Gtk.MenuButton, Gtk.Popover, Gtk.Scrollbar, Gtk.Switch)):
                     gesture.set_state(Gtk.EventSequenceState.DENIED)
                     return
                 target = target.get_parent()
@@ -1554,15 +1822,16 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
                 if result == "exit":
                     self.exit_application()
                 elif result == "tray" and self.tray is not None and self.tray.available:
+                    self.hide_settings()
                     self.set_visible(False)
             dialog.connect("response", response)
             self.close_dialog = dialog
             dialog.present()
             return True
+        self.hide_settings()
         if self.saving or self.saved_settings_revision != self.settings_revision:
             self.exit_pending = True
-            self.problem.set_visible(True)
-            self.problem.set_tooltip_text("Saving settings before closing…")
+            self.update_menu_status("Saving settings before closing…", warning=True)
             if not self.saving:
                 self.save_async()
             return True

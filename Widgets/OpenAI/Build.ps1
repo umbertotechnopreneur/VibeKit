@@ -19,7 +19,6 @@ foreach ($entry in $records) {
     }
 }
 if (@(Get-ChildItem -LiteralPath $packageRoot -Recurse -File).Count -ne $records.Count) { throw 'Unverified files exist in the import staging area.' }
-$completed = $false
 Push-Location $PSScriptRoot
 try {
     foreach ($project in @('Windows/OpenAIUsage.Windows.csproj','Backend/OpenAIUsage.Backend.csproj','Tests/OpenAIUsage.Tests.csproj')) {
@@ -34,6 +33,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Linux watchdog and settings lifecycle checks failed.' }
     & dotnet publish 'Windows/OpenAIUsage.Windows.csproj' -c $Configuration --no-restore -o 'artifacts/windows-x64'
     if ($LASTEXITCODE -ne 0) { throw 'Windows source publish failed.' }
+    $developmentSigner = Join-Path $PSScriptRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1'
+    & $developmentSigner -Path (Join-Path $PSScriptRoot 'artifacts/windows-x64/OpenAIUsage.Windows.exe') -Publisher 'CN=Umberto Giacobbi'
     foreach ($resource in @('OpenAIUsage.Windows.pri','App.xbf')) {
         $compiled = Join-Path $PSScriptRoot "Windows\bin\$Configuration\net10.0-windows10.0.26100.0\win-x64\$resource"
         $published = Join-Path $PSScriptRoot "artifacts\windows-x64\$resource"
@@ -49,13 +50,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "Linux\$name") -Destination (Join-Path $linuxDirectory $name) -Force
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Branding') -Destination (Join-Path $PSScriptRoot 'artifacts\linux\Branding') -Recurse -Force
-    $completed = $true
     Write-Output 'Source-built outputs: artifacts/windows-x64 and artifacts/linux. GTK execution requires a Linux desktop and installed runtime prerequisites.'
 }
 finally {
     Pop-Location
     try {
-        & (Join-Path $PSScriptRoot 'Packaging\Clean-BuildOutputs.ps1') -KeepDebugDeliverables:$completed
+        & (Join-Path $PSScriptRoot 'Packaging\Clean-BuildOutputs.ps1') -KeepInstallerDirectory -KeepDebugDeliverables
     }
     finally {
         $Imports.Prepared = $false

@@ -14,7 +14,7 @@ Two native desktop clients in VibeKit:
 - **Linux:** Python / GTK 4 / libadwaita, one compact native window surface. Follows the GNOME 50 design, with compatible theme colors for libadwaita 1.5+ on Ubuntu 24.04 and newer.
 - **Shared:** C# / .NET 10 account reader and analytics. Both clients use the same calculations and settings schema.
 
-The widget shows the selected allowance remaining, **Remaining Credits**, **Estimated time remaining**, **Resets available**, and the first scheduled reset. Select the reset count to see voucher expiration dates. The countdown and full reset date alternate every 10 seconds in the chosen reporting time zone. Turn on **Enable usage details bar** in Settings to show the toolbar button for a second row with allowances and the reset forecast side by side. Preferences and About open in separate native windows. On Windows, Preferences uses desktop acrylic and stays above the widget, outside the taskbar and Alt+Tab. About keeps the watchdog and log location under **Technical details**.
+The widget shows the selected allowance remaining, **Remaining Credits**, **Estimated time remaining**, **Resets available**, and the first scheduled reset. On GTK, select the reset count to see voucher expiration dates. The countdown and full reset date alternate every 10 seconds in the chosen reporting time zone. Turn on **Enable usage details bar** in Settings to show the toolbar button for a second row with allowances and the reset forecast side by side. Preferences and About open in separate native windows. On Windows, Preferences uses desktop acrylic and stays above the widget, outside the taskbar and Alt+Tab. About keeps the watchdog and log location under **Technical details**.
 
 The shared generated icon is used by the executable, window/header, About, Start/app-menu entries and packages. Metrics use monospace typography. Text gradients use the system accent and adjust their lightness to the system theme: native WinUI gradient brushes on Windows and native Pango/Cairo snapshots on GTK. Toolbar controls show only their icons at rest.
 
@@ -42,7 +42,7 @@ Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). Th
 
 - The close button asks whether to exit, minimize to the notification area or cancel. Polling and memory protection continue while hidden.
 - Left-click the tray icon to reopen. Right-click offers Open, About, Settings, the owner's website, the VibeWare manifesto and Exit. Website actions open the browser only when explicitly clicked.
-- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. Drag empty space to move the widget. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. The credits bar compares the current balance with the highest balance seen since launch. On Windows, click usage, the estimate, the first scheduled reset or the countdown to open ChatGPT usage settings in your browser. On GTK, the compositor move gesture excludes buttons.
+- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. On Windows, drag any part of the floating widget except its menu button, including labels and counters. The menu offers compact mode, auto size for a floating widget, and an expandable dock section for the top, bottom, left or right screen edge. Tiles are centered when space is available; a docked window has square corners at the screen edge and rounded corners toward the desktop. The widget remembers its display, floating position, dock edge and compact mode. If the saved display is unavailable, it uses the primary display; a floating widget starts near its upper-left corner. On GTK, the compositor move gesture excludes buttons. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. **Remaining Credits Percentage** divides the current balance by the positive **Credit alert threshold** in Settings and caps the meter at 100%. It displays a dash if the threshold or balance is unavailable.
 - Windows uses a native Shell notification icon and menu; no Windows Forms or browser UI is added. Toolbar glyphs retain theme-aware foregrounds even when pressed/selected. The taskbar/shortcut use an explicit app identity.
 - Ubuntu uses the native StatusNotifierItem/DBusMenu protocol. The desktop must provide a compatible tray host (as supplied by Ubuntu's indicator integration). If absent, the app leaves its window accessible and disables the hide-to-tray option. No desktop extension is installed automatically. Native GNOME tray execution is not verified in this environment.
 
@@ -53,20 +53,21 @@ Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). Th
 >
 > Want to maintain a Mac version? [Start here](https://github.com/umbertotechnopreneur/VibeKit/issues/new?title=%5BOpenAI%20Usage%5D%20) with ideas for a native widget, tray controls and reliable shutdown. Use synthetic data in reports; keep account details private.
 
-## Installers
+## Install OpenAI Usage 0.4.34
 
-Installer targets for **0.4.21**, generated on demand from the current source. These paths exist only until cleanup:
+Download the package for your platform from the [OpenAI Usage 0.4.34 release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.34).
 
-- `OpenAIUsage-0.4.21-windows-x64.msi`: per-user Windows x64 installation under `%LOCALAPPDATA%/Programs/OpenAI Usage`, Start menu shortcut and standard Windows uninstall/upgrade support. Includes Windows App SDK components and requires the shared Microsoft .NET Runtime 10.0 for Windows x64. With a compatible runtime, open the MSI directly. If needed, install the runtime separately from [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
-- `openai-usage_0.4.21-1_amd64.deb`: Ubuntu amd64 package with the Linux backend, launcher and desktop entry. The local Debian builder declares the .NET runtime, GTK, Python and system libraries as APT dependencies. Targets Ubuntu 24.04+.
-
-All packages require a separately installed Codex CLI and your own ChatGPT sign-in. The installers contain no credentials and do not install or sign in to Codex. The local MSI and DEB are unsigned. Package validation, Windows installation/startup and native GTK runtime validation are separate checks; report their results in the current task rather than retaining a historical report.
+- **Windows x64 installer.** Open `OpenAIUsage-0.4.34-windows-x64-<build timestamp>.msi`, then launch **OpenAI Usage** from Start. The MSI installs for the current user under `%LOCALAPPDATA%\Programs\OpenAI Usage`. You can uninstall it in **Settings > Apps**. Personal settings and history are kept separately.
+- **Windows x64 portable ZIP.** Extract `OpenAIUsage-0.4.34-windows-x64-portable.zip` to a folder of your choice, then run `OpenAIUsage.Windows.exe` from that folder. Keep the extracted files together.
+- **Linux amd64.** On Ubuntu 24.04 or a compatible Debian-based distribution, use the command below to install `openai-usage_0.4.34-1_amd64.deb`. Launch **OpenAI Usage** from the applications menu or run `openai-usage`. APT resolves the shared .NET 10 runtime, GTK and Python dependencies from your configured repositories.
 
 ```sh
-sudo apt install ./openai-usage_0.4.21-1_amd64.deb
+sudo apt install ./openai-usage_0.4.34-1_amd64.deb
 ```
 
-On Windows, open the MSI to install, then launch **OpenAI Usage** from Start. Use Settings > Apps to uninstall; private observation history is outside the installation directory. The installer builder forces clean source rebuilds and checks the compiled version. Packaging preserves generated installers, dependencies and build output for manual cleanup. Run `Packaging/Clean-BuildOutputs.ps1` to remove all generated material, including the latest installers. No release history, antivirus report, scan hash inventory or persistent import cache is kept.
+Both Windows packages include the Windows App SDK components and use the shared **Microsoft .NET Runtime 10.0 (x64)**. If a compatible runtime is already installed, either package is ready to use. Otherwise, install the runtime separately. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+
+Every package uses your existing Codex CLI and ChatGPT sign-in. Install the CLI separately and run `codex login` if needed. Public Windows packages are unsigned. Local development builds sign the executable and MSI with the VibeWare development certificate.
 
 Enable **Usage details bar** in Preferences to add a chart button. Click it to open or close the second bar, or press Escape while the widget has focus to close it. **Allowances** shows the 5-hour and weekly Codex windows for the selected limit family when the account provides them. **Reset forecast** compares the observed time-to-exhaustion estimate with the selected allowance's reset. The widget opens with the second bar closed.
 
@@ -129,7 +130,7 @@ $imports = & .\Prepare-Imports.ps1
 
 Preparation downloads official dependencies and explicitly scans the imported archives and extracted files. It returns an in-memory verification object for the current build; do not serialize or export it. Build scripts validate this transient object and the unchanged staged files before using them. Builds and tests never start antivirus scans. Cleanup removes generated outputs and local dependency caches; a later build starts a fresh preparation session.
 
-Build only the unsigned Windows MSI with the following commands.
+Build the signed local Windows MSI with these commands. Pass `-Channel public` to `Build-WindowsDistribution.ps1` to generate the unsigned public MSI and portable ZIP from the same Windows publish.
 
 ```powershell
 $imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly
@@ -145,7 +146,7 @@ $imports = & .\Packaging\Prepare-Packaging.ps1
 & .\Packaging\Build-Installers.ps1 -Imports $imports
 ```
 
-The packaging workflow forces source rebuilds, checks the compiled version, runs behavioral checks and validates the MSI and Debian packages. WiX 5.0.2 is staged from NuGet. Each build puts its packages in a timestamped directory under `artifacts/installers/` and preserves earlier outputs. An explicit clean removes all generated files:
+The packaging workflow forces source rebuilds, checks the compiled version, runs behavioral checks and validates the MSI and Debian packages. WiX 5.0.2 is staged from NuGet. The default output keeps the current MSI in `artifacts/installers/local/windows-x64/` and the current Debian package in `artifacts/installers/local/linux-amd64/`. Public packages use a separate channel directory. An explicit clean removes all generated files:
 
 ```powershell
 & .\Packaging\Clean-BuildOutputs.ps1

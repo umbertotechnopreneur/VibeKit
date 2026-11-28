@@ -58,15 +58,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '6.0.x'
-      - name: Prepare imports and build unsigned MSI
+      - name: Prepare imports and build public Windows MSI and portable ZIP
         shell: pwsh
         run: |
           $imports = & ./Widgets/OpenAI/Packaging/Prepare-Packaging.ps1 -WindowsOnly
-          & ./Widgets/OpenAI/Packaging/Build-WindowsDistribution.ps1 -Imports $imports
+          & ./Widgets/OpenAI/Packaging/Build-WindowsDistribution.ps1 -Imports $imports -Channel public
       - uses: actions/upload-artifact@v6
         with:
           name: openai-usage-windows-x64
-          path: Widgets/OpenAI/artifacts/installers/*.msi
+          path: |
+            Widgets/OpenAI/artifacts/installers/public/windows-x64/*.msi
+            Widgets/OpenAI/artifacts/installers/public/windows-x64/*-portable.zip
           if-no-files-found: error
   debian:
     runs-on: ubuntu-24.04
@@ -81,10 +83,10 @@ jobs:
           global-json-file: Widgets/OpenAI/global.json
       - name: Build and inspect Debian package
         run: |
-          bash Packaging/Build-Debian.sh "$RUNNER_TEMP/openai-usage-deb"
-          dpkg-deb --info "$RUNNER_TEMP"/openai-usage-deb/*.deb
+          OPENAI_USAGE_CHANNEL=public bash Packaging/Build-Debian.sh
+          dpkg-deb --info artifacts/installers/public/linux-amd64/*.deb
       - uses: actions/upload-artifact@v6
         with:
           name: openai-usage-linux-amd64
-          path: ${{ runner.temp }}/openai-usage-deb/*.deb
+          path: Widgets/OpenAI/artifacts/installers/public/linux-amd64/*.deb
           if-no-files-found: error

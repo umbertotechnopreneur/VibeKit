@@ -8,7 +8,6 @@ import gi
 from studio_bridge import StudioPlayback, WorkflowTransitionRecoveryError
 from panel_theme import SCENE_COLORS
 from presenter_timer import PresenterTimer
-from timer_options import TimerOptions
 from workflow_dialogs import LibraryDialog, step_dialog, workflow_details
 from workflow_widgets import (
     TRANSITIONS,
@@ -43,12 +42,15 @@ class WorkflowPanel:
         self.dispatched = None
         self.confirmed_scene = None
         self.recording_seen = False
-        self.timer_options = TimerOptions.load()
         self.timer_window = None
         self.record_cue = None
         self.control_rows = []
         self.build()
         self.refresh()
+
+    @property
+    def timer_options(self):
+        return self.panel.preferences["timer"]
 
     @property
     def flow(self):
@@ -174,6 +176,7 @@ class WorkflowPanel:
 
     def refresh(self):
         self.current = min(self.current, len(self.library.project["workflows"]) - 1)
+        self.panel.obs.live("selectWorkflow", id=self.flow["id"])
         self.workflow_name.set_label(self.flow["name"])
         self.project_name.set_label(self.library.project["name"])
         self.project_name.set_tooltip_text(self.library.project["name"])
@@ -383,8 +386,7 @@ class WorkflowPanel:
         return self.timer_window
 
     def apply_timer_options(self, options):
-        options.save()
-        self.timer_options = options
+        self.panel.preferences = self.panel.obs.live("saveTimer", timer=options)
         if self.timer_window is not None:
             self.timer_window.configure()
         self.display()
@@ -409,7 +411,7 @@ class WorkflowPanel:
         if self.active:
             return
         self.panel.cancel_record_cue()
-        self.player.start_timer(self.timer_options.free_seconds)
+        self.player.start_timer(self.timer_options["freeSeconds"])
         self.schedule()
 
     def check(self):

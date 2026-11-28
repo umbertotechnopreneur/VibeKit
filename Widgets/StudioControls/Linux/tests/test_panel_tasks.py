@@ -7,7 +7,6 @@ loop boundary while the production controller methods run unchanged.
 
 import ast
 from concurrent.futures import CancelledError, Future
-import json
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -15,8 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from studio_bridge import OBSConnectionError, RecordCountdown
-from panel_config import DEFAULT_SCREEN_PRESETS, load_screen_presets
+from studio_bridge import OBS, OBSConnectionError, RecordCountdown
 
 
 class Widget:
@@ -155,12 +153,7 @@ def make_panel(loop):
         blur_enabled=False,
         prepared_titles=None,
         prepared_timer=None,
-        obs_connected=True,
-        current_scene="Software Demo",
         screen_item=7,
-        recording=True,
-        paused=False,
-        audio_mutes={"Mic/Aux": False},
         vignette_values={},
         vignette_controls={},
         scene_buttons={"Software Demo": Widget(), "Detail": Widget()},
@@ -171,7 +164,8 @@ def make_panel(loop):
         pending={},
         worker=Executor(),
         stop_worker=Executor(),
-        localizer=SimpleNamespace(text=lambda source: source),
+        live_snapshot=status()["liveSnapshot"],
+        localizer=SimpleNamespace(text=lambda source: source, close=lambda: None),
         renderer=Executor(),
         camera_worker=Executor(),
         task_errors={},
@@ -220,14 +214,17 @@ def make_panel(loop):
         return True
 
     panel.obs.live = Mock(side_effect=model)
+    panel.obs.cached_snapshot = None
+    panel.obs._status = OBS._status
+    panel.obs.cached_commands = lambda **options: model("commands", **options)
     panel.obs.make_record_cue = lambda scene: RecordCountdown(panel.obs, scene)
     return panel, namespace
 
 
-def status(scene="Software Demo", screen=None):
-    return {
+def status(scene="Software Demo", screen=None, recording=True):
+    result = {
         "currentProgramSceneName": scene,
-        "outputActive": True,
+        "outputActive": recording,
         "outputPaused": False,
         "blurAvailable": False,
         "blurEnabled": False,
@@ -238,6 +235,9 @@ def status(scene="Software Demo", screen=None):
         "connectionAvailable": True,
         "statusFresh": True,
     }
+    observed = dict(result, sceneName=scene, isRecording=recording, isPaused=False, isFresh=True, timecode="")
+    result["liveSnapshot"] = {"status": observed}
+    return result
 
 
 class PanelTaskTests(unittest.TestCase):
@@ -247,11 +247,11 @@ class PanelTaskTests(unittest.TestCase):
 
     def test_recording_countdown_orders_lights_and_rejects_stale_callbacks(self):
         panel = self.panel
-        panel.recording = False
+        panel.live_snapshot["status"]["isRecording"] = False
         panel.obs.recording_target = Mock(return_value=("Synthetic", None))
         panel.obs.record_after_countdown = Mock()
         panel.workflow = Mock()
-        panel.workflow.timer_options.lead_in_enabled = True
+        panel.workflow.timer_options = {"recordCountdown": True}
 
         def prepare():
             panel.manual_record()
@@ -285,7 +285,10 @@ class PanelTaskTests(unittest.TestCase):
         panel = self.panel
         panel.action_busy = True
         panel.active_operation = "scene"
-        panel.obs.record.return_value = status() | {"outputActive": False, "outputPath": "demo.mkv"}
+        stopped = status(recording=False)
+        stopped["outputPath"] = "demo.mkv"
+        stopped["liveSnapshot"].update(stopPhase="confirmed", savedPath="demo.mkv")
+        panel.obs.record.return_value = stopped
         panel.manual_record()
         panel.manual_record()
         self.assertEqual(panel.result_note.text, "Stop requested…")
@@ -336,9 +339,9 @@ class PanelTaskTests(unittest.TestCase):
 
     def test_initial_offline_state_invites_opening_obs_without_claiming_recording_loss(self):
         panel = self.panel
-        panel.current_scene = None
-        panel.obs_connected = False
-        panel.recording = False
+        panel.live_snapshot["status"]["sceneName"] = None
+        panel.transport_offline = True
+        panel.live_snapshot["status"]["isRecording"] = False
         panel.obs_result(None, OBSConnectionError("Not running"), "poll")
         self.assertEqual(
             panel.obs_status.text, "Waiting for OBS · open OBS with WebSocket enabled."
@@ -426,29 +429,6 @@ class PanelTaskTests(unittest.TestCase):
         future.set_result({})
         self.assertFalse(self.loop.idles)
         callback.assert_not_called()
-
-
-class PresetValidationTests(unittest.TestCase):
-    def test_wrong_root_or_nonfinite_values_fall_back_without_crashing(self):
-        bad_values = [
-            [],
-            {"Overview": [float("nan"), 0, 0]},
-            {"Overview": [1, float("inf"), 0]},
-            {"Overview": [True, 0, 0]},
-        ]
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "screen-presets.json"
-            for values in bad_values:
-                with self.subTest(values=values):
-                    path.write_text(json.dumps(values))
-                    with self.assertLogs("umberto_lab.panel_config", level="WARNING"):
-                        self.assertEqual(load_screen_presets(path), DEFAULT_SCREEN_PRESETS)
-
-    def test_out_of_range_finite_values_are_bounded(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "screen-presets.json"
-            path.write_text(json.dumps({"Overview": [99, -1000, 500]}))
-            self.assertEqual(load_screen_presets(path)["Overview"], [4, -100, 100])
 
 
 if __name__ == "__main__":

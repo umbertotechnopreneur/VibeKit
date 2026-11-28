@@ -130,10 +130,6 @@ def run_child() -> int:
             self.scene_name = scene
             return self.status()
 
-        def select_card_project(self, root, settings):
-            self.assets_root = root
-            self.title_config = settings
-
         def frame_screen(self, *arguments):
             self.calls.append(("screen", arguments))
 
@@ -287,16 +283,16 @@ def run_child() -> int:
         assert not timer.note.get_visible()
         settings = timer.open_settings()
         assert settings.get_modal()
-        settings.values["show_note"].set_active(True)
+        settings.values["showNote"].set_active(True)
         settings.cancel.emit("clicked")
-        assert not flow.timer_options.show_note
+        assert not flow.timer_options["showNote"]
         settings = timer.open_settings()
         settings.size.set_selected(1)
-        settings.values["show_note"].set_active(True)
+        settings.values["showNote"].set_active(True)
         settings.apply.emit("clicked")
         assert timer.has_css_class("presenter-large")
         assert timer.note.get_visible() and timer.note.get_label() == "Synthetic cue"
-        assert type(flow.timer_options).load() == flow.timer_options
+        assert app.obs.live("loadPreferences", path=str(app.preferences_path))["timer"] == flow.timer_options
         for color, seconds in (("green", 3), ("amber", 2), ("red", 1)):
             flow.show_record_cue(color, seconds)
             assert timer.signal.get_visible_child_name() == color

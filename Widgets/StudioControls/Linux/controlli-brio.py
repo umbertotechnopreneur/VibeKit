@@ -1,14 +1,13 @@
 #!/usr/bin/python3
 """Native control desk for OBS scenes, recording, camera framing and project cards."""
 
-import json
 import subprocess
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from threading import Event
 
-from studio_bridge import OBS, OBSConnectionError, StudioLibrary
+from studio_bridge import OBS, OBSConnectionError
 from screen_framing import VIGNETTES
-from lab_titles import load_config, atomic_bytes, prepare_cards, CONFIG, FIELD_LIMITS
+from lab_titles import load_config, prepare_cards, CONFIG, FIELD_LIMITS
 from camera_controls import (
     CONTROLS,
     load_presets,
@@ -18,10 +17,9 @@ from camera_controls import (
     snapshot,
     set_one,
 )
-from panel_config import load_screen_presets
 from localization import LANGUAGES, load_language, save_language
 from studio_paths import bundled_assets, user_data_home, working_assets
-from workflows import LEGACY_PROJECT_ID
+from workflows import LEGACY_PROJECT_ID, StudioLibrary
 from panel_theme import SCENE_COLORS, THEMES, load_theme, save_theme, resolve_theme, theme_css
 from diagnostics import configure_diagnostics, export_diagnostics, get_logger
 from memory_watchdog import start_watchdog
@@ -99,6 +97,31 @@ class BrioPanel(Gtk.Application):
     stop_notice = ""
     commands = {}
     live_snapshot = {}
+    transport_offline = False
+
+    @property
+    def observed(self):
+        return self.live_snapshot.get("status") or {}
+
+    @property
+    def current_scene(self):
+        return self.observed.get("sceneName")
+
+    @property
+    def obs_connected(self):
+        return not self.transport_offline and self.observed.get("connectionAvailable", False)
+
+    @property
+    def recording(self):
+        return self.observed.get("isRecording", False)
+
+    @property
+    def paused(self):
+        return self.observed.get("isPaused", False)
+
+    @property
+    def audio_mutes(self):
+        return self.observed.get("audioMutes", {})
 
     def __init__(self):
         super().__init__(application_id=APP_ID)
@@ -114,14 +137,12 @@ class BrioPanel(Gtk.Application):
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="obs")
         self.polling = False
         self.action_busy = False
-        self.recording = False
         self.blur_enabled = False
         self.blur_pending = None
         self.blur_requested = 3
         self.blur_writing = False
         self.blur_syncing = False
         self.scene_buttons = {}
-        self.current_scene = None
         self.screen_item = None
         self.visual_syncing = False
         self.visual_pending = {}
@@ -142,10 +163,9 @@ class BrioPanel(Gtk.Application):
         except (ValueError, OSError) as error:
             self.library_error = str(error)
         self.applying_titles = False
-        self.paused = False
-        self.audio_mutes = {}
         self.audio_buttons = {}
-        self.screen_presets = load_screen_presets()
+        self.preferences_path = self.workflow_directory / "studio-preferences.json"
+        self.preferences = self.obs.live("loadPreferences", path=str(self.preferences_path))
         self.camera_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera")
         self.camera_polling = False
         self.camera_writing = False
@@ -159,7 +179,6 @@ class BrioPanel(Gtk.Application):
         self.prepared_titles = None
         self.prepared_timer = None
         self.blur_available = False
-        self.obs_connected = False
         self.last_warnings = ()
         self.theme_preference = load_theme()
         self.system_settings = None
@@ -548,7 +567,7 @@ class BrioPanel(Gtk.Application):
         reset.connect("clicked", self.reset_screen)
         self.screen_box.append(reset)
         presets = Gtk.Grid(column_spacing=6, row_spacing=4, column_homogeneous=True)
-        for col, name in enumerate(self.screen_presets):
+        for col, name in enumerate(self.preferences["screenPresets"]):
             recall = Gtk.Button(label=name)
             recall.connect("clicked", self.recall_screen_preset, name)
             save = Gtk.Button(label="Save position")
@@ -615,7 +634,7 @@ class BrioPanel(Gtk.Application):
             return
         if self.closing or self.action_busy or self.stop_in_flight or not self.obs_connected:
             return
-        if self.workflow is None or not self.workflow.timer_options.lead_in_enabled:
+        if self.workflow is None or not self.workflow.timer_options["recordCountdown"]:
             self.perform(self.obs.record, True)
             return
         cue = self.obs.make_record_cue(self.current_scene)
@@ -711,18 +730,14 @@ class BrioPanel(Gtk.Application):
 
     def finish_stop(self, result, error, _operation):
         self.stop_in_flight = False
-        if result is None or error:
-            phase = (getattr(error, "live_snapshot", None) or {}).get("stopPhase")
-            uncertain = phase == "uncertain" or getattr(error, "request_sent", False)
-            self.stop_notice = self.localizer.text(
-                "Stop outcome unknown · check OBS" if uncertain else "Stop was not sent."
-            )
-        else:
-            path = result.get("outputPath")
-            self.stop_notice = self.localizer.text("Recording stopped") + (" · " + path if path else "")
         # Stop completion must not clear the busy flag of another request.
         if error or result:
             self.obs_result(result, error, "stop_feedback")
+        if error and getattr(error, "request_sent", False) and not getattr(error, "live_snapshot", None):
+            # The bridge itself disappeared; its last cached snapshot predates this outcome.
+            self.stop_notice = self.localizer.text("Stop outcome unknown · check OBS")
+        elif not self.stop_notice or self.live_snapshot.get("stopPhase") in ("idle", "requested", "sent", None):
+            self.stop_notice = self.localizer.text("Stop was not sent.")
         self.result_note.set_label(self.stop_notice)
         self.set_obs_sensitive(self.obs_connected and not self.action_busy)
 
@@ -776,12 +791,8 @@ class BrioPanel(Gtk.Application):
         future.add_done_callback(finished)
 
     def set_obs_sensitive(self, enabled):
-        if not self.stop_in_flight:
-            try:
-                self.commands = self.obs.live("commands", connecting=not self.obs_connected,
-                    commandBusy=not enabled, countdownPending=self.record_cue is not None)
-            except (OSError, ValueError):
-                self.commands = {}
+        self.commands = self.obs.cached_commands(connecting=not self.obs_connected,
+            commandBusy=not enabled, countdownPending=self.record_cue is not None)
         enabled = self.commands.get("canCommand", False) and not self.stop_in_flight
         if self.live_desk:
             self.live_desk.render()
@@ -809,24 +820,20 @@ class BrioPanel(Gtk.Application):
             self.blur_writing = False
         elif operation == "poll":
             self.polling = False
-        snapshot = getattr(error, "live_snapshot", None) if error else result.get("liveSnapshot")
-        if snapshot is not None:
-            # Workers can finish in one order and reach GTK in another. Render the
-            # current core observation even if this callback contains an older one.
-            try:
-                self.live_snapshot = self.obs.live("snapshot")
-            except (OSError, ValueError):
-                self.live_snapshot = snapshot
-            current = self.live_snapshot.get("status")
-            if result is not None and current:
-                result = self.obs._status({"status": current, "liveSnapshot": self.live_snapshot})
+        previous_scene = self.current_scene
+        snapshot = self.obs.cached_snapshot or (getattr(error, "live_snapshot", None) if error else result["liveSnapshot"])
+        if snapshot:
+            # A worker callback may arrive after a newer transport reply.
+            self.live_snapshot = snapshot
+            if result is not None and self.observed:
+                result = self.obs._status({"status": self.observed, "liveSnapshot": snapshot})
             self.update_stop_notice()
         if error:
             self.cancel_record_cue()
             self.visual_pending.clear()
             self.cancel_blur()
             if isinstance(error, OBSConnectionError) or not self.obs_connected:
-                self.obs_connected = False
+                self.transport_offline = True
                 self.obs_status.set_label(
                     "OBS connection lost · recording state unconfirmed. Check OBS."
                     if self.current_scene is not None
@@ -845,23 +852,19 @@ class BrioPanel(Gtk.Application):
                 self.workflow.observe({}, error)
             return GLib.SOURCE_REMOVE
 
-        self.obs_connected = result.get("connectionAvailable", True)
-        current_scene = result.get("currentProgramSceneName", self.current_scene)
+        self.transport_offline = False
+        current_scene = self.current_scene
         if self.record_cue is not None and (
             current_scene != self.record_cue.scene or not self.obs_connected
             or not result.get("statusFresh", True) or result.get("outputActive") is not False
             or result.get("outputPaused") is not False
         ):
             self.cancel_record_cue()
-        if current_scene != self.current_scene:
+        if current_scene != previous_scene:
             # Item IDs belong to a scene. Never combine a new scene name with
             # the previous scene's item ID while other effects are pending.
             self.visual_pending.pop("screen", None)
             self.screen_item = None
-        self.current_scene = current_scene
-        self.recording = result["outputActive"]
-        self.paused = result.get("outputPaused", False)
-        self.audio_mutes = result.get("audioMutes", {})
         self.blur_available = result.get("blurAvailable", False)
         self.blur_enabled = result.get("blurEnabled", False)
         self.update_recording_status(result)
@@ -909,7 +912,7 @@ class BrioPanel(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def update_stop_notice(self):
-        phase = self.live_snapshot.get("stopPhase")
+        phase = "requested" if self.stop_in_flight else self.live_snapshot.get("stopPhase")
         label = {"requested": "Stop requested…", "sent": "Stop requested…",
                  "confirmed": "Recording stopped", "uncertain": "Stop outcome unknown · check OBS",
                  "failed": "Stop was not sent."}.get(phase)
@@ -1224,22 +1227,19 @@ class BrioPanel(Gtk.Application):
 
     def recall_screen_preset(self, _, name):
         self.visual_syncing = True
-        for slider, value in zip(self.screen_controls, self.screen_presets[name], strict=False):
-            slider.set_value(value)
+        frame = self.preferences["screenPresets"][name]
+        for slider, axis in zip(self.screen_controls, ("zoom", "x", "y"), strict=True):
+            slider.set_value(frame[axis])
         self.visual_syncing = False
         self.queue_screen(None)
 
     def save_screen_preset(self, _, name):
-        updated = dict(self.screen_presets)
-        updated[name] = [slider.get_value() for slider in self.screen_controls]
+        frame = {axis: slider.get_value() for axis, slider in zip(
+            ("zoom", "x", "y"), self.screen_controls, strict=True
+        )}
         try:
-            atomic_bytes(
-                CONFIG.parent / "screen-presets.json",
-                (json.dumps(updated, indent=2) + "\n").encode(),
-            )
-            self.screen_presets = updated
-            self.visual_note.set_label("Screen position saved: " + name)
-        except OSError as exc:
+            self.preferences = self.obs.live("savePreset", name=name, frame=frame)
+        except (ValueError, OSError) as exc:
             logger.exception("Screen preset save failed")
             self.visual_note.set_label("Could not save screen position: " + str(exc))
 
@@ -1278,7 +1278,7 @@ class BrioPanel(Gtk.Application):
                 self.workflow.observe({}, error)
             self.visual_pending.clear()
             if isinstance(error, OBSConnectionError):
-                self.obs_connected = False
+                self.transport_offline = True
             self.set_obs_sensitive(self.obs_connected and not self.action_busy)
             self.visual_note.set_label("Adjustment failed: " + str(error))
         else:

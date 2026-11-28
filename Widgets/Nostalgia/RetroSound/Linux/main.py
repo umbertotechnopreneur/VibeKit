@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -16,6 +17,7 @@ from disk_activity import DiskActivity
 
 APP_ID = "local.vibeware.HardDriveSound"
 ROOT = Path(__file__).resolve().parent
+UPDATE_PAGE = "https://github.com/umbertotechnopreneur/VibeKit/releases?q=nostalgia"
 PRODUCT = json.loads((ROOT / "metadata.json").read_text(encoding="utf-8"))
 DEFAULT = {"enabled": True, "idle": False, "volume": 55, "quiet": 8,
            "density": 100, "retry": 0, "profile": "", "startup": False}
@@ -209,6 +211,9 @@ class App(Gtk.Application):
             self.show_status(f"Could not save preferences: {error}")
 
     def do_command_line(self, command):
+        if time.time() >= self.beta_deadline:
+            self.beta_expired()
+            return 1
         if self.startup_error:
             self.show_startup_error()
             return 1
@@ -558,11 +563,38 @@ class App(Gtk.Application):
         dialog.destroy()
 
     def do_shutdown(self):
+        if self.beta_timer:
+            GLib.source_remove(self.beta_timer)
         if self.engine:
             GLib.source_remove(self.update_id)
             self.engine.stop()
             self.engine.lib.hdd_destroy(self.engine.mixer)
         Gtk.Application.do_shutdown(self)
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        try:
+            self.beta_deadline = int((ROOT / "beta-expiry").read_text(encoding="ascii").strip())
+        except FileNotFoundError:
+            self.beta_deadline = float("inf")
+        except (OSError, ValueError):
+            self.beta_deadline = 0
+        self.beta_timer = GLib.timeout_add_seconds(15, self.check_beta)
+
+    def check_beta(self):
+        if time.time() < self.beta_deadline:
+            return GLib.SOURCE_CONTINUE
+        self.beta_timer = 0
+        self.beta_expired()
+        return GLib.SOURCE_REMOVE
+
+    def beta_expired(self):
+        try:
+            notice = Gio.Notification.new("Retro Sound update required")
+            notice.set_body(f"This beta build has expired. Download an update to continue.\n{UPDATE_PAGE}")
+            self.send_notification("nostalgia-beta-expired", notice)
+        finally:
+            self.quit()
 
 
 if __name__ == "__main__":

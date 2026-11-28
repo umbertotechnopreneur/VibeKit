@@ -7,14 +7,20 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 
 FAMILY = Path(__file__).resolve().parents[1]
+
+def stamp_beta(directory):
+    """Expire fourteen days after this package is built, in UTC epoch seconds."""
+    (directory / "beta-expiry").write_text(f"{int(time.time()) + 14 * 24 * 60 * 60}\n", encoding="ascii")
 
 
 def copy_extension_components(extension, *, panel=False, capture=False, monitors=False):
     """Ship only the modules this independent extension needs, including transitive imports."""
-    modules = ["effect-stop.js", "shell-effects.js", "shell-pressure.js", "monitor-selection.js",
-               "ui/metadata.js", "ui/about.js", "ui/about-content.json", "ui/close-choice.js", "ui/preferences-layout.js"]
+    modules = ["beta-expiry.js", "effect-stop.js", "shell-effects.js", "shell-pressure.js", "monitor-selection.js",
+               "ui/metadata.js", "ui/about.js", "ui/about-content.json", "ui/close-choice.js", "ui/preferences-layout.js",
+               "ui/beta-preferences.js"]
     if panel:
         modules.extend(("panel-endpoint.js", "ui/product-panel.js"))
     if capture:
@@ -27,6 +33,7 @@ def copy_extension_components(extension, *, panel=False, capture=False, monitors
         shutil.copy2(FAMILY / "Shared/Linux" / module, target)
     for name in ("VibeWare.png", "VibeWare-LICENSE.txt"):
         shutil.copy2(FAMILY / "Shared/Assets" / name, extension / name)
+    stamp_beta(extension)
 
 
 @contextmanager

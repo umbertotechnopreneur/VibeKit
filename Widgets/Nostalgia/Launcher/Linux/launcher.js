@@ -4,6 +4,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
+import {guardBetaApplication} from './beta-expiry.js';
 
 const ID = 'local.vibeware.Nostalgia';
 const SOUND = 'local.vibeware.HardDriveSound';
@@ -293,7 +294,9 @@ function showLauncher(application) {
 }
 
 const application = new Adw.Application({application_id: ID});
+const betaAllowed = guardBetaApplication(application, Gio.File.new_for_uri(import.meta.url).get_parent(), 'Nostalgia');
 application.connect('activate', () => {
+    if (!betaAllowed()) return;
     if (application.active_window) application.active_window.present();
     else showLauncher(application);
 });

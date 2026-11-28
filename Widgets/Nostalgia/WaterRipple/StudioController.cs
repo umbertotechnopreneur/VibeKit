@@ -399,7 +399,7 @@ internal sealed partial class StudioController : IDisposable
         DisplaysChanged?.Invoke();
     }
 
-    private void StopScreen(string reason = "")
+    internal void StopScreen(string reason = "")
     {
         ++stopRequests;
         CancelRecovery();

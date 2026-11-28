@@ -10,6 +10,8 @@ Water Ripple, Vignette, Retro Terminal, CRT Degauss and Retro Sound are packaged
 
 **Nostalgia** installs the launcher and all five effects in one step. Each effect also has its own entry in the application menu.
 
+Each Windows and Debian beta build expires 14 days after it is built. The launcher and effects check the deadline at startup and while running. When a build expires, download a newer installer to continue. [Nostalgia releases](https://github.com/umbertotechnopreneur/VibeKit/releases?q=nostalgia)
+
 | Platform | Package to choose | Requirements |
 | --- | --- | --- |
 | Windows 11 x64 | `Nostalgia-<version>-windows-x64.msi` | Microsoft .NET Desktop Runtime 10 x64 |

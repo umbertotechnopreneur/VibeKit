@@ -71,12 +71,12 @@ public partial class App : Application
         {
             SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi." + AppId);
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
+            BetaExpiry.Run(DisplayName, Start, _ =>
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
                 new App(activation, startup, background);
-            });
+            }, () => (Current as App)?.studio?.SetEffectFromLauncher(false));
         }
         finally { singleton.ReleaseMutex(); }
     }

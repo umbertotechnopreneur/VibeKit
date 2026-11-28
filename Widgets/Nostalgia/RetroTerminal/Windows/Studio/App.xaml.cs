@@ -48,13 +48,13 @@ public partial class App : Application
         try
         {
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
+            BetaExpiry.Run("Retro Terminal", Start, _ =>
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
                 new App { activationRequested = activation, startAtSignIn = atSignIn, background = background };
                 Volatile.Write(ref dispatcher, queue);
-            });
+            }, () => (Current as App)?.window?.SetEffectFromLauncher(false));
         }
         finally { Log.Information("Retro Terminal stopped"); }
     }

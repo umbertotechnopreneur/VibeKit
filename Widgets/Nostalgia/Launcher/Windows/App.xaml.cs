@@ -48,7 +48,7 @@ public sealed partial class App : Application
         {
             SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi.Nostalgia");
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
+            BetaExpiry.Run("Nostalgia", Start, _ =>
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));

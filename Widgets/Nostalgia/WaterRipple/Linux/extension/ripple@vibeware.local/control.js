@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import {closeChoice} from './shared/ui/close-choice.js';
+import {guardBetaApplication} from './shared/beta-expiry.js';
 import {buildControls} from './settings-ui.js';
 import {loadSchema} from './schema.js';
 import {CONTROLLER_ID, PANEL_BUS_NAME} from './panel-ipc.js';
@@ -19,6 +20,7 @@ const app = new Adw.Application({
 });
 
 let window = null;
+const betaAllowed = guardBetaApplication(app, directory, 'Water Ripple');
 let panelAvailable = false;
 let panelWatch = 0;
 let controls = null;
@@ -117,7 +119,7 @@ function openAction(action) {
     else if (action === 'about') controls.about.show();
 }
 
-app.connect('activate', () => activate(false));
+app.connect('activate', () => { if (betaAllowed()) activate(false); });
 app.connect('startup', () => {
     for (const name of ['open', 'preferences', 'about', 'stop', 'quit']) {
         const action = new Gio.SimpleAction({name});
@@ -154,6 +156,7 @@ app.connect('startup', () => {
     });
 });
 app.connect('command-line', (_app, commandLine) => {
+    if (!betaAllowed()) return 1;
     const args = commandLine.get_arguments();
     if (args.includes('--enable-effect')) {
         if (!window) activate(true);

@@ -102,14 +102,14 @@ public partial class App : Application
             Log.Information("Starting application PID={ProcessId} Version={Version} Windows={WindowsVersion} Architecture={Architecture} StartupTask={StartupTask}",
                 Environment.ProcessId, typeof(App).Assembly.GetName().Version, Environment.OSVersion.Version,
                 RuntimeInformation.ProcessArchitecture, startAtSignIn);
-            Start(_ =>
+            BetaExpiry.Run("Water Ripple", Start, _ =>
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 Log.Information("WinUI dispatcher started");
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 new App { relaunchSignal = activation, startAtSignIn = startAtSignIn, background = background, panelOnly = panelOnly };
                 Volatile.Write(ref dispatcher, queue);
-            });
+            }, () => (Current as App)?.window?.Controller.StopScreen());
         }
         catch (Exception ex) { Log.Fatal(ex, "Application startup failed HRESULT={HResult:X8}", ex.HResult); throw; }
         finally { Log.Information("Application stopped"); LoggingService.Shutdown(); }

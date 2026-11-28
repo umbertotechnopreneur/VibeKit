@@ -54,12 +54,12 @@ public sealed partial class App : Application
         {
             SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi." + Studio.Identifier);
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ =>
+            BetaExpiry.Run(Studio.Product, Start, _ =>
             {
                 SynchronizationContext.SetSynchronizationContext(
                     new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 new App(activation, startup, background, panelOnly);
-            });
+            }, () => { if ((Current as App)?.window is not null) Native.WidgetStop(); });
         }
         finally { singleton.ReleaseMutex(); }
     }

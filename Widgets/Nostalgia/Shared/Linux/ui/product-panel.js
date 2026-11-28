@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {productMetadata} from './metadata.js';
 import {closeChoice} from './close-choice.js';
+import {guardBetaApplication} from '../beta-expiry.js';
 
 // The desktop launcher and the tray share one application; GNOME's preferences host stays independent.
 export function runProductPanel(moduleUrl, applicationId, buildPreferences) {
@@ -14,6 +15,7 @@ export function runProductPanel(moduleUrl, applicationId, buildPreferences) {
     if (!schema) throw new Error(`Missing compiled schema for ${metadata.uuid}`);
     const settings = Gio.Settings.new_full(schema, null, null);
     const app = new Adw.Application({application_id: applicationId, flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE});
+    const betaAllowed = guardBetaApplication(app, directory, metadata.name);
     let window, controls, choice;
     let watch = 0;
     let quitting = false;
@@ -53,6 +55,7 @@ export function runProductPanel(moduleUrl, applicationId, buildPreferences) {
             });
     };
     const show = action => {
+        if (!betaAllowed()) return;
         if (!window) {
             window = new Adw.PreferencesWindow({application: app, title: metadata.name,
                 icon_name: applicationId, default_width: 680, default_height: 680});

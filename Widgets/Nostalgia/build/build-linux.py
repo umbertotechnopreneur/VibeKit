@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from linux_package import FAMILY, package_workspace
+from linux_package import FAMILY, package_workspace, stamp_beta
 
 PRODUCTS = ("WaterRipple", "Vignette", "RetroTerminal", "CrtDegauss", "RetroSound")
 
@@ -42,6 +42,8 @@ def add_launcher(stage):
     data = stage / "usr/share/vibeware-nostalgia"
     data.mkdir(parents=True)
     shutil.copy2(source / "launcher.js", data)
+    shutil.copy2(FAMILY / "Shared/Linux/beta-expiry.js", data)
+    stamp_beta(data)
     for asset in ("VibeWare.png", "VibeWare-LICENSE.txt"):
         shutil.copy2(FAMILY / "Shared/Assets" / asset, data)
     desktop = stage / "usr/share/applications/local.vibeware.Nostalgia.desktop"

@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {betaUpdateMessage, watchBeta} from './shared/beta-expiry.js';
 import {registerPanel} from './shared/panel-endpoint.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -26,6 +27,15 @@ const DISPLAY_RETRY_MS = 100;
 const now = () => GLib.get_monotonic_time() / 1e6;
 export default class RetroTerminal extends Extension {
     enable() {
+        const notifyExpired = () => Main.notify(`${this.metadata.name} update required`, betaUpdateMessage);
+        this._cancelBetaWatch = watchBeta(this.dir, () => {
+            try { this.disable(); }
+            finally { notifyExpired(); }
+        });
+        if (!this._cancelBetaWatch) {
+            notifyExpired();
+            return;
+        }
         this._settings = this.getSettings();
         this._effects = acquireShellEffects(global.stage, Main.layoutManager, () => {
             if (!this._startupTimer) this._stop('Display changed; enable again to resume');
@@ -489,6 +499,9 @@ export default class RetroTerminal extends Extension {
         this._settings.set_string('status', reason);
     }
     disable() {
+        if (!this._cancelBetaWatch) return;
+        this._cancelBetaWatch();
+        this._cancelBetaWatch = null;
         this._panel?.dispose();
         this._panel = null;
         this._releaseStop?.();

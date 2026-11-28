@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         ["Cancel recording countdown"] = "Cancel the pending start before OBS begins recording.",
         ["Choose logo…"] = "Choose a local image for the project cards.",
         ["Close"] = "Close this window.",
-        ["Connect"] = "Connect to the running OBS WebSocket server using the settings above.",
+        ["Connect"] = "Open OBS and enable its WebSocket server. Studio Controls reads the local port and password.",
         ["Dark"] = "Use the dark theme for the control panel.",
         ["Desktop Audio"] = "Mute or unmute the desktop audio input in OBS.",
         ["Discard"] = "Leave without saving the unsaved card changes.",
@@ -268,7 +268,9 @@ public sealed partial class MainWindow
                 if (child.Visibility == Visibility.Collapsed) continue;
                 if (!arrange) child.Measure(new Size(available.Width, double.PositiveInfinity));
                 Size size = child.DesiredSize;
-                if (x > 0 && x + size.Width > available.Width)
+                // At fractional DPI an auto-sized grid column can be arranged a
+                // fraction narrower than its measure. Keep its measured last action on the row.
+                if (x > 0 && x + size.Width > available.Width + (arrange ? 1 : 0))
                 {
                     x = 0;
                     y += rowHeight + Gap;

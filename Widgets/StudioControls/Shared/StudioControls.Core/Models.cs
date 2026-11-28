@@ -59,7 +59,10 @@ public sealed record StudioStatus
     public IReadOnlyDictionary<string, VignetteState> Vignettes { get; init; } = new Dictionary<string, VignetteState>();
     public IReadOnlyDictionary<string, bool> AudioMutes { get; init; } = new Dictionary<string, bool>();
     public IReadOnlyDictionary<string, bool> AudioAvailable { get; init; } = new Dictionary<string, bool>();
-    public IReadOnlyList<string> Warnings { get; init; } = [];
+    public IReadOnlyList<string> UnavailableControls { get; init; } = [];
+    public IReadOnlyList<string> ActionWarnings { get; init; } = [];
+    // Existing host consumers display a single list of warnings.
+    public IReadOnlyList<string> Warnings => [.. UnavailableControls.Select(label => $"{label} unavailable."), .. ActionWarnings];
 }
 
 public interface IValidatedSettings

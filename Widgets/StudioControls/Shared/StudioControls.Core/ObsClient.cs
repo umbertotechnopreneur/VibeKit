@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -50,6 +51,10 @@ public sealed class WebSocketObsTransport : IObsTransport
         do
         {
             part = await socket.ReceiveAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            // obs-websocket v5 closes with 4009 when Identify is rejected. The close
+            // reason is server-controlled and must never be copied into diagnostics.
+            if (part.MessageType == WebSocketMessageType.Close && (int?)socket.CloseStatus == 4009)
+                throw new AuthenticationException("OBS rejected authentication.");
             if (part.MessageType != WebSocketMessageType.Text)
                 throw new InvalidDataException("OBS closed the connection or sent a non-text message.");
             if (message.Length + part.Count > MaximumMessageBytes)
@@ -199,6 +204,8 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
         var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0 };
         if (greeting.TryGetProperty("authentication", out JsonElement authentication))
         {
+            if (string.IsNullOrEmpty(settings.Password))
+                throw new AuthenticationException("OBS requires authentication.");
             string salt = authentication.GetProperty("salt").GetString() ?? throw new InvalidDataException("Missing OBS salt.");
             string challenge = authentication.GetProperty("challenge").GetString() ?? throw new InvalidDataException("Missing OBS challenge.");
             string secret = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(settings.Password + salt)));
@@ -215,7 +222,7 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     }
 
     private static bool IsConnectionFailure(Exception exception) => exception is ObsConnectionException or
-        WebSocketException or IOException or InvalidDataException or OperationCanceledException or JsonException or
+        WebSocketException or AuthenticationException or IOException or InvalidDataException or OperationCanceledException or JsonException or
         InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or
         DecoderFallbackException or TimeoutException;
 

@@ -42,7 +42,6 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, (ToggleSwitch Toggle, Slider Slider)> vignettes = new();
     private readonly Dictionary<string, TextBox> projectFields = new();
     private readonly Dictionary<string, Button> audioButtons = new();
-    private readonly TextBlock status = Text("Not connected · open OBS, then choose Connect.");
     private readonly TextBlock notice = Text("");
     private readonly TextBlock cameraNotice = Text("Choose a camera to open its native controls. No preview is captured.");
     private readonly TextBlock projectNotice = Text("");
@@ -51,7 +50,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBox host = new() { PlaceholderText = "127.0.0.1" };
     private readonly NumberBox port = new() { Minimum = 1, Maximum = 65535, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
     private readonly PasswordBox password = new() { PasswordRevealMode = PasswordRevealMode.Hidden };
-    private readonly Button connect = new() { Content = "Connect" };
+    private readonly Button connect = new() { Content = "Connect automatically" };
     private readonly Button disconnect = new() { Content = "Disconnect", IsEnabled = false };
     private readonly Button record = new() { Content = "Start recording", IsEnabled = false };
     private readonly Button stop = new() { Content = "■ Stop and save", IsEnabled = false };
@@ -184,53 +183,6 @@ public sealed partial class MainWindow : Window
         root.Children.Add(header);
     }
 
-    private readonly TextBlock connectionFeedback = Text("");
-    private readonly Button connectManual = new() { Content = "Connect manually" };
-    private readonly Expander manualConnection = new()
-    {
-        Header = "Manual connection", HorizontalContentAlignment = HorizontalAlignment.Stretch
-    };
-
-    private FrameworkElement BuildConnection()
-    {
-        var endpoint = ResponsiveColumns(370,
-            Field(host, "OBS host", "Enter the address of the computer running OBS. Use 127.0.0.1 when OBS is on this computer."),
-            Field(port, "WebSocket port", "Use the port shown in OBS under Tools → WebSocket Server Settings. The default is 4455."));
-        var credential = Field(password, "OBS WebSocket password", "Enter the server password from OBS. Windows protects the saved password for your account.");
-        var session = new ActionStrip();
-        ActionHelp(connect, "Connect");
-        connect.Click += async (_, _) => await ConnectAsync();
-        connect.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        session.Children.Add(connect);
-        ActionHelp(disconnect, "Disconnect");
-        disconnect.Click += async (_, _) =>
-        {
-            disconnect.IsEnabled = false;
-            try { await DisconnectAsync(); connectionFeedback.Text = "Disconnected from OBS."; }
-            catch (Exception error) { Fail("obs.disconnect", error); }
-            finally { if (!closed) UpdateEnabled(service is not null && state?.ConnectionAvailable == true); }
-        };
-        session.Children.Add(disconnect);
-        connectManual.Click += async (_, _) => await ConnectAsync(manual: true);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(connectionFeedback,
-            Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var manualFields = Column(10);
-        foreach (var item in new UIElement[] { endpoint, credential, connectManual }) manualFields.Children.Add(item);
-        manualConnection.Content = manualFields;
-        var connection = Card(Heading("OBS connection"), Text("Connect uses the local OBS WebSocket settings."),
-            session, connectionFeedback, manualConnection);
-        var actions = new ActionStrip();
-        actions.Children.Add(ActionButton("Export diagnostics…", ExportAsync));
-        actions.Children.Add(ActionButton("About", () =>
-        {
-            ShowAbout();
-            return Task.CompletedTask;
-        }));
-        var tools = Card(Heading("Scene collection"), Text("Create a new JSON scene collection to import into OBS."),
-            ActionButton("Prepare OBS scene collection…", PrepareCollectionAsync), Heading("Support"), actions);
-        return ResponsiveColumns(740, connection, tools);
-    }
-
     private readonly NavigationView navigation = new()
     {
         PaneDisplayMode = NavigationViewPaneDisplayMode.Top, IsSettingsVisible = false,
@@ -262,13 +214,13 @@ public sealed partial class MainWindow : Window
     private void BuildTransport()
     {
         var transport = Column(8);
-        transport.Children.Add(status);
+        transport.Children.Add(BuildTransportReadings());
         transport.Children.Add(stopReceipt);
         transport.Children.Add(notice);
         notice.Visibility = Visibility.Collapsed;
         notice.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             notice.Visibility = string.IsNullOrEmpty(notice.Text) ? Visibility.Collapsed : Visibility.Visible);
-        var buttons = new ActionStrip();
+        var buttons = transportActions;
         ActionHelp(record, "Start recording");
         ActionHelp(stop, "■ Stop and save");
         ActionHelp(pause, "Pause recording");
@@ -292,6 +244,7 @@ public sealed partial class MainWindow : Window
         }
         transport.Children.Add(buttons);
         Grid.SetRow(transport, 2); root.Children.Add(transport);
+        RenderTransportStatus();
     }
 
     private static NavigationViewItem Page(string title, string glyph, string description, UIElement content)
@@ -421,13 +374,14 @@ public sealed partial class MainWindow : Window
                     string code = StudioTranslations.Languages[languageIndex].Code;
                     if (localization.Language != code || LocalSettings.Load(out _).Language != code ||
                         !Equals(record.Content, localization.Text("Start recording")) ||
-                        !Equals(connect.Content, localization.Text("Connect")) || projectFields.Any(pair => pair.Value.Text != projectText[pair.Key]))
+                        !Equals(connect.Content, localization.Text("Connect automatically")) || projectFields.Any(pair => pair.Value.Text != projectText[pair.Key]))
                         throw new InvalidOperationException("Native language selection did not apply or preserve project data.");
                     stage++;
                     return;
                 }
                 smokeTimer.Stop();
                 await VerifyDiscoverabilityUiAsync();
+                await VerifyTransportReadingsAsync();
                 await VerifyWorkflowUiAsync();
                 await VerifyLiveDeskAsync();
                 await VerifyConnectionProgressAsync();

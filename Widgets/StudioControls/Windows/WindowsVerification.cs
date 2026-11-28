@@ -18,9 +18,31 @@ internal static class WindowsVerification
             var fitted = MainWindow.FitWindow(new(-1280, 40, 1280, 680), int.MaxValue, -80, 960, 900);
             Require(fitted.X == -960 && fitted.Y == 40 && fitted.Width == 960 && fitted.Height == 680,
                 "Window bounds must fit the work area on a repositioned or smaller monitor.");
+            var primary = new MainWindow.MonitorInfo("primary", new(0, 35, 1920, 1045), true, 96);
+            var presenter = new MainWindow.MonitorInfo("presenter", new(-1800, 50, 1800, 1100), false, 144);
+            var ownerBounds = new global::Windows.Graphics.RectInt32(-1500, 180, 1200, 800);
+            var initial = MainWindow.ResolvePlacement([primary, presenter], null, presenter.Id, ownerBounds, new(680, 440));
+            Require(initial.Monitor == presenter && initial.Bounds.Equals(new global::Windows.Graphics.RectInt32(-1240, 360, 680, 440)),
+                "A new timer must be centered over its owner on the owner's monitor.");
+            var savedTimer = new MainWindow.Placement(presenter.Id, 240, 120, 720, 420, false, 144);
+            var restored = MainWindow.ResolvePlacement([primary, presenter], savedTimer, primary.Id, ownerBounds, new(680, 440));
+            Require(restored.Monitor == presenter && restored.Bounds.Equals(new global::Windows.Graphics.RectInt32(-1560, 170, 720, 420)),
+                "The timer must restore independently of its owner's position.");
+            var missing = MainWindow.ResolvePlacement([primary], savedTimer, primary.Id, ownerBounds, new(680, 440));
+            Require(missing.Monitor == primary && missing.Bounds.Equals(new global::Windows.Graphics.RectInt32(720, 417, 480, 280)),
+                "A missing timer display must recover on the primary work area at the new DPI.");
+            var smaller = presenter with { Dpi = 192, WorkArea = new(-600, 0, 600, 500) };
+            var bounded = MainWindow.ResolvePlacement([primary, smaller], savedTimer, primary.Id, ownerBounds, new(680, 440));
+            Require(bounded.Bounds.Equals(smaller.WorkArea), "An enlarged timer must stay wholly inside a smaller work area.");
             using var configured = JsonDocument.Parse("""{"server_enabled":true,"server_port":4466,"auth_required":true,"server_password":"synthetic"}""");
             var connection = MainWindow.ParseLocalObsConnection(configured.RootElement);
             Require(connection.Port == 4466 && connection.Password == "synthetic", "Local OBS settings were not detected.");
+            string LocalHost(string host) => MainWindow.NormalizeLocalObsHost(host, () => [System.Net.IPAddress.Parse("192.0.2.1")]);
+            Require(LocalHost("192.0.2.1") == "127.0.0.1" && LocalHost(" ::1 ") == "::1" && LocalHost("192.0.2.2") == "192.0.2.2",
+                "Only an address owned by this PC may be converted to loopback.");
+            Require(MainWindow.ConnectionErrorMessage(new ObsConnectionException("Connect", inner:
+                new System.Security.Authentication.AuthenticationException()), true).Contains("password"),
+                "An authentication failure must identify the password field.");
             using var disabled = JsonDocument.Parse("""{"server_enabled":false,"server_port":4455}""");
             bool blocked = false;
             try { MainWindow.ParseLocalObsConnection(disabled.RootElement); }

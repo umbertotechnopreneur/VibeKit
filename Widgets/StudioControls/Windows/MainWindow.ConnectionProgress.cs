@@ -11,7 +11,7 @@ public sealed partial class MainWindow
 {
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(12);
 
-    private async Task ShowConnectionAttemptAsync(Func<CancellationToken, Task> attempt, TimeSpan? timeout = null)
+    private async Task ShowConnectionAttemptAsync(Func<CancellationToken, Task> attempt, TimeSpan? timeout = null, bool manual = false)
     {
         TimeSpan limit = timeout ?? ConnectionTimeout;
         using var cancelled = new CancellationTokenSource();
@@ -69,8 +69,7 @@ public sealed partial class MainWindow
             {
                 "cancelled" => "OBS connection cancelled.",
                 "timeout" => "OBS connection timed out. Check the WebSocket server and try again.",
-                _ when error is InvalidOperationException => error.Message,
-                _ => "Could not connect. Check OBS WebSocket settings and try again."
+                _ => ConnectionErrorMessage(error, manual)
             };
             if (!closed && phase != "cancelled" && client is not null) Offline(error);
             if (!closed && client is not null)
@@ -86,11 +85,22 @@ public sealed partial class MainWindow
             finished = true;
         }
         if (success) Diagnostics.Record("obs.connect.confirmed", elapsedMs: clock.Elapsed.TotalMilliseconds);
-        if (!closed) connectionFeedback.Text = message;
+        string title = phase == "timeout" ? "OBS connection timed out" : "Could not connect to OBS";
+        if (!closed && !success)
+        {
+            connectionIssue = phase switch
+            {
+                "cancelled" when ConnectionWasLost => null,
+                "cancelled" => ("Not connected to OBS", message, InfoBarSeverity.Informational),
+                _ => (title, message, InfoBarSeverity.Error)
+            };
+            if (manual) manualConnection.IsExpanded = true;
+            RefreshConnectionPanel();
+        }
         if (success || phase == "cancelled" || closed) dialog.Hide();
         else
         {
-            dialog.Title = localization.Text(phase == "timeout" ? "OBS connection timed out" : "Could not connect to OBS");
+            dialog.Title = localization.Text(title);
             dialog.CloseButtonText = localization.Text("Close");
             countdown.Visibility = progress.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
             outcome.Text = localization.Text(message);

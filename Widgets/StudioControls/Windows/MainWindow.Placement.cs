@@ -2,17 +2,15 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
 using Windows.Graphics;
 
 namespace VibeKit.StudioControls.Windows;
 
 public sealed partial class MainWindow
 {
-    private sealed record MonitorInfo(string Id, RectInt32 WorkArea, bool IsPrimary);
-    private sealed record Placement(string Monitor, int X, int Y, int Width, int Height, bool Maximized);
-    private Placement? normalPlacement;
-    private DisplayAreaWatcher? displayWatcher;
-    private static string PlacementPath => Path.Combine(LocalSettings.DirectoryPath, "window-placement.json");
+    internal sealed record MonitorInfo(string Id, RectInt32 WorkArea, bool IsPrimary, int Dpi);
+    internal sealed record Placement(string Monitor, int X, int Y, int Width, int Height, bool Maximized, int Dpi = 0);
 
     internal static RectInt32 FitWindow(RectInt32 area, int x, int y, int width, int height)
     {
@@ -24,92 +22,171 @@ public sealed partial class MainWindow
 
     private void InitializeWindowPlacement()
     {
-        try
-        {
-            if (File.Exists(PlacementPath))
-                normalPlacement = JsonSerializer.Deserialize<Placement>(File.ReadAllText(PlacementPath));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        { Diagnostics.Record("placement.load", e); }
-        RestorePlacement();
+        TrackPlacement(this, "window-placement.json");
         if (UiSmoke.Enabled)
         {
             var primary = GetMonitors().Single(m => m.IsPrimary);
             var expected = FitWindow(primary.WorkArea, int.MaxValue, int.MaxValue, 1120, 940);
-            if (AppWindow.Position.X != expected.X || AppWindow.Position.Y != expected.Y ||
-                AppWindow.Size.Width != expected.Width || AppWindow.Size.Height != expected.Height)
+            if (!BoundsOf(this).Equals(expected))
                 throw new InvalidOperationException("A disconnected display must restore inside the primary work area.");
         }
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(300);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) => CapturePlacement();
-        AppWindow.Changed += (_, change) =>
-        {
-            if (change.DidPositionChange || change.DidSizeChange || change.DidPresenterChange) timer.Start();
-        };
-        displayWatcher = DisplayArea.CreateWatcher();
-        displayWatcher.Removed += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!closed) RestorePlacement(); });
-        displayWatcher.Updated += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!closed) RestorePlacement(); });
-        displayWatcher.Start();
-        Closed += (_, _) =>
-        {
-            timer.Stop();
-            displayWatcher.Stop();
-            CapturePlacement();
-            if (normalPlacement is null) return;
-            try { LocalSettings.WriteAtomic(PlacementPath, JsonSerializer.SerializeToUtf8Bytes(normalPlacement)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Diagnostics.Record("placement.save", e); }
-        };
     }
 
-    private void RestorePlacement()
+    private static RectInt32 BoundsOf(Window window)
     {
+        var position = window.AppWindow.Position;
+        var size = window.AppWindow.Size;
+        return new(position.X, position.Y, size.Width, size.Height);
+    }
+
+    private static MonitorInfo MonitorOf(Window window) =>
+        ReadMonitor(MonitorFromWindow(WinRT.Interop.WindowNative.GetWindowHandle(window), 2));
+
+    // Positions are relative to the saved monitor's work area. Older main-window records
+    // have no DPI and retain their original physical pixel dimensions.
+    internal static (MonitorInfo Monitor, RectInt32 Bounds) ResolvePlacement(IReadOnlyList<MonitorInfo> monitors,
+        Placement? saved, string? ownerMonitor, RectInt32? ownerBounds, SizeInt32 initialSize)
+    {
+        string? preferredId = saved?.Monitor ?? ownerMonitor;
+        var preferred = monitors.FirstOrDefault(m => string.Equals(m.Id, preferredId, StringComparison.OrdinalIgnoreCase));
+        var monitor = preferred ?? monitors.First(m => m.IsPrimary);
+        var area = monitor.WorkArea;
+        double scale = saved?.Dpi > 0 ? (double)monitor.Dpi / saved.Dpi : 1;
+        int Scaled(int value) => (int)Math.Clamp(Math.Round(value * scale), int.MinValue, int.MaxValue);
+        int width = saved?.Width > 0 ? Scaled(saved.Width) : initialSize.Width;
+        int height = saved?.Height > 0 ? Scaled(saved.Height) : initialSize.Height;
+        var center = saved is null && ownerBounds.HasValue ? ownerBounds.Value : area;
+        bool keepOffset = saved is not null && (preferred is not null || ownerBounds is null);
+        int x = keepOffset ? Scaled(saved!.X) : center.X - area.X + (center.Width - width) / 2;
+        int y = keepOffset ? Scaled(saved!.Y) : center.Y - area.Y + (center.Height - height) / 2;
+        return (monitor, FitWindow(area, x, y, width, height));
+    }
+
+    private static void TrackPlacement(Window window, string fileName, Window? owner = null)
+    {
+        var app = window.AppWindow;
+        var queue = window.DispatcherQueue;
+        string path = Path.Combine(LocalSettings.DirectoryPath, fileName);
+        var initialSize = owner is null ? new SizeInt32(1120, 940) : app.Size;
+        Placement? saved = null;
         try
         {
-            var monitors = GetMonitors();
-            var saved = normalPlacement;
-            var monitor = monitors.FirstOrDefault(m => string.Equals(m.Id, saved?.Monitor, StringComparison.OrdinalIgnoreCase))
-                ?? monitors.FirstOrDefault(m => m.IsPrimary);
-            if (monitor is null) return;
-            var area = monitor.WorkArea;
-            int width = saved?.Width > 0 ? saved.Width : 1120;
-            int height = saved?.Height > 0 ? saved.Height : 940;
-            var bounds = FitWindow(area, saved?.X ?? (area.Width - width) / 2,
-                saved?.Y ?? (area.Height - height) / 2, width, height);
-            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            if (File.Exists(path)) saved = JsonSerializer.Deserialize<Placement>(File.ReadAllText(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        { Diagnostics.Record("placement.load", e); }
+
+        Placement? written = saved;
+        MonitorInfo? lastMonitor = null;
+        bool finished = false;
+        bool restoreAfterMinimize = false;
+        void Capture()
+        {
+            if (app.Presenter is not OverlappedPresenter presenter || presenter.State == OverlappedPresenterState.Minimized) return;
+            try
             {
-                if (presenter.State == OverlappedPresenterState.Minimized) return;
+                var monitor = MonitorOf(window);
+                lastMonitor = monitor;
+                if (presenter.State == OverlappedPresenterState.Maximized)
+                {
+                    if (saved is not null) saved = saved with { Monitor = monitor.Id, Maximized = true };
+                    return;
+                }
+                var rect = BoundsOf(window);
+                if (rect.Width > 0 && rect.Height > 0)
+                    saved = new(monitor.Id, rect.X - monitor.WorkArea.X, rect.Y - monitor.WorkArea.Y,
+                        rect.Width, rect.Height, false, monitor.Dpi);
+            }
+            catch (Win32Exception e) { Diagnostics.Record("placement.capture", e); }
+        }
+
+        void Restore(bool displayChanged)
+        {
+            try
+            {
+                var monitors = GetMonitors();
+                if (monitors.Count == 0 || app.Presenter is not OverlappedPresenter presenter) return;
+                restoreAfterMinimize = presenter.State == OverlappedPresenterState.Minimized;
+                if (restoreAfterMinimize) return;
+                var (monitor, bounds) = ResolvePlacement(monitors, saved,
+                    owner is not null && saved is null ? MonitorOf(owner).Id : null,
+                    owner is null ? null : BoundsOf(owner), initialSize);
+                // DisplayArea.Updated can refer to any monitor, including while dragging the timer.
+                if (displayChanged && monitor == lastMonitor) return;
                 bool maximize = saved?.Maximized == true || presenter.State == OverlappedPresenterState.Maximized;
                 if (presenter.State == OverlappedPresenterState.Maximized) presenter.Restore();
-                AppWindow.MoveAndResize(bounds);
-                CapturePlacement();
+                app.MoveAndResize(bounds);
+                Capture();
                 if (maximize) presenter.Maximize();
             }
+            catch (Win32Exception e) { Diagnostics.Record("placement.restore", e); }
         }
-        catch (Win32Exception e) { Diagnostics.Record("placement.restore", e); }
+
+        void Save()
+        {
+            Capture();
+            if (saved is null || saved == written) return;
+            try
+            {
+                LocalSettings.WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(saved));
+                written = saved;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Diagnostics.Record("placement.save", e); }
+        }
+
+        Restore(displayChanged: false);
+        var timer = queue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(350);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => { if (!finished) Save(); };
+        app.Changed += (_, change) =>
+        {
+            if (finished) return;
+            if (restoreAfterMinimize) Restore(displayChanged: true);
+            if (change.DidPositionChange || change.DidSizeChange || change.DidPresenterChange) timer.Start();
+        };
+        var watcher = DisplayArea.CreateWatcher();
+        void OnDisplayChanged() => queue.TryEnqueue(() => { if (!finished) Restore(displayChanged: true); });
+        watcher.Removed += (_, _) => OnDisplayChanged();
+        watcher.Updated += (_, _) => OnDisplayChanged();
+        watcher.Start();
+        window.Closed += (_, _) =>
+        {
+            finished = true;
+            timer.Stop();
+            watcher.Stop();
+            Save();
+        };
     }
 
-    private void CapturePlacement()
+    private void VerifyDetachedTimerPlacement()
     {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter || presenter.State == OverlappedPresenterState.Minimized) return;
-        try
-        {
-            var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var monitor = ReadMonitor(MonitorFromWindow(handle, 2));
-            if (presenter.State == OverlappedPresenterState.Maximized)
-            {
-                if (normalPlacement is not null)
-                    normalPlacement = normalPlacement with { Monitor = monitor.Id, Maximized = true };
-                return;
-            }
-            var point = AppWindow.Position;
-            var size = AppWindow.Size;
-            if (size.Width > 0 && size.Height > 0)
-                normalPlacement = new(monitor.Id, point.X - monitor.WorkArea.X, point.Y - monitor.WorkArea.Y,
-                    size.Width, size.Height, false);
-        }
-        catch (Win32Exception e) { Diagnostics.Record("placement.capture", e); }
+        if (!UiSmoke.Enabled || LocalSettings.VerificationDirectory is null || timerWindow is null)
+            throw new InvalidOperationException("An isolated timer is required for placement verification.");
+        string path = Path.Combine(LocalSettings.VerificationDirectory, "timer-placement.json");
+        var monitor = MonitorOf(timerWindow);
+        var placed = FitWindow(monitor.WorkArea, 80, 64, 624, 398);
+        timerWindow.AppWindow.MoveAndResize(placed);
+        timerWindow.Close();
+        ShowTimer();
+        if (!BoundsOf(timerWindow!).Equals(placed) || MonitorOf(timerWindow!).Id != monitor.Id)
+            throw new InvalidOperationException("The timer lost its saved bounds when reopened.");
+        timerWindow!.Close();
+
+        var persisted = JsonSerializer.Deserialize<Placement>(File.ReadAllText(path))!;
+        var disconnected = persisted with { Monitor = "disconnected-timer-display" };
+        LocalSettings.WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(disconnected));
+        var expected = ResolvePlacement(GetMonitors(), disconnected, null, BoundsOf(this), new(624, 398));
+        ShowTimer();
+        if (!BoundsOf(timerWindow!).Equals(expected.Bounds) || !MonitorOf(timerWindow!).IsPrimary)
+            throw new InvalidOperationException("The timer did not recover on the primary display.");
+
+        timerWindow!.Close();
+        File.Delete(path);
+        ShowTimer();
+        var firstOpen = ResolvePlacement(GetMonitors(), null, MonitorOf(this).Id, BoundsOf(this), timerWindow!.AppWindow.Size);
+        if (!BoundsOf(timerWindow).Equals(firstOpen.Bounds))
+            throw new InvalidOperationException("A timer with no saved placement did not open centered over Studio Controls.");
     }
 
     private static List<MonitorInfo> GetMonitors()
@@ -142,10 +219,15 @@ public sealed partial class MainWindow
         // The interface ID identifies the monitor even if Windows renumbers DISPLAY1/2.
         var id = EnumDisplayDevices(info.DeviceName, 0, ref device, 1) ? device.DeviceId : string.Empty;
         var area = info.WorkArea;
+        int dpi = GetDpiForMonitor(handle, 0, out uint effectiveDpi, out _) == 0 && effectiveDpi > 0
+            ? (int)effectiveDpi : 96;
         return new MonitorInfo(string.IsNullOrEmpty(id) ? info.DeviceName : id,
             new RectInt32(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top),
-            (info.Flags & 1) != 0);
+            (info.Flags & 1) != 0, dpi);
     }
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect

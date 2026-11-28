@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private LiveCommands AvailableCommands => liveModel.Commands(connecting, commandBusy, manualTakeoverPending, recordingCue?.IsPending == true);
+    private LiveCommands AvailableCommands => liveModel.Commands(connecting, commandBusy, manualTakeoverPending || disconnecting, recordingCue?.IsPending == true);
 
     private async Task SelectSceneAsync(string name)
     {

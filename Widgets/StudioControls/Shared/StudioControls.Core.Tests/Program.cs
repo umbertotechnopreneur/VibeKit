@@ -136,6 +136,11 @@ internal static class Tests
         Check(identify.GetProperty("authentication").GetString() == "VYDgQQGHdoeke/SJYAVX2gumVCFoGtZEm0c2NxEWwjc=");
         Check(identify.GetProperty("eventSubscriptions").GetInt32() == 0);
         Check(!transport.Sent[0].GetRawText().Contains("correct horse"));
+        var missingPassword = new FakeTransport { Authentication = true };
+        await using var unauthenticated = new ObsClient(new(), () => missingPassword);
+        var error = await Throws<ObsConnectionException>(() => unauthenticated.ConnectAsync());
+        Check(error.InnerException is System.Security.Authentication.AuthenticationException &&
+            missingPassword.Sent.Count == 0 && missingPassword.Disposals == 1);
     }
 
     public static async Task RequestRejection()
@@ -333,6 +338,7 @@ internal static class Tests
         StudioStatus status = await new StudioService(obs).GetStatusAsync();
         Check(!status.BlurAvailable && status.AudioAvailable.Values.All(value => value));
         Check(status.Vignettes.Count == 3 && status.Screen is not null && status.ConnectionAvailable && status.Warnings.Count == 1);
+        Check(status.UnavailableControls.SequenceEqual(["Background blur"]) && status.ActionWarnings.Count == 0);
     }
 
     public static async Task OptionalTransport()
@@ -398,6 +404,7 @@ internal static class Tests
         var obs = new FakeObs { Scene = "Intro", Recording = true, Handle = (type, _) => type == "TriggerMediaInputAction" ? throw new ObsRequestException(type, 600) : null };
         StudioStatus status = await new StudioService(obs).SetRecordingAsync(true);
         Check(status.ActionSucceeded && status.IsRecording && status.Warnings.Any(warning => warning.Contains("intro sound")));
+        Check(status.ActionWarnings.Any(warning => warning.Contains("intro sound")) && status.UnavailableControls.Count == 0);
     }
 
     public static async Task SavedPath()

@@ -71,7 +71,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             // The StopRecord reply is authoritative. Optional status reads can take seconds;
             // leave scene and audio refresh to the next poll instead of delaying the receipt.
             lastStatus = lastStatus with { IsRecording = false, IsPaused = false, Timecode = "",
-                IsFresh = false, ConnectionAvailable = true, Warnings = [], OutputPath = null, ActionSucceeded = false };
+                IsFresh = false, ConnectionAvailable = true, UnavailableControls = [], ActionWarnings = [], OutputPath = null, ActionSucceeded = false };
             return lastStatus with { ActionSucceeded = true, OutputPath = string.IsNullOrWhiteSpace(path) ? null : path,
                 StopReplyMilliseconds = replyMs };
         }
@@ -222,7 +222,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
     {
         JsonElement recording = await CallAsync("GetRecordStatus", null, token).ConfigureAwait(false);
         JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
-        var warnings = new List<string>();
+        var unavailable = new List<string>();
         bool connected = true;
         var status = new StudioStatus
         {
@@ -238,7 +238,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             catch (Exception exception) when (IsStatusFailure(exception))
             {
                 if (exception is ObsConnectionException or OperationCanceledException) connected = false;
-                warnings.Add($"{label} unavailable.");
+                unavailable.Add(label);
             }
         }
         await OptionalAsync("Background blur", async () =>
@@ -277,7 +277,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
                 double strength = JsonRead.Number(settings, "lab_strength", Math.Round(JsonRead.Number(settings, "opacity", .25) * 100));
                 vignettes[definition.Key] = new VignetteState(JsonRead.Boolean(settings, "lab_enabled", true), Math.Clamp(strength, 0, 100));
             }).ConfigureAwait(false);
-        status = status with { ConnectionAvailable = connected, Warnings = warnings.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
+        status = status with { ConnectionAvailable = connected, UnavailableControls = unavailable.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
         lastStatus = status;
         return status;
     }
@@ -297,12 +297,13 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             {
                 IsFresh = false,
                 ConnectionAvailable = exception is not (ObsConnectionException or OperationCanceledException),
-                Warnings = [$"{action} succeeded; current status could not be refreshed."]
+                UnavailableControls = [],
+                ActionWarnings = [$"{action} succeeded; current status could not be refreshed."]
             };
         }
         // Saved paths belong to this result, never to a later unrelated action.
         lastStatus = status with { OutputPath = null, ActionSucceeded = false };
-        return status with { ActionSucceeded = true, OutputPath = outputPath, Warnings = [.. status.Warnings, .. warnings ?? []] };
+        return status with { ActionSucceeded = true, OutputPath = outputPath, ActionWarnings = [.. status.ActionWarnings, .. warnings ?? []] };
     }
 
     private sealed record ComparisonItem(JsonElement Item, int Left, int Right);

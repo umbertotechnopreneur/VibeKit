@@ -16,12 +16,36 @@ public sealed partial class MainWindow
         if (!UiSmoke.Enabled || timerFace == null || timerWindow == null)
             throw new InvalidOperationException("An isolated presenter window is required.");
         await timerFace.VerifyTimeExtensionAsync();
+        timerFace.VerifyDigits();
         var prior = liveModel.Preferences.Timer;
         await liveModel.SaveTimerAsync(prior with { Large = true, ShowNote = true, WarningSeconds = 12 }, lifetime.Token);
         var persisted = SettingsStore.Load<StudioPreferences>(Path.Combine(LocalSettings.DirectoryPath, "studio-preferences.json"));
         if (persisted.Timer != liveModel.Preferences.Timer || MinuteClock(7) != "00:07" || MinuteClock(-4) != "+00:04")
             throw new InvalidOperationException("Timer preferences or the minute display did not round-trip.");
         await liveModel.SaveTimerAsync(prior, lifetime.Token);
+        // Exercise the last second on the actual presenter, without issuing a record command.
+        recordingCue = new RecordCountdown(0, "Preview");
+        recordingCue.Begin();
+        RecordingCueSeconds = 1;
+        try
+        {
+            RefreshPlayback();
+            timerFace.VerifyRecordingCue();
+            if (UiSmoke.PreviewDirectory is { } previews)
+            {
+                languageSelector.SelectedIndex = StudioTranslations.Languages.ToList().FindIndex(item => item.Code == "it");
+                timerFace.ApplySize(timerWindow, false);
+                RefreshPlayback();
+                await Task.Delay(330);
+                await SaveElementAsync((FrameworkElement)timerWindow.Content, previews, "timer-recording-cue.png");
+            }
+        }
+        finally
+        {
+            RecordingCueSeconds = 0;
+            recordingCue = null;
+            RefreshPlayback();
+        }
         if (UiSmoke.PreviewDirectory is not { } directory) return;
 
         // Exercise the same presenter and playback controls as the shipped window, offline.
@@ -38,8 +62,8 @@ public sealed partial class MainWindow
             timerFace.ApplySize(timerWindow, large);
             RefreshPlayback();
             await Task.Delay(330);
-            timerFace.VerifyLayout();
             await SaveElementAsync((FrameworkElement)timerWindow.Content, directory, large ? "timer-large.png" : "timer-compact.png");
+            timerFace.VerifyLayout();
         }
         Activate();
         var editor = new TimerSettingsEditor(this);

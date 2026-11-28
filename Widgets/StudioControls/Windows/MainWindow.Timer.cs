@@ -72,30 +72,40 @@ public sealed partial class MainWindow
     {
         if (timerWindow is not null) { timerWindow.Activate(); return; }
         var window = new Window { Title = localization.Text("Timer") };
-        timerWindow = window;
-        var face = new PresenterFace(this);
-        timerFace = face;
-        window.Content = face.Body;
-        face.Body.RequestedTheme = root.RequestedTheme;
-        face.Body.Language = localization.Language;
-        timerLocalization.Language = localization.Language;
-        timerLocalization.Attach(face.Body);
-        long statusBinding = status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => face.ShowObsStatus(status.Text));
+        PresenterFace? face = null;
         window.Closed += (_, _) =>
         {
+            face?.Close();
+            timerLocalization.Dispose();
+            if (timerWindow != window) return;
+            timerWindow = null;
+            timerFace = null;
             CancelRecordingCue();
             timerEditor?.Dialog.Hide();
             if (player.Mode == WorkflowMode.Free && PlaybackActive) StopWorkflow("Timer stopped.");
-            status.UnregisterPropertyChangedCallback(TextBlock.TextProperty, statusBinding);
-            face.Close();
-            timerLocalization.Dispose();
-            timerWindow = null;
-            timerFace = null;
         };
-        window.Activate();
-        face.ApplySize(window, liveModel.Preferences.Timer.Large);
-        UpdateWorkflowControls();
-        RefreshPlayback();
+        try
+        {
+            window.AppWindow.SetIcon(IconPath);
+            face = new PresenterFace(this);
+            window.Content = face.Body;
+            face.Body.RequestedTheme = root.RequestedTheme;
+            face.Body.Language = localization.Language;
+            timerLocalization.Language = localization.Language;
+            timerLocalization.Attach(face.Body);
+            face.ApplySize(window, liveModel.Preferences.Timer.Large);
+            TrackPlacement(window, "timer-placement.json", this);
+            timerFace = face;
+            timerWindow = window;
+            window.Activate();
+            UpdateWorkflowControls();
+            RefreshPlayback();
+        }
+        catch
+        {
+            window.Close();
+            throw;
+        }
     }
 
     private async Task StartWorkflowAsync(bool useObs, bool checkOnly = false)
@@ -145,6 +155,7 @@ public sealed partial class MainWindow
             checkResult.Text = localization.Text(error.Message);
             StopWorkflow(localization.Text(error.Message));
             if (error is ObsConnectionException) Offline(error);
+            if (UiSmoke.Enabled && !useObs) throw;
         }
         finally
         {
@@ -312,6 +323,7 @@ public sealed partial class MainWindow
         await VerifyDeckExchangeAsync();
         await CheckPresenterAsync();
         StopWorkflow("Workflow stopped.");
+        VerifyDetachedTimerPlacement();
         timerWindow.Close();
     }
 

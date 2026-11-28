@@ -10,17 +10,18 @@ public sealed partial class MainWindow
 
     private async Task ConnectAsync(bool manual = false)
     {
-        if (connecting || commandBusy || stopPending || closed) return;
+        if (connecting || disconnecting || commandBusy || stopPending || closed) return;
         if (state?.ConnectionAvailable == true) return;
         connecting = true;
-        connect.IsEnabled = connectManual.IsEnabled = false;
-        connectionFeedback.Text = "Connecting to OBS…";
+        LastConnectionManual = manual;
+        connectionIssue = null;
+        UpdateEnabled(false);
         try
         {
             await ShowConnectionAttemptAsync(async token =>
             {
                 ObsConnectionSettings connection = manual
-                    ? new(host.Text.Trim(), ParseObsPort(port.Value), password.Password)
+                    ? ReadManualObsConnection(host.Text.Trim(), ParseObsPort(port.Value), password.Password)
                     : ReadLocalObsConnection();
                 connection.Validate();
 
@@ -32,6 +33,8 @@ public sealed partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 if (!result.ConnectionAvailable)
                     throw new ObsConnectionException("The initial OBS status could not be read.");
+                confirmedEndpoint = connection.Endpoint.Authority;
+                ConnectionWasLost = false;
                 SetState(result);
                 polling.Start();
                 if (manual)
@@ -41,16 +44,13 @@ public sealed partial class MainWindow
                     settings.ProtectedPassword = LocalSettings.ProtectPassword(connection.Password);
                     SavePreferences();
                 }
-                if (result.Warnings.Count == 0)
-                    notice.Text = "Connected. Recording starts only when you press Start recording.";
-            });
+            }, manual: manual);
         }
         finally
         {
             connecting = false;
             if (!closed)
             {
-                connect.IsEnabled = connectManual.IsEnabled = true;
                 UpdateEnabled(service is not null && state?.ConnectionAvailable == true);
             }
         }
@@ -92,20 +92,20 @@ public sealed partial class MainWindow
 
     private async Task DisconnectAsync()
     {
-        CancelRecordingCue();
-        InterruptLivePlayback("OBS disconnected.");
-        if (service is not null && !await obsGate.WaitAsync(0, lifetime.Token))
-            throw new InvalidOperationException("Wait for the current OBS action before disconnecting.");
-        polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
         bool ownsGate = service is not null;
+        if (ownsGate) await obsGate.WaitAsync(lifetime.Token);
         try
         {
+            if (stopPending) throw new InvalidOperationException("Wait for the current OBS action before disconnecting.");
+            CancelRecordingCue();
+            InterruptLivePlayback("OBS disconnected.");
+            polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
             service = null;
             if (client is not null) await client.DisposeAsync();
             client = null;
+            confirmedEndpoint = null;
             if (!closed)
             {
-                status.Text = state?.IsRecording == true ? "Disconnected · OBS may still be recording. Check OBS." : "Not connected · choose Connect when OBS is ready.";
                 checkedFlow = null;
                 liveModel.Disconnect();
                 UpdateEnabled(false);
@@ -116,7 +116,7 @@ public sealed partial class MainWindow
 
     private async Task PollAsync()
     {
-        if (closed || pollBusy || connecting || stopPending || service is null || !await obsGate.WaitAsync(0, lifetime.Token)) return;
+        if (closed || pollBusy || connecting || disconnecting || stopPending || service is null || !await obsGate.WaitAsync(0, lifetime.Token)) return;
         pollBusy = true;
         try { SetState(await service.GetStatusAsync(lifetime.Token)); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -126,7 +126,7 @@ public sealed partial class MainWindow
 
     private async Task CommandAsync(string operation, Func<CancellationToken, Task<StudioStatus>> action, bool takeover = false)
     {
-        if (closed || service is null || stopPending || manualTakeoverPending) return;
+        if (closed || disconnecting || service is null || stopPending || manualTakeoverPending) return;
         if (operation is "scene" or "record.pause") CancelRecordingCue();
         // A deliberate scene or pause command can follow an already-sent automation
         // request. The command is submitted only once, after rechecking Stop.
@@ -154,7 +154,7 @@ public sealed partial class MainWindow
         try
         {
             SetState(await action(lifetime.Token));
-            if (!closed && state?.Warnings.Count == 0) notice.Text = state?.OutputPath is { Length: > 0 } saved ? "Video saved: " + saved : "";
+            if (!closed && state?.ActionWarnings.Count == 0) notice.Text = state?.OutputPath is { Length: > 0 } saved ? "Video saved: " + saved : "";
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (ObsConnectionException error) { Offline(error); }
@@ -248,22 +248,25 @@ public sealed partial class MainWindow
     private void SetState(StudioStatus result)
     {
         if (closed) return;
+        if (result is { ConnectionAvailable: true, IsFresh: true }) transportErrorType = null;
         if (result.SceneName != state?.SceneName) pendingEffects.Remove("screen");
         if (recordingCue is { } cue && (!result.ConnectionAvailable || !result.IsFresh || result.IsRecording || result.IsPaused || result.SceneName != cue.Scene))
             CancelRecordingCue();
         ObserveWorkflowStatus(result);
+        if (!result.ConnectionAvailable && state?.ConnectionAvailable == true)
+        {
+            ConnectionWasLost = true;
+            if (LastConnectionManual) manualConnection.IsExpanded = true;
+        }
         liveModel.Observe(result);
         if (result is { IsFresh: true, ConnectionAvailable: true }) deckObsConfirmedAt = DateTime.UtcNow;
         if (!result.ConnectionAvailable)
         {
             polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
         }
-        status.Text = (result.IsRecording ? result.IsPaused ? "Ⅱ Paused " : "● Recording " : "Ready · not recording ")
-            + result.Timecode + " · " + result.SceneName + (result.IsFresh ? "" : " · status refresh pending");
-        if (!result.ConnectionAvailable) status.Text += " · connection lost; check OBS";
         pause.Content = result.IsPaused ? "Resume" : "Pause";
         ActionHelp(pause, result.IsPaused ? "Resume recording" : "Pause recording");
-        notice.Text = string.Join(" · ", result.Warnings);
+        notice.Text = string.Join(" · ", result.ActionWarnings);
         syncing = true;
         try
         {
@@ -288,7 +291,7 @@ public sealed partial class MainWindow
     {
         var commands = AvailableCommands;
         bool ready = connected && commands.CanCommand;
-        disconnect.IsEnabled = client is not null && !connecting && !commandBusy && !stopPending;
+        RefreshConnectionPanel();
         foreach (var (name, button) in sceneButtons)
             button.IsEnabled = name == "Privacy" ? connected && commands.CanTakeOver : ready;
         bool countdownPending = recordingCue?.IsPending == true;
@@ -305,6 +308,7 @@ public sealed partial class MainWindow
         refreshScreenPresets?.Invoke();
         foreach (var (key, controls) in vignettes)
             controls.Toggle.IsEnabled = controls.Slider.IsEnabled = ready && state?.Vignettes.ContainsKey(key) == true;
+        RenderTransportStatus();
         UpdateWorkflowControls();
         RefreshDeskReadings();
         RefreshStopReceipt();
@@ -314,15 +318,18 @@ public sealed partial class MainWindow
     {
         Diagnostics.Record("obs.connection", error);
         if (closed) return;
+        transportErrorType = error.GetBaseException().GetType().Name;
         CancelRecordingCue();
         InterruptLivePlayback("OBS connection lost.");
         polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
         checkedFlow = null;
+        if (state?.ConnectionAvailable == true)
+        {
+            ConnectionWasLost = true;
+            if (LastConnectionManual) manualConnection.IsExpanded = true;
+        }
         liveModel.Disconnect();
-        status.Text = state is null ? "Waiting for OBS · open OBS with WebSocket enabled, then Connect."
-            : "OBS connection lost · recording state unconfirmed. Check OBS, then reconnect.";
-        connectionFeedback.Text = "Could not connect. Check OBS WebSocket settings and try again.";
-        notice.Text = "Connection error: " + error.Message;
+        notice.Text = "";
         foreach (var (name, button) in audioButtons) button.Content = name + " · offline";
         UpdateEnabled(false);
     }

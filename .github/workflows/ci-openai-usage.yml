@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '6.0.x'
-      - name: Prepare imports and build unsigned MSI
+      - name: Prepare imports and build public Windows MSI and portable ZIP
         shell: pwsh
         run: |
           $imports = & ./Widgets/OpenAI/Packaging/Prepare-Packaging.ps1 -WindowsOnly
@@ -66,7 +66,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: openai-usage-windows-x64
-          path: Widgets/OpenAI/artifacts/installers/public/windows-x64/*.msi
+          path: |
+            Widgets/OpenAI/artifacts/installers/public/windows-x64/*.msi
+            Widgets/OpenAI/artifacts/installers/public/windows-x64/*-portable.zip
           if-no-files-found: error
   debian:
     runs-on: ubuntu-24.04

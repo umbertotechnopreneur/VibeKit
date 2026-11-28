@@ -49,6 +49,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
     if ($Channel -eq 'local') { & $developmentSigner -Path $msi -Publisher 'CN=Umberto Giacobbi' }
     & (Join-Path $PSScriptRoot 'Verify-WindowsRequirement.ps1') -PackagePath $msi
+    if ($Channel -eq 'public') {
+        $zip = Join-Path $stage "OpenAIUsage-$version-windows-x64-portable.zip"
+        & python Packaging/package.py zip $payload $zip
+        if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP creation or verification failed.' }
+        $publishedZip = Publish-OpenAIInstaller $root $zip $Channel
+        Write-Output "ZIP: $publishedZip"
+    }
     $published = Publish-OpenAIInstaller $root $msi $Channel
     Write-Output "MSI: $published"
 } finally {

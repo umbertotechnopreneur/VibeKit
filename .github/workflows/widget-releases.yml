@@ -44,8 +44,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: release
+          pattern: ${{ startsWith(github.ref_name, 'openai-usage/v') && 'openai-usage-*' || '*' }}
           merge-multiple: true
-      - name: Publish the verified MSI and Debian package
+      - name: Publish the verified widget packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -77,10 +78,33 @@ jobs:
               raise SystemExit('The tag does not match the Windows package version.')
           if not installer.stat().st_size or not package.stat().st_size:
               raise SystemExit('Both distribution packages must be non-empty.')
+          assets = [installer, package]
+          notes = 'Windows x64 per-user MSI and Debian package.'
+          if widget == 'openai-usage':
+              if package.name != f'openai-usage_{version}-1_amd64.deb':
+                  raise SystemExit('Expected the OpenAI Usage Debian amd64 package for this tag.')
+              archives = list(Path('release').glob('*.zip'))
+              if len(archives) != 1 or archives[0].name != f'OpenAIUsage-{version}-windows-x64-portable.zip' or not archives[0].stat().st_size:
+                  raise SystemExit('Expected one non-empty OpenAI Usage portable ZIP for this Windows x64 release.')
+              assets.append(archives[0])
+              notes = (
+                  '**Windows x64.** Choose the unsigned per-user MSI, or extract the portable ZIP and run '
+                  '`OpenAIUsage.Windows.exe`. Both packages use the shared Microsoft .NET Runtime 10.0 (x64). '
+                  'If a compatible runtime is already installed, either package is ready to use. Otherwise, '
+                  'install the [Microsoft .NET 10 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) separately.\n\n'
+                  '**Linux amd64.** Install the Debian package on a supported Debian-based distribution. '
+                  'The package declares the shared .NET 10 runtime and native GTK dependencies.'
+              )
+              if version == '0.4.34':
+                  notes = (
+                      'Dock the Windows widget on any edge of your monitor. It remembers the display, position '
+                      'and compact mode when you reopen it. Open the three-dot menu to choose a dock position '
+                      'or fit the floating widget to its contents.\n\n' + notes
+                  )
           subprocess.run(
-              ['gh', 'release', 'create', tag, str(installer), str(package),
+              ['gh', 'release', 'create', tag, *map(str, assets),
                '--verify-tag', '--title', f'{names[widget]} {version}',
-               '--notes', 'Windows x64 per-user MSI and Debian package.'],
+               '--notes', notes],
               check=True,
           )
           PY

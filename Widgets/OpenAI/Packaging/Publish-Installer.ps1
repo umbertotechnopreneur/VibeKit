@@ -19,6 +19,9 @@ function Publish-OpenAIInstaller([string]$Root, [string]$Candidate, [string]$Cha
     if ($file.Extension -eq '.msi') {
         $platform = 'windows-x64'
         $pattern = '^OpenAIUsage-[0-9]+(\.[0-9]+){2,3}-windows-x64(?:-[0-9]{8}-[0-9]{6}-[0-9]{3})?\.msi$'
+    } elseif ($file.Extension -eq '.zip') {
+        $platform = 'windows-x64'
+        $pattern = '^OpenAIUsage-[0-9]+(\.[0-9]+){2,3}-windows-x64-portable\.zip$'
     } else {
         $platform = 'linux-amd64'
         $pattern = '^openai-usage_[0-9]+(\.[0-9]+){2,3}-1_amd64\.deb$'

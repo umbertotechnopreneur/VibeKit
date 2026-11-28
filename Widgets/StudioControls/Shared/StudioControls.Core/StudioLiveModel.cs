@@ -61,10 +61,17 @@ public sealed partial class StudioLiveModel
     }
     public ProjectSettings LoadProject(string path, string defaultName)
     {
-        var loaded = File.Exists(path) ? SettingsStore.Load<ProjectSettings>(path)
-            : new ProjectSettings { Name = defaultName };
+        if (!File.Exists(path)) return DefaultProject(defaultName);
+        var loaded = SettingsStore.Load<ProjectSettings>(path);
         SetProject(loaded);
         return loaded;
+    }
+
+    public ProjectSettings DefaultProject(string name)
+    {
+        var defaults = new ProjectSettings { Name = name };
+        SetProject(defaults);
+        return defaults;
     }
 
     public void SetProject(ProjectSettings? value)

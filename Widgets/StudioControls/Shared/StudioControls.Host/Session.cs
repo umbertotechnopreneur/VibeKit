@@ -31,7 +31,8 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
     {
         // Timing ticks only update the player projection returned to GTK. Command availability
         // changes on OBS observations, admission, completion or failure, not on every timer tick.
-        if (command.StartsWith("player", StringComparison.Ordinal)) return null;
+        if (command.StartsWith("player", StringComparison.Ordinal) ||
+            command is "loadProject" or "defaultProject" or "validateProject") return null;
         lock (modelLock)
         {
             var commands = Enumerable.Range(0, 16).Select(mask =>
@@ -56,6 +57,7 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
         long admittedEpoch;
         bool mutation = request.Command is "scene" or "start" or "pause" or "mute" or "blur" or "blurIntensity"
             or "vignette" or "frame" or "applyProject" or "cueStart" or "workflowSwitch";
+        if (request.Command == "defaultProject") return model.DefaultProject(Text("name"));
         if (request.Command == "loadProject") return model.LoadProject(Text("path"), Text("name"));
         if (request.Command == "validateProject")
         {

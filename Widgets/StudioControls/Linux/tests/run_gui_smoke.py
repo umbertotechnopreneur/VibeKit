@@ -14,7 +14,9 @@ from time import perf_counter
 import traceback
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("STUDIO_GTK_SMOKE_ROOT", Path(__file__).resolve().parents[1]))
+if not ROOT.is_absolute() or not (ROOT / "controlli-brio.py").is_file():
+    raise SystemExit("STUDIO_GTK_SMOKE_ROOT must name an absolute Studio Controls Linux application directory.")
 
 
 def run_isolated() -> int:
@@ -52,6 +54,7 @@ def run_isolated() -> int:
             GTK_USE_PORTAL="0",
             GTK_A11Y="none",
             UMBERTO_LAB_GUI_TEST="1",
+            STUDIO_GTK_SMOKE_ROOT=str(ROOT),
         )
         command = [
             "xvfb-run",
@@ -90,6 +93,7 @@ def run_child() -> int:
     panel = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = panel
     spec.loader.exec_module(panel)
+    print(f"GTK application loaded from {panel.__file__}", flush=True)
 
     def disconnected():
         raise FileNotFoundError("Test camera: intentionally unavailable")

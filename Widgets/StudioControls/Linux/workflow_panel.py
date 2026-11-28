@@ -706,18 +706,19 @@ class LiveDesk:
         commands = panel.commands
         ready = commands.get("canCommand", False) and not panel.stop_in_flight
         tr = panel.localizer.text
-        current = panel.current_scene if panel.obs_connected else None
+        snapshot = panel.obs.cached_snapshot or panel.live_snapshot
+        status = snapshot.get("status") or {}
+        fresh = panel.obs_connected and status.get("isFresh", False)
+        current = status.get("sceneName") if fresh else None
         self.air.set_label(flow.scene_title(current) if flow and current else tr(current or "Unknown"))
-        upcoming = None
-        if flow:
-            if flow.active and player.steps and player.index + 1 < len(player.steps):
-                upcoming = player.steps[player.index + 1]["scene"]
-            elif not flow.active and flow.flow["steps"]:
-                upcoming = flow.flow["steps"][0]["scene"]
-        self.up_next.set_label(flow.scene_title(upcoming) if upcoming else "—")
-        self.clock.set_label(timecode(player.remaining) if flow and flow.active else "—")
+        next_step = snapshot.get("nextStep")
+        if flow and not flow.active:
+            next_step = next(iter(flow.flow["steps"]), None)
+        self.up_next.set_label(flow.scene_title(next_step["scene"]) if flow and next_step else "—")
+        self.clock.set_label(timecode(snapshot["remainingSeconds"]) if flow and flow.active else "—")
         self.recording.set_label(panel.obs_status.get_label())
-        muted = panel.audio_mutes.get("Mic/Aux") if panel.obs_connected else None
+        audio_known = fresh and status.get("audioAvailable", {}).get("Mic/Aux", False)
+        muted = status.get("audioMutes", {}).get("Mic/Aux") if audio_known else None
         self.microphone.set_label(tr("Microphone muted" if muted else "Microphone open")
                                   if muted is not None else tr("Microphone") + " · " + tr("Unknown"))
         self.advance.set_sensitive(bool(ready and flow and not flow.checking and player.mode != "timer"

@@ -4,6 +4,8 @@ using VibeKit.StudioControls.Core;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Stop overtakes a pending scene update and ignores double clicks", LiveSessionTests.StopDuringSceneChange),
+    ("Stop has a distinct outcome before and after dispatch", LiveSessionTests.DisconnectAfterSend),
     ("workflow clock, pauses, late acknowledgements and overtime", WorkflowTests.Playback),
     ("isolated workflows, atomic saves and stale writers", WorkflowTests.Persistence),
     ("workflow checks OBS collection, recording and manual overrides", WorkflowTests.ObsGuards),

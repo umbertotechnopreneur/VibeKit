@@ -70,6 +70,12 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         settings = LocalSettings.Load(out string? settingsWarning);
+        try { liveModel.LoadPreferences(Path.Combine(LocalSettings.DirectoryPath, "studio-preferences.json")); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Diagnostics.Record("preferences.load", error);
+            settingsWarning = error.Message;
+        }
         localization.Language = settings.Language;
         root.Language = localization.Language;
         Title = "Studio Controls · Umberto’s Lab";
@@ -113,6 +119,7 @@ public sealed partial class MainWindow : Window
                 body.Language = selected.Code;
             }
             RefreshPlayback();
+            RefreshStopReceipt();
             RefreshWorkflowEditor();
             SavePreferences();
         };
@@ -255,7 +262,8 @@ public sealed partial class MainWindow : Window
         stop.Click += async (_, _) => await StopRecordingAsync();
         pause.Click += async (_, _) =>
         {
-            bool hold = !(state?.IsPaused ?? false);
+            if (!AvailableCommands.CanPause || state is not { } recording) return;
+            bool hold = !recording.IsPaused;
             bool takeover = hold && LiveCheckActive && AvailableCommands.CanTakeOver;
             if (hold) InterruptLivePlayback("Recording interrupted.");
             await CommandAsync("record.pause", token => service!.SetPausedAsync(hold, token), takeover);
@@ -264,7 +272,7 @@ public sealed partial class MainWindow : Window
         foreach (string input in new[] { "Mic/Aux", "Desktop Audio" })
         {
             var button = new Button { Content = input + " · offline", IsEnabled = false };
-            button.Click += async (_, _) => await CommandAsync("audio.mute", token => service!.SetAudioMutedAsync(input, !(state?.AudioMutes.GetValueOrDefault(input) ?? false), token));
+            button.Click += async (_, _) => await ToggleAudioAsync(input);
             ActionHelp(button, input);
             audioButtons[input] = button; buttons.Children.Add(button);
         }

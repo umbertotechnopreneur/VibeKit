@@ -64,9 +64,9 @@ try {
     }
     Write-PublishManifest -Directory $staged -Version (Get-StudioVersion -ProjectRoot $root)
     if ($Package) {
-        $package = @{ WixPath = $WixPath; PublishDirectory = $staged; Channel = $Channel; Configuration = $Configuration }
-        if (-not $managed) { $package.OutputDirectory = $parent }
-        & (Join-Path $PSScriptRoot 'Package-Windows.ps1') @package
+        $packageArguments = @{ WixPath = $WixPath; PublishDirectory = $staged; Channel = $Channel; Configuration = $Configuration }
+        if (-not $managed) { $packageArguments.OutputDirectory = $parent }
+        & (Join-Path $PSScriptRoot 'Package-Windows.ps1') @packageArguments
     }
     if ($managed) {
         Move-StudioManagedPublish -Staged $staged -Destination $output -ArtifactRoot $artifactRoot
@@ -76,6 +76,14 @@ try {
     }
 }
 finally {
-    if (Test-Path -LiteralPath $staged) { Write-Output "Build staging retained: $staged" }
+    if (Test-Path -LiteralPath $staged) {
+        $resolved = (Resolve-Path -LiteralPath $staged).Path
+        if ((Split-Path $resolved -Parent) -ne $parent -or
+            (Split-Path $resolved -Leaf) -notmatch '^\.studio-build-[0-9a-f]{32}$' -or
+            ((Get-Item -LiteralPath $resolved).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Unexpected build staging directory: $resolved"
+        }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }
 Write-Output "Windows output: $output"

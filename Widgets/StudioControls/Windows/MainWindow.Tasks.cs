@@ -152,32 +152,40 @@ public sealed partial class MainWindow
             acquired = true;
             if (service is null || state?.ConnectionAvailable != true)
                 throw new ObsConnectionException("Stop was not sent because OBS disconnected. Check OBS before reconnecting.");
-            liveModel.MarkStopSent();
+            var pending = liveModel.ExecuteRequestedStopAsync(service, deadline.Token);
             RefreshStopReceipt();
-            var result = await service.SetRecordingAsync(false, deadline.Token);
+            var result = await pending;
             SetState(result);
-            liveModel.FinishStop(result);
+            if (result.StopReplyMilliseconds is double elapsed)
+                Diagnostics.Record(FormattableString.Invariant($"record.stop.ack_ms={elapsed:0.0}"));
         }
         catch (ObsConnectionException error)
         {
-            liveModel.FailStop(error.RequestSent);
             Offline(error);
         }
         catch (OperationCanceledException)
         {
-            liveModel.FailStop(acquired);
-            if (!closed && acquired) Offline(new TimeoutException("OBS did not confirm Stop."));
+            if (!closed && !lifetime.IsCancellationRequested) Fail("record.stop", new TimeoutException("Stop was not sent."));
         }
         catch (Exception error)
         {
-            liveModel.FailStop(false);
             Fail("record.stop", error);
         }
         finally
         {
+            // A timeout while waiting for an older action can occur before the common Stop executor runs.
+            if (liveModel.Snapshot.StopPhase == StopPhase.Requested) liveModel.FailStop(false);
             if (acquired) obsGate.Release();
             if (!closed) { stop.Content = "■ Stop and save"; UpdateEnabled(service is not null && state?.ConnectionAvailable == true); }
         }
+    }
+
+    private Task ToggleAudioAsync(string input)
+    {
+        if (service is not { } connected || !AvailableCommands.CanMute(input) ||
+            state is not { } observed || !observed.AudioMutes.TryGetValue(input, out bool muted))
+            return Task.CompletedTask;
+        return CommandAsync("audio.mute", token => connected.SetAudioMutedAsync(input, !muted, token));
     }
 
     private void QueueEffect(string key, Func<CancellationToken, Task> action)

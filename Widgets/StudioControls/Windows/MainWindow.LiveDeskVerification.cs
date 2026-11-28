@@ -53,10 +53,15 @@ public sealed partial class MainWindow
             SetState(recording);
             UiSmoke.Invoke(stop);
             await UiSmoke.WaitForAsync(() => liveModel.Snapshot.StopPhase == StopPhase.Uncertain);
-            if (stop.IsEnabled || !stopReceipt.Text.Contains(localization.Text("Stop outcome unknown · check OBS")))
+            if (stop.IsEnabled || record.IsEnabled || deskHideVideo.IsEnabled || audioButtons["Mic/Aux"].IsEnabled ||
+                !stopReceipt.Text.Contains(localization.Text("Stop outcome unknown · check OBS")))
                 throw new InvalidOperationException("A lost Stop reply must remain visibly uncertain and disable replay.");
             if (UiSmoke.PreviewDirectory is { } directory)
+            {
+                // Let native visual-state transitions finish before recording the disabled controls.
+                await Task.Delay(350);
                 await SaveElementAsync(root, directory, "live-desk-uncertain.png");
+            }
         }
         finally
         {

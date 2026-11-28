@@ -1,3 +1,4 @@
+using VibeKit.StudioControls.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -20,7 +21,7 @@ public sealed partial class MainWindow
             await editor.Dialog.ShowAsync();
             if (!closed && timerWindow != null && editor.StartRequested && CanStartFreeTimer)
             {
-                player.StartFree(settings.Timer.FreeSeconds);
+                player.StartFree(liveModel.Preferences.Timer.FreeSeconds);
                 RefreshPlayback();
             }
         }
@@ -31,6 +32,7 @@ public sealed partial class MainWindow
     private sealed class TimerSettingsEditor
     {
         private readonly MainWindow owner;
+        private bool saving;
         private readonly ComboBox size = new() { MinWidth = 114 };
         private readonly ToggleSwitch showNext, showTotal, showNote, showObs, recordCountdown, endWarning;
         private readonly NumberBox warningSeconds, freeSeconds;
@@ -43,7 +45,7 @@ public sealed partial class MainWindow
         internal TimerSettingsEditor(MainWindow owner)
         {
             this.owner = owner;
-            var prefs = owner.settings.Timer;
+            var prefs = owner.liveModel.Preferences.Timer;
             string T(string key) => owner.localization.Text(key);
             size.Items.Add(T("Compact"));
             size.Items.Add(T("Large"));
@@ -84,10 +86,15 @@ public sealed partial class MainWindow
             var scroll = new ScrollViewer { Content = Sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 MaxHeight = Math.Max(185, Math.Min(620, owner.root.ActualHeight - 185)) };
             Dialog = owner.Dialog("Timer settings", scroll);
-            Dialog.PrimaryButtonClick += (_, args) => args.Cancel = !Apply();
-            FreeStart.Click += (_, _) =>
+            Dialog.PrimaryButtonClick += async (_, args) =>
             {
-                if (!owner.CanStartFreeTimer || !Apply()) return;
+                var deferral = args.GetDeferral();
+                try { args.Cancel = !await ApplyAsync(); }
+                finally { deferral.Complete(); }
+            };
+            FreeStart.Click += async (_, _) =>
+            {
+                if (!owner.CanStartFreeTimer || !await ApplyAsync() || !owner.CanStartFreeTimer) return;
                 StartRequested = true;
                 Dialog.Hide();
             };
@@ -112,27 +119,29 @@ public sealed partial class MainWindow
             return box;
         }
 
-        private bool Apply()
+        private async Task<bool> ApplyAsync()
         {
-            var previous = owner.settings.Timer;
+            if (saving) return false;
+            saving = true;
+            var previous = owner.liveModel.Preferences.Timer;
             try
             {
                 int warn = ReadSeconds(warningSeconds);
                 if (warn > warningSeconds.Maximum) throw new ArgumentException("Enter a whole number of seconds.");
                 var draft = new TimerSettings(size.SelectedIndex == 1, showNext.IsOn, showTotal.IsOn,
                     showNote.IsOn, showObs.IsOn, recordCountdown.IsOn, endWarning.IsOn, warn, ReadSeconds(freeSeconds));
-                owner.settings.Timer = draft;
-                LocalSettings.Save(owner.settings);
+                await owner.liveModel.SaveTimerAsync(draft, owner.lifetime.Token);
             }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            catch (OperationCanceledException) when (owner.closed) { return false; }
+            catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                owner.settings.Timer = previous;
                 error.Text = owner.localization.Text(ex.Message);
                 error.Visibility = Visibility.Visible;
                 return false;
             }
-            if (owner.timerWindow is { } window && previous.Large != owner.settings.Timer.Large)
-                owner.timerFace?.ApplySize(window, owner.settings.Timer.Large);
+            finally { saving = false; }
+            if (owner.timerWindow is { } window && previous.Large != owner.liveModel.Preferences.Timer.Large)
+                owner.timerFace?.ApplySize(window, owner.liveModel.Preferences.Timer.Large);
             owner.RefreshPlayback();
             return true;
         }

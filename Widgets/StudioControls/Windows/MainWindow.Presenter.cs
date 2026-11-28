@@ -250,7 +250,7 @@ public sealed partial class MainWindow
 
         internal void Present(string activity)
         {
-            var prefs = owner.settings.Timer;
+            var prefs = owner.liveModel.Preferences.Timer;
             var player = owner.player;
             int count = owner.RecordingCueSeconds;
             bool activeStep = count == 0 && owner.PlaybackActive && player.Current != null;

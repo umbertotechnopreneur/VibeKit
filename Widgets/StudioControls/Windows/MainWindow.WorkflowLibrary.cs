@@ -23,7 +23,7 @@ public sealed partial class MainWindow
                     continue;
                 }
             }
-            else { workflowId = manager.Workflow.Id; RefreshWorkflowEditor(); }
+            else { liveModel.SelectWorkflow(manager.Workflow.Id); RefreshWorkflowEditor(); }
             break;
         }
     }

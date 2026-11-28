@@ -16,12 +16,12 @@ public sealed partial class MainWindow
         if (!UiSmoke.Enabled || timerFace == null || timerWindow == null)
             throw new InvalidOperationException("An isolated presenter window is required.");
         await timerFace.VerifyTimeExtensionAsync();
-        var prior = settings.Timer;
-        settings.Timer = prior with { Large = true, ShowNote = true, WarningSeconds = 12 };
-        LocalSettings.Save(settings);
-        if (LocalSettings.Load(out _).Timer != settings.Timer || MinuteClock(7) != "00:07" || MinuteClock(-4) != "+00:04")
+        var prior = liveModel.Preferences.Timer;
+        await liveModel.SaveTimerAsync(prior with { Large = true, ShowNote = true, WarningSeconds = 12 }, lifetime.Token);
+        var persisted = SettingsStore.Load<StudioPreferences>(Path.Combine(LocalSettings.DirectoryPath, "studio-preferences.json"));
+        if (persisted.Timer != liveModel.Preferences.Timer || MinuteClock(7) != "00:07" || MinuteClock(-4) != "+00:04")
             throw new InvalidOperationException("Timer preferences or the minute display did not round-trip.");
-        settings.Timer = prior;
+        await liveModel.SaveTimerAsync(prior, lifetime.Token);
         if (UiSmoke.PreviewDirectory is not { } directory) return;
 
         // Exercise the same presenter and playback controls as the shipped window, offline.
@@ -33,7 +33,7 @@ public sealed partial class MainWindow
             [scene, detail, new WorkflowStep(WorkflowLibrary.NewId(), "Thank you", 10)]);
         foreach (bool large in new[] { false, true })
         {
-            settings.Timer = prior with { Large = large, WarningSeconds = 25 };
+            await liveModel.SaveTimerAsync(prior with { Large = large, WarningSeconds = 25 }, lifetime.Token);
             player.Start(flow, live: false);
             timerFace.ApplySize(timerWindow, large);
             RefreshPlayback();
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         {
             editor.Dialog.Hide();
             await closing;
-            settings.Timer = prior;
+            await liveModel.SaveTimerAsync(prior, lifetime.Token);
         }
     }
 

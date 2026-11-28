@@ -21,13 +21,12 @@ public sealed partial class MainWindow
     private readonly Grid emptySequence = new() { MinHeight = 58, ColumnSpacing = 10 };
     private readonly ContentControl paletteSurface = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private WorkflowLibrary? workflowLibrary => liveModel.Library;
-    private string? workflowId, savedProjectForm;
     private bool editingLibrary, workflowDialogOpen;
     private (string Kind, string Value)? internalDrag;
 
     private static string LibraryPath => Path.Combine(LocalSettings.DirectoryPath, "workflows.json");
-    private WorkflowProject? CurrentProject => workflowLibrary?.Projects.FirstOrDefault(project => project.Id == workflowLibrary.ActiveProjectId);
-    private Workflow? CurrentWorkflow => CurrentProject?.Workflows.FirstOrDefault(flow => flow.Id == workflowId);
+    private WorkflowProject? CurrentProject => liveModel.ActiveProject;
+    private Workflow? CurrentWorkflow => liveModel.ActiveWorkflow;
     private string CurrentAssetsDirectory => CurrentProject is { } project && project.Id != WorkflowLibrary.DefaultProjectId
         ? Path.Combine(LocalSettings.DirectoryPath, "Projects", project.Id, "Cards") : LocalSettings.AssetsPath;
 
@@ -214,7 +213,7 @@ public sealed partial class MainWindow
 
     private async Task<bool> CanLeaveProjectAsync()
     {
-        if (savedProjectForm == System.Text.Json.JsonSerializer.Serialize(ReadProject())) return true;
+        if (displayedProjectBaseline == System.Text.Json.JsonSerializer.Serialize(ReadProject())) return true;
         var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = localization.Text("Discard unsaved card changes?"),
             PrimaryButtonText = localization.Text("Discard"), CloseButtonText = localization.Text("Cancel"),
             DefaultButton = ContentDialogButton.Close, RequestedTheme = root.RequestedTheme };
@@ -242,7 +241,7 @@ public sealed partial class MainWindow
             bool changed = workflowLibrary?.ActiveProjectId != proposed.ActiveProjectId;
             await liveModel.SaveLibraryAsync(proposed, lifetime.Token);
             if (closed) return false;
-            workflowId = selectedFlow ?? (changed ? null : workflowId);
+            if (changed || selectedFlow is not null) liveModel.SelectWorkflow(selectedFlow);
             workflowMessage.Text = "";
             if (changed)
             {
@@ -373,8 +372,7 @@ public sealed partial class MainWindow
     private void RefreshWorkflowEditor()
     {
         var project = CurrentProject;
-        var flow = CurrentWorkflow ?? project?.Workflows.FirstOrDefault();
-        workflowId = flow?.Id;
+        var flow = CurrentWorkflow;
         projectName.Text = project?.Name ?? "";
         workflowName.Text = flow?.Name ?? "";
         timeline.Children.Clear();

@@ -93,7 +93,7 @@ public sealed partial class MainWindow
             timerFace = null;
         };
         window.Activate();
-        face.ApplySize(window, settings.Timer.Large);
+        face.ApplySize(window, liveModel.Preferences.Timer.Large);
         UpdateWorkflowControls();
         RefreshPlayback();
     }
@@ -283,6 +283,8 @@ public sealed partial class MainWindow
         if (!UiSmoke.Enabled) throw new InvalidOperationException("Isolated verification required.");
         navigation.SelectedItem = workflowPage;
         root.UpdateLayout();
+        await UiSmoke.WaitForAsync(() => ReferenceEquals(navigation.Content, workflowPage.Tag) &&
+            libraryButton.IsLoaded && libraryButton.ActualWidth > 0);
         await InsertStepAsync("Intro", 0);
         await InsertStepAsync("Thank you", 1);
         var flow = CurrentWorkflow!;
@@ -295,6 +297,8 @@ public sealed partial class MainWindow
             !saved.Projects.Single().Workflows.Single().Steps.Select(step => step.Scene)
             .SequenceEqual(new[] { "Intro", "Thank you" }))
             throw new InvalidOperationException("The workflow editor did not preserve the sequence.");
+        if (UiSmoke.PreviewDirectory is { } directory)
+            await SaveElementAsync(root, directory, "workflow-editor.png");
         var libraryDialog = new LibraryDialog(this, saved, saved.Projects.Single(), saved.Projects.Single().Workflows.Single());
         await UiSmoke.CheckLibraryDialogAsync(libraryDialog.Dialog, localization, () => libraryDialog.Draft);
         await StartWorkflowAsync(false);

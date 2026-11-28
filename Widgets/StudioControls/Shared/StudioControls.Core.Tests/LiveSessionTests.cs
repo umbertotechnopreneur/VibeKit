@@ -61,12 +61,19 @@ internal static class LiveSessionTests
     {
         var model = new StudioLiveModel();
         if (model.Commands().CanCommand) throw new Exception("Offline commands must be unavailable.");
-        model.Observe(new StudioStatus { IsRecording = true,
-            AudioAvailable = new Dictionary<string, bool> { ["Mic/Aux"] = true } });
+        var recording = new StudioStatus { IsRecording = true,
+            AudioAvailable = new Dictionary<string, bool> { ["Mic/Aux"] = true, ["Unknown mute state"] = true },
+            AudioMutes = new Dictionary<string, bool> { ["Mic/Aux"] = false } };
+        model.Observe(recording);
         if (model.Commands(commandBusy: true) is not { CanStop: true, CanTakeOver: true, CanCommand: false })
             throw new Exception("Stop must remain available while a command is in flight.");
         if (!model.Commands().CanMute("Mic/Aux") || model.Commands().CanMute("Unknown input"))
             throw new Exception("Audio controls must reflect OBS capabilities.");
+        if (model.Commands().CanMute("Unknown mute state"))
+            throw new Exception("A known input with unknown mute state cannot be toggled.");
+        model.Observe(recording with { IsFresh = false });
+        if (model.Commands().CanPause || model.Commands().CanMute("Mic/Aux") || !model.Commands().CanStop)
+            throw new Exception("Stale status must preserve Stop while disabling both toggles.");
         model.TryRequestStop();
         if (model.Commands() is not { CanStop: false, CanStart: false, CanCommand: false, CanTakeOver: false })
             throw new Exception("Ordinary commands must yield to a pending Stop.");

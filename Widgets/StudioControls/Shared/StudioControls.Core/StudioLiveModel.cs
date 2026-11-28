@@ -13,7 +13,7 @@ public sealed record StudioLiveSnapshot(StudioStatus? Status, bool CanStop, bool
 
 // Each controller owns one session. Native dispatchers serialize player edits and snapshots.
 // Stop intent is reserved synchronously, before a worker can wait for OBS or send a request.
-public sealed class StudioLiveModel
+public sealed partial class StudioLiveModel
 {
     private readonly object gate = new();
     private StudioStatus? status;
@@ -66,6 +66,16 @@ public sealed class StudioLiveModel
         (phase != StopPhase.Uncertain || status.IsFresh);
 
     private static readonly IReadOnlyDictionary<string, bool> NoAudio = new Dictionary<string, bool>();
+    private IReadOnlyDictionary<string, bool> confirmedAudio = NoAudio;
+
+    private void UpdateStatus(StudioStatus value)
+    {
+        status = value;
+        confirmedAudio = value is { ConnectionAvailable: true, IsFresh: true }
+            ? value.AudioAvailable.Where(input => input.Value && value.AudioMutes.ContainsKey(input.Key))
+                .ToDictionary(input => input.Key, _ => true, StringComparer.Ordinal)
+            : NoAudio;
+    }
 
     public LiveCommands Commands(bool connecting = false, bool commandBusy = false,
         bool takeoverPending = false, bool countdownPending = false)
@@ -75,9 +85,9 @@ public sealed class StudioLiveModel
             bool connected = !connecting && status?.ConnectionAvailable == true;
             bool takeover = connected && !Pending && !takeoverPending;
             bool ready = takeover && !commandBusy;
-            return new(ready, ready && !countdownPending && status is { IsRecording: false, IsFresh: true },
-                ready && status?.IsRecording == true, connected && CanStop, takeover,
-                status?.AudioAvailable ?? NoAudio);
+            return new(ready, ready && !countdownPending && status is { IsRecording: false, IsPaused: false, IsFresh: true },
+                ready && status is { IsRecording: true, IsFresh: true }, connected && CanStop, takeover,
+                status?.IsFresh == true ? confirmedAudio : NoAudio);
         }
     }
 
@@ -99,7 +109,7 @@ public sealed class StudioLiveModel
                 phase = StopPhase.Idle;
                 savedPath = null;
             }
-            status = value;
+            UpdateStatus(value);
         }
     }
 
@@ -136,7 +146,7 @@ public sealed class StudioLiveModel
     {
         lock (gate)
         {
-            status = result;
+            UpdateStatus(result);
             // A successful StopRecord reply remains authoritative if its follow-up status read failed.
             phase = result.ActionSucceeded || (result.IsFresh && !result.IsRecording) ? StopPhase.Confirmed : StopPhase.Uncertain;
             savedPath = phase == StopPhase.Confirmed ? result.OutputPath : null;

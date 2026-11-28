@@ -4,6 +4,8 @@ using VibeKit.StudioControls.Core;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("shared timer and screen slot edits across sessions", OperationalPreferencesTests.Persistence),
+    ("shared active workflow selection survives removal", OperationalPreferencesTests.ActiveSelection),
     ("both editors protect the same library revision", LiveSessionTests.SharedLibraryRevisions),
     ("live command availability and priority", LiveSessionTests.CommandAvailability),
     ("Stop overtakes a pending scene update and ignores double clicks", LiveSessionTests.StopDuringSceneChange),
@@ -399,7 +401,10 @@ internal static class Tests
     {
         var obs = new FakeObs();
         var service = new StudioService(obs);
-        Check((await service.SetRecordingAsync(false)).OutputPath == "synthetic-recording.mkv");
+        var stopped = await service.SetRecordingAsync(false);
+        Check(stopped.OutputPath == "synthetic-recording.mkv" && stopped.StopReplyMilliseconds >= 0);
+        Check(stopped.ActionSucceeded && !stopped.IsRecording && !stopped.IsFresh);
+        Check(obs.Requests.Select(request => request.Type).SequenceEqual(["StopRecord"]));
         obs.Handle = (type, _) => type == "GetRecordStatus" ? throw new ObsConnectionException("synthetic disconnect") : null;
         StudioStatus status = await service.SetAudioMutedAsync("Mic/Aux", true);
         Check(status.OutputPath is null && status.AudioMutes["Mic/Aux"] && status.ActionSucceeded);

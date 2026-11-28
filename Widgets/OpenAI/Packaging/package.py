@@ -161,12 +161,12 @@ def deb_package(payload, output):
     files["usr/share/applications/biz.umbertogiacobbi.OpenAIUsage.desktop"] = (desktop.encode(), 0o644)
     files["usr/share/icons/hicolor/512x512/apps/biz.umbertogiacobbi.OpenAIUsage.png"] = ((ROOT/"Branding/app-icon-512.png").read_bytes(), 0o644)
     files["usr/share/doc/openai-usage/README.md"] = ((ROOT / "README.md").read_bytes(), 0o644)
-    files["usr/share/doc/openai-usage/copyright"] = (b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: OpenAI Usage\n\nFiles: *\nCopyright: 2026 Umberto Giacobbi\nLicense: Proprietary\n Private local build. Third-party components retain their own licenses;\n see /usr/lib/openai-usage/licenses.\n", 0o644)
+    files["usr/share/doc/openai-usage/copyright"] = (b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: OpenAI Usage\n\nFiles: *\nCopyright: 2026 Umberto Giacobbi\nLicense: Proprietary\n Third-party components retain their own licenses;\n see /usr/lib/openai-usage/licenses.\n", 0o644)
     installed_size = sum(len(data) for data, _ in files.values())//1024+1
     control = f"""Package: openai-usage
 Version: {VERSION}-1
 Architecture: amd64
-Maintainer: OpenAI Usage local builds <noreply@example.invalid>
+Maintainer: Umberto Giacobbi <12001165+umbertotechnopreneur@users.noreply.github.com>
 Section: utils
 Priority: optional
 Installed-Size: {installed_size}

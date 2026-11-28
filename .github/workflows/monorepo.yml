@@ -47,6 +47,7 @@ on:
           - openai-usage
           - desktop-ripple
           - retro-terminal
+          - vignette
           - studio-controls
 
 permissions:
@@ -123,6 +124,11 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.projects), 'retro-terminal')
     uses: ./.github/workflows/ci-retro-terminal.yml
 
+  vignette:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'vignette')
+    uses: ./.github/workflows/ci-vignette.yml
+
   studio-controls:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'studio-controls')
@@ -131,7 +137,7 @@ jobs:
   required:
     name: VibeKit CI required
     if: always()
-    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, studio-controls]
+    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, studio-controls]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every selected pipeline to succeed

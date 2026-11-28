@@ -14,7 +14,7 @@ Two native desktop clients in VibeKit:
 - **Linux:** Python / GTK 4 / libadwaita, one compact native window surface. Follows the GNOME 50 design, with compatible theme colors for libadwaita 1.5+ on Ubuntu 24.04 and newer.
 - **Shared:** C# / .NET 10 account reader and analytics. Both clients use the same calculations and settings schema.
 
-The widget shows the selected allowance remaining, **Remaining Credits**, **Estimated time remaining**, **Resets available**, and the first scheduled reset. Select the reset count to see voucher expiration dates. The countdown and full reset date alternate every 10 seconds in the chosen reporting time zone. Turn on **Enable usage details bar** in Settings to show the toolbar button for a second row with allowances and the reset forecast side by side. Preferences and About open in separate native windows. On Windows, Preferences uses desktop acrylic and stays above the widget, outside the taskbar and Alt+Tab. About keeps the watchdog and log location under **Technical details**.
+The widget shows the selected allowance remaining, **Remaining Credits**, **Estimated time remaining**, **Resets available**, and the first scheduled reset. On GTK, select the reset count to see voucher expiration dates. The countdown and full reset date alternate every 10 seconds in the chosen reporting time zone. Turn on **Enable usage details bar** in Settings to show the toolbar button for a second row with allowances and the reset forecast side by side. Preferences and About open in separate native windows. On Windows, Preferences uses desktop acrylic and stays above the widget, outside the taskbar and Alt+Tab. About keeps the watchdog and log location under **Technical details**.
 
 The shared generated icon is used by the executable, window/header, About, Start/app-menu entries and packages. Metrics use monospace typography. Text gradients use the system accent and adjust their lightness to the system theme: native WinUI gradient brushes on Windows and native Pango/Cairo snapshots on GTK. Toolbar controls show only their icons at rest.
 
@@ -42,7 +42,7 @@ Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). Th
 
 - The close button asks whether to exit, minimize to the notification area or cancel. Polling and memory protection continue while hidden.
 - Left-click the tray icon to reopen. Right-click offers Open, About, Settings, the owner's website, the VibeWare manifesto and Exit. Website actions open the browser only when explicitly clicked.
-- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. Drag empty space to move the widget. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. **Remaining Credits Percentage** divides the current balance by the positive **Credit alert threshold** in Settings and caps the meter at 100%. It displays a dash if the threshold or balance is unavailable. On Windows, click usage, the estimate, the first scheduled reset or the countdown to open ChatGPT usage settings in your browser. On GTK, the compositor move gesture excludes buttons.
+- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. On Windows, drag any part of the floating widget except its menu button, including labels and counters. The menu offers compact mode, auto size for a floating widget, and an expandable dock section for the top, bottom, left or right screen edge. Tiles are centered when space is available; a docked window has square corners at the screen edge and rounded corners toward the desktop. The widget remembers its display, floating position, dock edge and compact mode. If the saved display is unavailable, it uses the primary display; a floating widget starts near its upper-left corner. On GTK, the compositor move gesture excludes buttons. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. **Remaining Credits Percentage** divides the current balance by the positive **Credit alert threshold** in Settings and caps the meter at 100%. It displays a dash if the threshold or balance is unavailable.
 - Windows uses a native Shell notification icon and menu; no Windows Forms or browser UI is added. Toolbar glyphs retain theme-aware foregrounds even when pressed/selected. The taskbar/shortcut use an explicit app identity.
 - Ubuntu uses the native StatusNotifierItem/DBusMenu protocol. The desktop must provide a compatible tray host (as supplied by Ubuntu's indicator integration). If absent, the app leaves its window accessible and disables the hide-to-tray option. No desktop extension is installed automatically. Native GNOME tray execution is not verified in this environment.
 
@@ -129,7 +129,7 @@ $imports = & .\Prepare-Imports.ps1
 
 Preparation downloads official dependencies and explicitly scans the imported archives and extracted files. It returns an in-memory verification object for the current build; do not serialize or export it. Build scripts validate this transient object and the unchanged staged files before using them. Builds and tests never start antivirus scans. Cleanup removes generated outputs and local dependency caches; a later build starts a fresh preparation session.
 
-Build only the unsigned Windows MSI with the following commands.
+Build only the Windows MSI with these commands. The local channel signs the MSI and application with the VibeWare development certificate. Use `-Channel public` for the unsigned public MSI.
 
 ```powershell
 $imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly
@@ -145,7 +145,7 @@ $imports = & .\Packaging\Prepare-Packaging.ps1
 & .\Packaging\Build-Installers.ps1 -Imports $imports
 ```
 
-The packaging workflow forces source rebuilds, checks the compiled version, runs behavioral checks and validates the MSI and Debian packages. WiX 5.0.2 is staged from NuGet. Each build puts its packages in a timestamped directory under `artifacts/installers/` and preserves earlier outputs. An explicit clean removes all generated files:
+The packaging workflow forces source rebuilds, checks the compiled version, runs behavioral checks and validates the MSI and Debian packages. WiX 5.0.2 is staged from NuGet. The default output keeps the current MSI in `artifacts/installers/local/windows-x64/` and the current Debian package in `artifacts/installers/local/linux-amd64/`. Public packages use a separate channel directory. An explicit clean removes all generated files:
 
 ```powershell
 & .\Packaging\Clean-BuildOutputs.ps1

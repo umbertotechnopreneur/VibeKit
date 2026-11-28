@@ -23,6 +23,19 @@ public record ResetDisplay(string Heading, string Value, string Detail, long Res
 public record AllowanceDisplay(double Remaining, long? ResetsAt, string? ResetCompact);
 public record ResetForecastDisplay(string Message, bool Warning);
 
+public sealed record WindowPlacement(string MonitorId, int X, int Y, int Width, int Height)
+{
+    public (int X, int Y, int Width, int Height) Fit(int areaX, int areaY, int areaWidth, int areaHeight, bool fallback)
+    {
+        int width = Math.Clamp(Width, 1, Math.Max(1, areaWidth));
+        int height = Math.Clamp(Height, 1, Math.Max(1, areaHeight));
+        long x = (long)areaX + (fallback ? 24 : X);
+        long y = (long)areaY + (fallback ? 24 : Y);
+        return ((int)Math.Clamp(x, areaX, (long)areaX + areaWidth - width),
+            (int)Math.Clamp(y, areaY, (long)areaY + areaHeight - height), width, height);
+    }
+}
+
 public sealed class WidgetSettings
 {
     public string CodexPath { get; set; } = "codex";
@@ -30,6 +43,8 @@ public sealed class WidgetSettings
     public string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
     public bool AlwaysOnTop { get; set; }
     public string? DockPosition { get; set; }
+    public WindowPlacement? WindowPlacement { get; set; }
+    public bool CompactMode { get; set; }
     public bool ShowInTaskbar { get; set; } = true;
     public bool BigSize { get; set; }
     public int WindowOpacityPercent { get; set; } = 100;
@@ -52,8 +67,8 @@ public sealed class WidgetSettings
         _ = TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
         if (LabelPosition is not ("above" or "below" or "hidden"))
             throw new ArgumentException("Choose whether field labels appear above, below, or are hidden.");
-        if (DockPosition is not (null or "top" or "bottom"))
-            throw new ArgumentException("Choose top, bottom, or a floating widget.");
+        if (DockPosition is not (null or "top" or "bottom" or "left" or "right"))
+            throw new ArgumentException("Choose a screen edge or a floating widget.");
         if (CreditsAlertThreshold is < 0)
             throw new ArgumentException("Choose a nonnegative credits alert threshold.");
     }

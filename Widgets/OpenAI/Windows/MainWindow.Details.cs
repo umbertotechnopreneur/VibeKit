@@ -35,6 +35,11 @@ public sealed partial class MainWindow
             }
         }
         detailsOpen = open;
+        if (settings.CompactMode != IsCompact)
+        {
+            UpdateSettings(next => next.CompactMode = IsCompact);
+            return;
+        }
         RefreshMenuState();
         ApplySize();
     }

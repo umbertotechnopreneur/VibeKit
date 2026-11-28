@@ -43,7 +43,7 @@ $imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly
 & .\Packaging\Build-WindowsDistribution.ps1 -Imports $imports
 ```
 
-The MSI comes from a current source publish and includes Windows App SDK components and dependency notices. Output filenames include a build timestamp so prior packages are preserved. Build staging and imports are retained for manual cleanup. This Windows-only packaging command checks the MSI requirements but does not run the behavioral test suite.
+The MSI comes from a current source publish and includes Windows App SDK components and dependency notices. The builder keeps the current MSI in `artifacts/installers/local/windows-x64/` or the equivalent public channel. It removes its staging directory after the build. Dependency imports remain available for explicit cleanup. This Windows-only packaging command checks the MSI requirements but does not run the behavioral test suite.
 
 On Linux, build only the Debian package with `bash Packaging/Build-Debian.sh`.
 
@@ -56,7 +56,7 @@ $imports = & .\Packaging\Prepare-Packaging.ps1
 
 Preparation downloads official NuGet runtime/tool imports and explicitly scans their archives and extracted files with Defender before use. It returns a verification object kept only in the current PowerShell execution. Pass it directly to the builder; never export it to disk. No scan report, antivirus history, hash inventory or persistent verification manifest is written.
 
-Building verifies the transient import state, forces source rebuilds, checks the compiled application version, runs behavioral checks and validates both packages. Each combined build writes its MSI and Debian package to a new timestamped directory under `artifacts/installers/`. Builds and installer execution do not start antivirus scans. Generated dependencies, staging and outputs are retained for manual cleanup. No old application binary is reused.
+Building verifies the transient import state, forces source rebuilds, checks the compiled application version, runs behavioral checks and validates both packages. A combined build updates the current MSI and Debian package under `artifacts/installers/<channel>/windows-x64/` and `artifacts/installers/<channel>/linux-amd64/`. Builds and installer execution do not start antivirus scans. Run explicit cleanup for cached dependencies or to clear the entire output. No old application binary is reused.
 
 To remove everything generated, including the current installer pair:
 
@@ -68,7 +68,7 @@ Use `-WhatIf` to inspect that explicit cleanup first.
 
 The WiX compiler is staged temporarily as version 5.0.2; no global compiler installation or WiX 7 license settings are modified. Windows installers use deterministic component identities and a stable upgrade code. Debian packages use the documented ar/ustar format and include file checksums, dependency metadata and Unix file modes.
 
-The packages are local unsigned builds. Report package creation, Windows installation and native Ubuntu execution separately in the current task; do not retain historical validation or scan files. No native Ubuntu installation is claimed here.
+The Windows package and executable use the shared VibeWare development certificate in the local channel. Public Windows builds are unsigned. Report package creation, Windows installation and native Ubuntu execution separately in the current task; do not retain historical validation or scan files. No native Ubuntu installation is claimed here.
 
 > - **File name** `README.md`
 > - **Full path** `E:\vibekit\Widgets\OpenAI\Packaging\README.md`

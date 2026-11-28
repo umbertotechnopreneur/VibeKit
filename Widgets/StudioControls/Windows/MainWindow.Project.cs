@@ -84,6 +84,7 @@ public sealed partial class MainWindow
             values = new();
             projectNotice.Text = "The saved project could not be read. Defaults are shown; Apply explicitly replaces the saved project.";
         }
+        liveModel.SetProject(values);
         projectFields["Name"].Text = values.Name; projectFields["Eyebrow"].Text = values.Eyebrow;
         projectFields["Subtitle"].Text = values.Subtitle; projectFields["Description"].Text = values.Description;
         projectFields["Chapter"].Text = values.Chapter; projectFields["ChapterDescription"].Text = values.ChapterDescription;
@@ -118,6 +119,7 @@ public sealed partial class MainWindow
             values = await Task.Run(() => CardRenderer.Prepare(values, lifetime.Token, assetsDirectory), lifetime.Token);
             saved = true;
             if (closed) return;
+            liveModel.SetProject(values);
             logo.Text = values.Logo;
             savedProjectForm = JsonSerializer.Serialize(values);
             if (service is null || state?.ConnectionAvailable != true)

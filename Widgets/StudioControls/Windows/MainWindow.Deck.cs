@@ -208,9 +208,7 @@ public sealed partial class MainWindow
                     !status.AudioMutes.GetValueOrDefault("Mic/Aux"), token));
                 break;
             case "privacy" when deckLiveWorkflow && FreshDeckObs:
-                bool takeover = LiveCheckActive;
-                InterruptLivePlayback("Manual scene selection.");
-                await CommandAsync("scene", token => service!.SetSceneAsync("Privacy", token), takeover);
+                await SelectSceneAsync("Privacy");
                 break;
             case "stop" when deckLiveWorkflow && FreshDeckObs &&
                 state is { IsFresh: true, ConnectionAvailable: true, IsRecording: true }:

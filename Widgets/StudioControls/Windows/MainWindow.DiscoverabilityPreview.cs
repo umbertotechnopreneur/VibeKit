@@ -72,20 +72,20 @@ public sealed partial class MainWindow
                         if (hostPoint.X >= portPoint.X && Math.Abs(hostPoint.Y - portPoint.Y) < 2)
                             throw new InvalidOperationException("OBS endpoint fields overlap.");
                     }
-                    if (page == pages[2] || page == pages[3])
+                    if (page == pages[3] || page == pages[4])
                     {
                         var selector = FindPresetSelector(scroll) ?? throw new InvalidOperationException("Preset selector is missing.");
-                        string expected = localization.Text(page == pages[2] ? "Wide" : "Overview");
+                        string expected = localization.Text(page == pages[3] ? "Wide" : "Overview");
                         if (!Equals(selector.SelectionBoxItem, expected))
                             throw new InvalidOperationException($"The displayed preset did not switch to {localization.Language}.");
                     }
-                    if (page == pages[3])
+                    if (page == pages[4])
                     {
                         var groups = vignettes.Values.Select(pair => pair.Slider.TransformToVisual(root).TransformPoint(new(0, 0))).ToArray();
                         if (width == 1100 && groups.Select(point => Math.Round(point.X)).Distinct().Count() != groups.Length)
                             throw new InvalidOperationException("Wide vignette controls failed to form independent columns.");
                     }
-                    if (page == pages[4])
+                    if (page == pages[5])
                     {
                         var field = projectFields["Name"];
                         var caption = AutomationProperties.GetLabeledBy(field) as TextBlock

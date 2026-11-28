@@ -29,8 +29,10 @@ public sealed partial class MainWindow : Window
     private readonly PanelSettings settings;
     private ObsClient? client;
     private StudioService? service;
-    private StudioStatus? state;
-    private bool closed, syncing, commandBusy, rendering, cameraBusy, pollBusy, connecting, stopPending;
+    private readonly StudioLiveModel liveModel = new();
+    private StudioStatus? state => liveModel.Status;
+    private bool stopPending => liveModel.Snapshot.StopPending;
+    private bool closed, syncing, commandBusy, rendering, cameraBusy, pollBusy, connecting;
     private readonly Dictionary<string, Func<CancellationToken, Task>> pendingEffects = new();
     private readonly Dictionary<CameraProperty, int> pendingCamera = new();
     private IReadOnlyDictionary<CameraProperty, CameraValue> cameraValues = new Dictionary<CameraProperty, CameraValue>();
@@ -214,7 +216,7 @@ public sealed partial class MainWindow : Window
         IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, AlwaysShowHeader = false,
         IsPaneToggleButtonVisible = false
     };
-    private NavigationViewItem workflowPage = null!;
+    private NavigationViewItem workflowPage = null!, deskPage = null!;
 
     private void BuildNavigation()
     {
@@ -223,7 +225,8 @@ public sealed partial class MainWindow : Window
         var screenPage = Page("Screen", "\uE7F4", "Screen & vignettes", BuildEffects());
         var projectPage = Page("Project", "\uE8B7", "Project & cards", BuildProject());
         workflowPage = Page("Workflow editor", "\uE8FD", "Workflow", BuildWorkflow());
-        foreach (var page in new[] { connectionPage, workflowPage, cameraPage, screenPage, projectPage })
+        deskPage = Page("Live desk", "\uE768", "Live desk", BuildLiveDesk());
+        foreach (var page in new[] { connectionPage, workflowPage, deskPage, cameraPage, screenPage, projectPage })
             navigation.MenuItems.Add(page);
         navigation.SelectionChanged += (_, args) =>
         {
@@ -239,6 +242,7 @@ public sealed partial class MainWindow : Window
     {
         var transport = Column(8);
         transport.Children.Add(status);
+        transport.Children.Add(stopReceipt);
         transport.Children.Add(notice);
         notice.Visibility = Visibility.Collapsed;
         notice.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -252,7 +256,7 @@ public sealed partial class MainWindow : Window
         pause.Click += async (_, _) =>
         {
             bool hold = !(state?.IsPaused ?? false);
-            bool takeover = hold && LiveCheckActive;
+            bool takeover = hold && LiveCheckActive && AvailableCommands.CanTakeOver;
             if (hold) InterruptLivePlayback("Recording interrupted.");
             await CommandAsync("record.pause", token => service!.SetPausedAsync(hold, token), takeover);
         };
@@ -403,6 +407,7 @@ public sealed partial class MainWindow : Window
                 smokeTimer.Stop();
                 await VerifyDiscoverabilityUiAsync();
                 await VerifyWorkflowUiAsync();
+                await VerifyLiveDeskAsync();
                 UiSmoke.Complete();
             }
             catch (Exception error) { UiSmoke.Fail(error); }

@@ -6,7 +6,7 @@ namespace VibeKit.StudioControls.Windows;
 
 public sealed partial class MainWindow
 {
-    private readonly WorkflowPlayer player = new();
+    private WorkflowPlayer player => liveModel.Player;
     private readonly DispatcherTimer workflowClock = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly TextBlock inlineTimer = Text("");
     private readonly Button rehearse = new() { Content = "Rehearse" };
@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         RefreshPlayback();
     }
 
-    private async Task StartWorkflowAsync(bool useObs)
+    private async Task StartWorkflowAsync(bool useObs, bool checkOnly = false)
     {
         if (recordingCue is not null || CurrentWorkflow is not { Steps.Length: > 0 } flow || PlaybackActive || sendingScene || editingLibrary || workflowDialogOpen || rendering) return;
         CancellationToken token = lifetime.Token;
@@ -111,6 +111,9 @@ public sealed partial class MainWindow
                 playbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 token = playbackCancellation.Token;
                 lastConfirmedScene = null;
+                checkedFlow = flow;
+                missingStep = -1;
+                checkResult.Text = "Checking scenes…";
                 checkingScenes = true;
                 RefreshPlayback();
                 await obsGate.WaitAsync(token);
@@ -119,11 +122,14 @@ public sealed partial class MainWindow
                     token.ThrowIfCancellationRequested();
                     var available = await connected.GetWorkflowScenesAsync(token, flow.Steps.Select(step => step.Scene), flow.Steps.Select(step => step.Transition));
                     token.ThrowIfCancellationRequested();
-                    var missing = flow.Steps.Select(step => step.Scene).Distinct().Except(available).ToArray();
-                    if (missing.Length != 0) throw new InvalidOperationException(localization.Text("Missing scenes") + " · " + string.Join(", ", missing));
+                    missingStep = StudioLiveModel.FirstMissingStep(flow, available);
+                    if (missingStep >= 0)
+                        throw new InvalidOperationException(localization.Text("Missing scenes") + " · " + SceneTitle(flow.Steps[missingStep].Scene));
+                    checkResult.Text = "Workflow ready";
                 }
                 finally { obsGate.Release(); }
             }
+            if (checkOnly) return;
             player.Start(flow, useObs);
             deckRun++;
             deckLiveWorkflow = false;
@@ -131,10 +137,11 @@ public sealed partial class MainWindow
             ShowTimer();
             await AdvanceWorkflowAsync();
         }
-        catch (Exception) when (token.IsCancellationRequested) { }
+        catch (Exception) when (token.IsCancellationRequested) { checkedFlow = null; }
         catch (Exception error)
         {
             Diagnostics.Record("workflow.start", error);
+            checkResult.Text = localization.Text(error.Message);
             StopWorkflow(localization.Text(error.Message));
             if (error is ObsConnectionException) Offline(error);
         }
@@ -220,7 +227,7 @@ public sealed partial class MainWindow
         bool editable = workflowLibrary is not null && recordingCue is null && !PlaybackActive && !sendingScene && !editingLibrary && !rendering && !workflowDialogOpen;
         libraryButton.IsEnabled = targetButton.IsEnabled = paletteSurface.IsEnabled = editable;
         rehearse.IsEnabled = editable && CurrentWorkflow?.Steps.Length > 0;
-        live.IsEnabled = rehearse.IsEnabled && service is not null && state?.ConnectionAvailable == true && !stopPending && !connecting && !manualTakeoverPending && !commandBusy;
+        live.IsEnabled = rehearse.IsEnabled && service is not null && state?.ConnectionAvailable == true && AvailableCommands.CanCommand;
         apply.IsEnabled = editable;
         if (timerEditor is not null) timerEditor.FreeStart.IsEnabled = CanStartFreeTimer;
         bool active = PlaybackActive;
@@ -237,6 +244,7 @@ public sealed partial class MainWindow
         nextWorkflow.IsEnabled = running && player.Mode != WorkflowMode.Free;
         stopWorkflow.IsEnabled = PlaybackActive || recordingCue?.IsPending == true;
         timerFace?.UpdateTransport();
+        UpdateDeskControls();
     }
 
     private void RefreshPlayback()
@@ -265,6 +273,7 @@ public sealed partial class MainWindow
             summary += "  ·  " + localization.Text(service is null || state?.ConnectionAvailable != true || !state.IsFresh
                 ? "Check recording in OBS." : state.IsRecording ? "OBS is recording." : "OBS is not recording.");
         if (inlineTimer.Text != summary + "  ·  " + title + " " + digits) inlineTimer.Text = summary + "  ·  " + title + " " + digits;
+        RefreshDeskReadings();
         timerFace?.Present(mode);
         if (timerEditor is not null) timerEditor.FreeStart.IsEnabled = CanStartFreeTimer;
     }

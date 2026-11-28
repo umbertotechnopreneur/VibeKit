@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private readonly TextBlock workflowMessage = Text("");
     private readonly Grid emptySequence = new() { MinHeight = 58, ColumnSpacing = 10 };
     private readonly ContentControl paletteSurface = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private WorkflowLibrary? workflowLibrary;
+    private WorkflowLibrary? workflowLibrary => liveModel.Library;
     private string? workflowId, savedProjectForm;
     private bool editingLibrary, workflowDialogOpen;
     private (string Kind, string Value)? internalDrag;
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         { Diagnostics.Record("workflow.legacy", error); }
-        try { workflowLibrary = WorkflowLibrary.Load(LibraryPath, name); }
+        try { liveModel.LoadLibrary(LibraryPath, name); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException or InvalidDataException)
         {
             Diagnostics.Record("workflow.load", error);
@@ -239,10 +239,9 @@ public sealed partial class MainWindow
         UpdateWorkflowControls();
         try
         {
-            await proposed.SaveAsync(LibraryPath, lifetime.Token);
-            if (closed) return false;
             bool changed = workflowLibrary?.ActiveProjectId != proposed.ActiveProjectId;
-            workflowLibrary = proposed;
+            await liveModel.SaveLibraryAsync(proposed, lifetime.Token);
+            if (closed) return false;
             workflowId = selectedFlow ?? (changed ? null : workflowId);
             workflowMessage.Text = "";
             if (changed)

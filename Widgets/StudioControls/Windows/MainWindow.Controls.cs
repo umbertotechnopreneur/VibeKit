@@ -96,17 +96,12 @@ public sealed partial class MainWindow
             var icon = new FontIcon { Glyph = style.Glyph, FontFamily = new("Segoe Fluent Icons"), FontSize = 30 };
             content.Children.Add(icon);
             var labels = Column(6);
-            labels.Children.Add(new TextBlock { Text = definition.Title, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis });
+            labels.Children.Add(new TextBlock { Text = style.Name == "Privacy" ? "Hide video" : definition.Title, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis });
             labels.Children.Add(new TextBlock { Text = style.Subtitle, TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(labels, 1); content.Children.Add(labels);
             button.Content = content;
             AddSceneHelp(button, style, definition, "Select scene");
-            button.Click += async (_, _) =>
-            {
-                bool takeover = LiveCheckActive;
-                InterruptLivePlayback("Manual scene selection.");
-                await CommandAsync("scene", token => service!.SetSceneAsync(style.Name, token), takeover);
-            };
+            button.Click += async (_, _) => await SelectSceneAsync(style.Name);
             sceneTiles.Add(button);
             sceneButtons[style.Name] = button; sceneIcons[style.Name] = icon;
         }

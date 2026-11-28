@@ -11,6 +11,7 @@ namespace VibeKit.StudioControls.Windows;
 internal static class UiSmoke
 {
     public static bool Enabled { get; private set; }
+    internal static long StopFeedbackMilliseconds { get; set; }
     public static bool Passed { get; private set; }
     private static string? temporary;
     private static string ReportPath => Path.Combine(AppContext.BaseDirectory, "ui-smoke.txt");
@@ -37,7 +38,7 @@ internal static class UiSmoke
 
     public static void Complete()
     {
-        WriteReport("PASS: native WinUI window, themes, localization, connected storyboard, transition persistence, modal library edits, active step and detached rehearsal timer verified. No OBS connection, camera controller, enumeration or capture was created.");
+        WriteReport($"PASS: live desk preflight and Stop tested, synchronous Stop feedback in {StopFeedbackMilliseconds} ms; native WinUI window, themes, localization, connected storyboard, transition persistence, modal library edits, active step and detached rehearsal timer verified. No OBS connection, camera controller, enumeration or capture was created.");
         Passed = true;
     }
 

@@ -80,6 +80,23 @@ internal static class LiveSessionTests
         return Task.CompletedTask;
     }
 
+    internal static async Task RejectedStop()
+    {
+        var model = new StudioLiveModel();
+        model.Observe(new StudioStatus { IsRecording = true });
+        var obs = new FakeObs { Handle = (type, _) => type == "StopRecord"
+            ? throw new ObsRequestException(type, 504) : null };
+        if (!model.TryRequestStop()) throw new Exception("Expected to reserve Stop.");
+        try { await model.ExecuteRequestedStopAsync(new StudioService(obs), CancellationToken.None); }
+        catch (ObsRequestException)
+        {
+            if (model.Snapshot is not { StopPhase: StopPhase.Rejected, StopMessage: "Stop failed · check OBS",
+                SavedPath: null }) throw new Exception("An OBS rejection must be distinguished from an unsent Stop.");
+            return;
+        }
+        throw new Exception("Expected OBS to reject the command.");
+    }
+
     internal static Task DisconnectAfterSend()
     {
         var model = new StudioLiveModel();

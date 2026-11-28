@@ -12,6 +12,12 @@ public sealed partial class StudioLiveModel
             FinishStop(result);
             return result;
         }
+        catch (ObsRequestException)
+        {
+            // OBS answered with an explicit rejection. A command was sent and its outcome is known.
+            lock (gate) phase = StopPhase.Rejected;
+            throw;
+        }
         catch (Exception error)
         {
             // ObsClient wraps a timeout or disconnect after the send began with RequestSent=true.

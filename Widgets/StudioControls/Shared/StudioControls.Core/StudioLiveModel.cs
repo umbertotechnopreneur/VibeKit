@@ -1,6 +1,6 @@
 namespace VibeKit.StudioControls.Core;
 
-public enum StopPhase { Idle, Requested, Sent, Confirmed, Failed, Uncertain }
+public enum StopPhase { Idle, Requested, Sent, Confirmed, Failed, Rejected, Uncertain }
 
 public sealed record LiveCommands(bool CanCommand, bool CanStart, bool CanPause, bool CanStop,
     bool CanTakeOver, IReadOnlyDictionary<string, bool> AudioAvailable)
@@ -9,7 +9,25 @@ public sealed record LiveCommands(bool CanCommand, bool CanStart, bool CanPause,
 }
 
 public sealed record StudioLiveSnapshot(StudioStatus? Status, bool CanStop, bool StopPending,
-    StopPhase StopPhase, string? SavedPath, WorkflowStep? CurrentStep, WorkflowStep? NextStep, int RemainingSeconds);
+    StopPhase StopPhase, string? SavedPath, WorkflowStep? CurrentStep, WorkflowStep? NextStep, int RemainingSeconds)
+{
+    private StudioStatus? Fresh => Status is { IsFresh: true, ConnectionAvailable: true } ? Status : null;
+    public string? OnAirScene => Fresh?.SceneName;
+    public string MicrophoneMessage => Fresh is { } status && status.AudioAvailable.GetValueOrDefault("Mic/Aux") &&
+        status.AudioMutes.TryGetValue("Mic/Aux", out bool muted)
+            ? muted ? "Microphone muted" : "Microphone open" : "Microphone unavailable";
+
+    public string StopMessage => StopPhase switch
+    {
+        StopPhase.Requested => "Stop requested…",
+        StopPhase.Sent => "Stopping recording…",
+        StopPhase.Confirmed => "Recording stopped",
+        StopPhase.Failed => "Stop was not sent.",
+        StopPhase.Rejected => "Stop failed · check OBS",
+        StopPhase.Uncertain => "Stop outcome unknown · check OBS",
+        _ => ""
+    };
+}
 
 // Each controller owns one session. Native dispatchers serialize player edits and snapshots.
 // Stop intent is reserved synchronously, before a worker can wait for OBS or send a request.

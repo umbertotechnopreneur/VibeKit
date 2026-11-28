@@ -48,6 +48,7 @@ public sealed record StudioStatus
     public bool IsPaused { get; init; }
     public string Timecode { get; init; } = "";
     public string? OutputPath { get; init; }
+    public double? StopReplyMilliseconds { get; init; }
     public bool ConnectionAvailable { get; init; } = true;
     public bool IsFresh { get; init; } = true;
     public bool ActionSucceeded { get; init; }

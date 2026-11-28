@@ -35,7 +35,7 @@ and editable values must never pass through the presentation translator.
 - Explicit recording start/stop, pause/resume, microphone and desktop mute.
 - Screen-only zoom and horizontal/vertical framing, reset and three presets.
 - Independent screen/webcam/hardware vignette switches and intensity.
-- A Windows workflow editor with a scene sequence, timed steps, local rehearsal and OBS playback.
+- A workflow editor and live desk on Windows and Linux with a scene sequence, timed steps, offline rehearsal and OBS playback.
 - Webcam zoom, pan, tilt and framing presets through the platform's camera API.
 - Project name, eyebrow, subtitle, description, up to three displayed links,
   project logo, chapter/comparison labels, optional VibeWare branding and intro cue.
@@ -47,6 +47,15 @@ and editable values must never pass through the presentation translator.
 The application never starts OBS, recording or a recording resume automatically.
 Failed mutations are not replayed. Rendering cards leaves recording controls
 available; closing the controller does not stop or resume OBS.
+
+## Running a live session
+
+1. In the workflow editor, arrange the scenes and set each duration. Rehearse the sequence locally. Rehearsal uses the local clock and leaves OBS untouched.
+2. In OBS, select the collection and verify the capture sources and microphone. Connect Studio Controls. Use **Check workflow** to check the selected sequence against OBS. If a scene is missing, review the indicated step and repeat the check.
+3. Open **Live desk**. **On air** shows the scene confirmed by OBS. The next scene and timer follow the active workflow. Use **Hide video** to switch to the Privacy scene. The microphone keeps its current mute state, so check its indicator separately.
+4. To finish a recording, press **Stop and save** once. The desk acknowledges the request immediately, then shows the confirmed outcome and the file path when OBS supplies it. If the connection drops after dispatch, check the recording indicator in OBS. Reconnect to read current state before deciding whether another Stop is needed.
+
+The [shared model and command flow](Shared/README.md) describe ownership, deadlines and the difference between a pending request and a confirmed OBS action.
 
 ## Start on Linux
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace VibeKit.StudioControls.Core;
@@ -61,31 +62,40 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
 
     private async Task<StudioStatus> ChangeRecordingAsync(bool start, CancellationToken token)
     {
-        JsonElement response = await CallAsync(start ? "StartRecord" : "StopRecord", null, token).ConfigureAwait(false);
+        if (!start)
+        {
+            long dispatched = Stopwatch.GetTimestamp();
+            var reply = await CallAsync("StopRecord", null, token).ConfigureAwait(false);
+            double replyMs = Stopwatch.GetElapsedTime(dispatched).TotalMilliseconds;
+            string path = JsonRead.String(reply, "outputPath");
+            // The StopRecord reply is authoritative. Optional status reads can take seconds;
+            // leave scene and audio refresh to the next poll instead of delaying the receipt.
+            lastStatus = lastStatus with { IsRecording = false, IsPaused = false, Timecode = "",
+                IsFresh = false, ConnectionAvailable = true, Warnings = [], OutputPath = null, ActionSucceeded = false };
+            return lastStatus with { ActionSucceeded = true, OutputPath = string.IsNullOrWhiteSpace(path) ? null : path,
+                StopReplyMilliseconds = replyMs };
+        }
+
+        await CallAsync("StartRecord", null, token).ConfigureAwait(false);
         var warnings = new List<string>();
         bool transportFailed = false;
-        if (start)
+        try
         {
-            try
-            {
-                JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
-                if (JsonRead.String(scene, "currentProgramSceneName") == "Intro")
-                    await CallAsync("TriggerMediaInputAction", new
-                    {
-                        inputName = catalog.IntroSoundSource,
-                        mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"
-                    }, token).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (IsStatusFailure(exception))
-            {
-                transportFailed = exception is ObsConnectionException or OperationCanceledException;
-                warnings.Add("Recording started; the optional intro sound could not be restarted.");
-            }
+            JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
+            if (JsonRead.String(scene, "currentProgramSceneName") == "Intro")
+                await CallAsync("TriggerMediaInputAction", new
+                {
+                    inputName = catalog.IntroSoundSource,
+                    mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"
+                }, token).ConfigureAwait(false);
         }
-        string? outputPath = start ? null : JsonRead.String(response, "outputPath");
-        return await AfterActionAsync(start ? "Start recording" : "Stop recording",
-            state => state with { IsRecording = start, IsPaused = false }, token,
-            warnings, string.IsNullOrWhiteSpace(outputPath) ? null : outputPath, transportFailed).ConfigureAwait(false);
+        catch (Exception exception) when (IsStatusFailure(exception))
+        {
+            transportFailed = exception is ObsConnectionException or OperationCanceledException;
+            warnings.Add("Recording started; the optional intro sound could not be restarted.");
+        }
+        return await AfterActionAsync("Start recording", state => state with { IsRecording = true, IsPaused = false },
+            token, warnings, skipRefresh: transportFailed).ConfigureAwait(false);
     }
 
     public Task<StudioStatus> SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => RunAsync(async token =>

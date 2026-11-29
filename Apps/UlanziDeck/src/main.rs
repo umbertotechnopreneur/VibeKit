@@ -124,7 +124,7 @@ enum Command {
     Render {
         #[arg(long, default_value = "settings.json")]
         config: PathBuf,
-        #[arg(long, default_value = "dist/artwork")]
+        #[arg(long, default_value = "artifacts/artwork")]
         output: PathBuf,
         /// Restrict the export to one theme.
         #[arg(long, value_enum)]

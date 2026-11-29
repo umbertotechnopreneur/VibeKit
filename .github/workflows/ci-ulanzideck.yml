@@ -107,17 +107,17 @@ jobs:
       - name: Package native Linux Debian installer
         if: runner.os == 'Linux'
         run: CARGO_HOME="$HOME/.cargo" python3 scripts/ulanzi.py deb --binary target/${{ matrix.target }}/release/ulanzi-dock-vibeware
-          --output dist
+          --output artifacts
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.label }}
           path: |
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware-*.zip
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware-*.msi
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware-*.tar.gz
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware-*.sha256
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware_*.deb
-            Apps/UlanziDeck/dist/ulanzi-dock-vibeware_*.deb.sha256
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware-*.zip
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware-*.msi
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware-*.tar.gz
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware-*.sha256
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware_*.deb
+            Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware_*.deb.sha256
           if-no-files-found: error
     defaults:
       run:

@@ -61,7 +61,7 @@ def read_runtime(payload, executable, architecture, runtime_type="core"):
     return version
 
 
-def add_installer_ui(root, *, payload, executable, output, home_url, logo, architecture="x64", runtime_type="core"):
+def add_installer_ui(root, *, payload, executable, output, home_url, logo, architecture="x64", runtime_type="core", show_completion=False):
     """Add common dialogs and metadata, with a NetFx check for .NET apps."""
     package = root.find(WIX + "Package")
     scope = "Per-machine installation" if package.get("Scope") == "perMachine" else "Per-user installation"
@@ -115,4 +115,9 @@ def add_installer_ui(root, *, payload, executable, output, home_url, logo, archi
         for control, y in {"ProductLink": "75", "SupportLink": "93", "Status": "141",
                            "Progress": "160", "Divider": "174", "Cancel": "183"}.items():
             progress.find(f"{WIX}Control[@Id='{control}']").set("Y", y)
+    if not show_completion:
+        ui = dialogs.find(f"{WIX}Fragment/{WIX}UI")
+        ui.remove(ui.find(f"{WIX}Dialog[@Id='VibeWareInstalled']"))
+        sequence = ui.find(WIX + "InstallUISequence")
+        sequence.remove(sequence.find(f"{WIX}Show[@Dialog='VibeWareInstalled']"))
     root.extend(dialogs)

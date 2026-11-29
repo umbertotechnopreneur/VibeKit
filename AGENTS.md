@@ -4,6 +4,12 @@
 
 # VibeKit agent guidance
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 - Keep each application self-contained. Read its own `AGENTS.md` before changing it; project guidance may add more specific requirements.
 - Keep shared, project-independent shell utilities in `scripts/`; put application-specific commands in the application's `scripts/` and documentation in its `docs/`.
 - Preserve unrelated changes and never commit credentials, private data, local configuration, generated artifacts, or machine-specific paths.
@@ -15,6 +21,12 @@
 - Measure performance and investigate bottlenecks with checks suited to the project and hardware. Where warranted, use resource limits and proactive safeguards, including temporary suspension and recovery after sustained stability; keep thresholds and monitoring proportionate to the task.
 - Give users control of automatic behavior. Respect manual and emergency stops, explain protective actions, and provide useful status or notifications. Never automatically resume after an error when recovery cannot be established as safe.
 - Imported projects retain their existing histories and instructions. Their original CI workflows are reference material until explicitly adapted to the monorepo.
+
+## Generated build output
+
+- Put build and packaging output in each project's artifacts directory. A suite with a shared packager may use one artifacts directory with distinct product folders.
+- Keep the latest useful local deliverable for each product, platform, architecture and distribution channel, including different package formats. Keep Debug output in a reusable location instead of accumulating dated build folders.
+- Finish creating and validating a replacement before removing the prior deliverable in its scope. Preserve other channels and architectures, source files and user data. Remove disposable staging created by the current packaging run when it ends.
 
 ## Local Windows development signing
 

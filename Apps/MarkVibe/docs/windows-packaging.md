@@ -42,10 +42,11 @@ Use PowerShell 7, existing Node >=22.12, a stable .NET 10 SDK >=10.0.402 and Win
 ./scripts/package-windows.ps1 -Configuration Release -Architectures x64,arm64
 ```
 
-Each invocation writes the distribution under `artifacts/<build-id>/` and keeps
-staging under `artifacts/.work/<build-id>/`. The build ID includes configuration,
-version and a unique suffix. Existing build outputs are available for manual
-cleanup. Signed builds use the [shared Windows development certificate](../../../docs/windows-development-signing.md).
+Each invocation writes to **artifacts/<build-id>/**. It removes the temporary
+work for that invocation when packaging ends. The build ID includes the version,
+configuration and a unique suffix. When the new distribution is ready, newer
+validated builds replace older ones that cover the same package formats and
+architectures for the same signing and identity settings. Signed builds use the [shared Windows development certificate](../../../docs/windows-development-signing.md).
 The Windows account signs from `CurrentUser\My`. The distribution includes
 the public certificate.
 

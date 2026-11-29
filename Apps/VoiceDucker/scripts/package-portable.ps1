@@ -32,9 +32,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Dependency notice collection failed.' }
 New-Item -ItemType Directory -Force -Path (Join-Path $folder 'docs/releases') | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'docs/releases/0.2.0.md') -Destination (Join-Path $folder 'docs/releases')
 $zip = Join-Path $root "artifacts/VoiceDucker-$Runtime.zip"
-if (Test-Path -LiteralPath $zip) { throw "Refusing to overwrite an existing package: $zip" }
 & (Join-Path $root '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path (Join-Path $folder 'VoiceDucker.exe') -WhenConfigured
-Compress-Archive -Path (Join-Path $folder '*') -DestinationPath $zip
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $([System.IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+$stagedZip = Join-Path (Split-Path $zip -Parent) ('.' + [guid]::NewGuid() + '.tmp.zip')
+try {
+    Compress-Archive -Path (Join-Path $folder '*') -DestinationPath $stagedZip
+    $hash = (Get-FileHash -LiteralPath $stagedZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $([System.IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$stagedZip.sha256" -Encoding ascii
+    [IO.File]::Move($stagedZip, $zip, $true)
+    [IO.File]::Move("$stagedZip.sha256", "$zip.sha256", $true)
+}
+finally {
+    foreach ($file in @($stagedZip, "$stagedZip.sha256")) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    }
+}
 Write-Host "Package ready: $zip"

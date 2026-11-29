@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 # VBWR B
 #
 # Project: HelpMe
@@ -213,7 +213,8 @@ if ($Channel -eq 'Store' -and $Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$') {
     throw 'Store package versions must have a nonzero major version and end in .0.'
 }
 $minimumWindowsVersion = if ($Channel -eq 'Store') { '10.0.22000.0' } else { '10.0.19041.0' }
-if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+$defaultOutput = [string]::IsNullOrWhiteSpace($OutputDirectory)
+if ($defaultOutput) {
     $artifactChannel = if ($Channel -eq 'Store') { 'store' } else { 'debug' }
     $OutputDirectory = Join-Path $artifactsRoot "$artifactChannel\$Version\$Architecture"
 }
@@ -266,15 +267,19 @@ foreach ($tool in @($makeAppx) + @($signTool | Where-Object { $null -ne $_ })) {
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Required Windows SDK tool is missing: $tool" }
 }
 
-$stage = Join-Path $outputRoot 'payload'
-New-Item -ItemType Directory -Path $stage | Out-Null
-foreach ($file in $files) {
-    $target = Join-Path $stage ([IO.Path]::GetRelativePath($publishRoot, $file.FullName))
-    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-    Copy-Item -LiteralPath $file.FullName -Destination $target
-}
-New-PackageLogos (Join-Path $stage 'Assets')
-$manifest = @"
+. (Join-Path $PSScriptRoot '../artifacts.ps1')
+$stage = Resolve-HelpMeArtifactPath "artifacts/.work/msix/$([guid]::NewGuid().ToString('N'))"
+$ready = $false
+$outputCreated = $false
+try {
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    foreach ($file in $files) {
+        $target = Join-Path $stage ([IO.Path]::GetRelativePath($publishRoot, $file.FullName))
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        Copy-Item -LiteralPath $file.FullName -Destination $target
+    }
+    New-PackageLogos (Join-Path $stage 'Assets')
+    $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -315,34 +320,71 @@ $manifest = @"
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
 </Package>
 "@
-$manifestPath = Join-Path $stage 'AppxManifest.xml'
-[IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
-$packageFileName = if ($Unsigned) { "HelpMe-$Version-win-$Architecture.unsigned.msix" } else { "HelpMe-$Version-win-$Architecture.msix" }
-$packagePath = Join-Path $outputRoot $packageFileName
-Write-Host 'Validating and packing the prepared application.' -ForegroundColor Cyan
-Invoke-SdkCommand $makeAppx @('pack', '/d', $stage, '/p', $packagePath)
-if (-not $Unsigned) {
-    $signArguments = @('sign', '/fd', 'SHA256', '/s', 'My', '/sha1', $CertificateThumbprint)
-    if ($null -ne $TimestampServer) { $signArguments += @('/tr', $TimestampServer.AbsoluteUri, '/td', 'SHA256') }
-    $signArguments += $packagePath
-    Write-Host 'Signing with the selected current-user certificate and verifying the package.' -ForegroundColor Cyan
-    Invoke-SdkCommand $signTool $signArguments
-    Invoke-SdkCommand $signTool @('verify', '/pa', '/all', $packagePath)
+    $manifestPath = Join-Path $stage 'AppxManifest.xml'
+    [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
+    $packageFileName = if ($Unsigned) { "HelpMe-$Version-win-$Architecture.unsigned.msix" } else { "HelpMe-$Version-win-$Architecture.msix" }
+    $packagePath = Join-Path $outputRoot $packageFileName
+    Write-Host 'Validating and packing the prepared application.' -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $outputRoot | Out-Null
+    $outputCreated = $true
+    Invoke-SdkCommand $makeAppx @('pack', '/d', $stage, '/p', $packagePath)
+    if (-not $Unsigned) {
+        $signArguments = @('sign', '/fd', 'SHA256', '/s', 'My', '/sha1', $CertificateThumbprint)
+        if ($null -ne $TimestampServer) { $signArguments += @('/tr', $TimestampServer.AbsoluteUri, '/td', 'SHA256') }
+        $signArguments += $packagePath
+        Write-Host 'Signing with the selected current-user certificate and verifying the package.' -ForegroundColor Cyan
+        Invoke-SdkCommand $signTool $signArguments
+        Invoke-SdkCommand $signTool @('verify', '/pa', '/all', $packagePath)
+    }
+    $hash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
+    "$hash  $([IO.Path]::GetFileName($packagePath))" | Set-Content -LiteralPath (Join-Path $outputRoot 'SHA256SUMS.txt') -Encoding utf8NoBOM
+    [ordered]@{
+        packageName = $packageName
+        publisher = $packagePublisher
+        channel = $Channel
+        signed = -not $Unsigned
+        version = $Version
+        architecture = $Architecture
+        executionAlias = 'hm.exe'
+        minimumWindowsVersion = $minimumWindowsVersion
+        certificateThumbprint = if ($Unsigned) { $null } else { $CertificateThumbprint.ToUpperInvariant() }
+        file = [IO.Path]::GetFileName($packagePath)
+        sha256 = $hash
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outputRoot 'package.json') -Encoding utf8NoBOM
+    $packagedManifest = Join-Path $outputRoot 'AppxManifest.xml'
+    Copy-Item -LiteralPath $manifestPath -Destination $packagedManifest
+    $ready = $true
+    if ($defaultOutput -and $Channel -eq 'Debug') {
+        $debugRoot = Join-Path $artifactsRoot 'debug'
+        foreach ($previousVersion in Get-ChildItem -LiteralPath $debugRoot -Directory) {
+            $parsed = [version]'0.0.0.0'
+            if ($previousVersion.LinkType -or -not [version]::TryParse($previousVersion.Name, [ref]$parsed) -or $parsed -ge [version]$Version) {
+                continue
+            }
+            $previousOutput = Join-Path $previousVersion.FullName $Architecture
+            $metadataPath = Join-Path $previousOutput 'package.json'
+            if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf) -or
+                (Get-Item -LiteralPath $previousOutput -Force).LinkType -or
+                (Get-Item -LiteralPath $metadataPath -Force).LinkType) {
+                continue
+            }
+            try {
+                $previous = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json -AsHashtable
+            }
+            catch {
+                Write-Warning "Could not read previous MSIX metadata: $metadataPath"
+                continue
+            }
+            if ($previous.channel -eq $Channel -and $previous.architecture -eq $Architecture -and
+                $previous.publisher -eq $packagePublisher -and $previous.signed -eq (-not $Unsigned)) {
+                Remove-HelpMeArtifactPath $previousOutput
+            }
+        }
+    }
+    Write-Host "MSIX ready: $packagePath" -ForegroundColor Cyan
+    [pscustomobject]@{ PackagePath = $packagePath; ManifestPath = $packagedManifest; PackageName = $packageName; Version = $Version; Sha256 = $hash }
 }
-$hash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
-"$hash  $([IO.Path]::GetFileName($packagePath))" | Set-Content -LiteralPath (Join-Path $outputRoot 'SHA256SUMS.txt') -Encoding utf8NoBOM
-[ordered]@{
-    packageName = $packageName
-    publisher = $packagePublisher
-    channel = $Channel
-    signed = -not $Unsigned
-    version = $Version
-    architecture = $Architecture
-    executionAlias = 'hm.exe'
-    minimumWindowsVersion = $minimumWindowsVersion
-    certificateThumbprint = if ($Unsigned) { $null } else { $CertificateThumbprint.ToUpperInvariant() }
-    file = [IO.Path]::GetFileName($packagePath)
-    sha256 = $hash
-} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outputRoot 'package.json') -Encoding utf8NoBOM
-Write-Host "MSIX ready: $packagePath" -ForegroundColor Cyan
-[pscustomobject]@{ PackagePath = $packagePath; ManifestPath = $manifestPath; PackageName = $packageName; Version = $Version; Sha256 = $hash }
+finally {
+    Remove-HelpMeArtifactPath $stage
+    if ($outputCreated -and -not $ready) { Remove-HelpMeArtifactPath $outputRoot }
+}

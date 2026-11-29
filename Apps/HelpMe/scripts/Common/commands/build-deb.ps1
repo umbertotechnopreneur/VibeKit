@@ -25,15 +25,33 @@ if (-not $Runtime) {
 }
 $debArchitecture = if ($Runtime -eq 'linux-x64') { 'amd64' } else { 'arm64' }
 $version = Get-HelpMeSourceVersion
-if (-not $OutputDirectory) { $OutputDirectory = "artifacts/deb/$($Configuration.ToLowerInvariant())/$Runtime" }
+$defaultOutput = -not $OutputDirectory
+if ($defaultOutput) { $OutputDirectory = "artifacts/deb/$($Configuration.ToLowerInvariant())/$Runtime" }
 $output = Resolve-HelpMeArtifactPath $OutputDirectory
-$packageName = "helpme_${version}_${debArchitecture}.deb"
-$packagePath = Join-Path $output $packageName
-if (Test-Path -LiteralPath $packagePath) { throw 'Package already exists. Reuse it for installation or choose another output directory; do not change the version to bypass this check.' }
-if ((Test-Path -LiteralPath $output) -and @(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'Choose a fresh package output directory to preserve existing deliverables and failure evidence.' }
-$work = Join-Path $output 'work'
-if (Test-Path -LiteralPath $work) { throw 'Inspect and clean the previous task work directory before packaging.' }
-[IO.Directory]::CreateDirectory($work) | Out-Null
+$packageName = "helpme_$($version)_$($debArchitecture).deb"
+$finalPackage = Join-Path $output $packageName
+if (Test-Path -LiteralPath $finalPackage) { throw 'Package already exists. Reuse it for installation or choose another output directory; do not change the version to bypass this check.' }
+if (Test-Path -LiteralPath $output) {
+    $contents = @(Get-ChildItem -LiteralPath $output -Force)
+    $previousPackages = @($contents | Where-Object { $_.Name -match "^helpme_[0-9]+\.[0-9]+\.[0-9]+_$debArchitecture\.deb$" })
+    $unexpected = @($contents | Where-Object {
+        $_.PSIsContainer -or $_.LinkType -or ($_ -notin $previousPackages -and $_.Name -notin @('SHA256SUMS.txt', 'package.json'))
+    })
+    if ($contents.Count -and (-not $defaultOutput -or $unexpected.Count -or -not $previousPackages.Count)) {
+        throw 'Choose a fresh package output directory to preserve existing deliverables and failure evidence.'
+    }
+    foreach ($previousPackage in $previousPackages) {
+        $previousVersion = [version]($previousPackage.Name.Split('_')[1])
+        if ($previousVersion -ge [version]$version) {
+            throw "The default output already contains a current or newer package: $($previousPackage.Name)"
+        }
+    }
+}
+$work = Resolve-HelpMeArtifactPath "artifacts/.work/deb/$([guid]::NewGuid().ToString('N'))"
+$delivery = Join-Path $work 'delivery'
+$previousDelivery = Join-Path $work 'previous'
+[IO.Directory]::CreateDirectory($delivery) | Out-Null
+$packagePath = Join-Path $delivery $packageName
 $build = Join-Path $work 'build'
 $publish = Join-Path $work 'publish'
 $previousArtifacts = $env:ArtifactsPath
@@ -41,8 +59,8 @@ $previousUseArtifacts = $env:UseArtifactsOutput
 $env:UseArtifactsOutput = 'true'
 $env:ArtifactsPath = $build
 $staging = $null
+$keepBackup = $false
 $published = $false
-$validated = $false
 try {
     # A native temporary filesystem preserves Debian permissions even when the repository is on NTFS.
     $staging = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("helpme-deb-" + [guid]::NewGuid().ToString('N')))).FullName
@@ -103,15 +121,29 @@ Description: HelpMe console assistant ($Configuration)
     $identity = @(& dpkg-deb --field $packagePath Package Version Architecture)
     if ($LASTEXITCODE -ne 0 -or ($identity -join "`n") -cne "Package: helpme`nVersion: $version`nArchitecture: $debArchitecture") { throw 'Debian package identity verification failed.' }
     $hash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $packageName" | Set-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt') -Encoding utf8NoBOM
+    "$hash  $packageName" | Set-Content -LiteralPath (Join-Path $delivery 'SHA256SUMS.txt') -Encoding utf8NoBOM
     $revision = & git -C $repository rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot record package source commit.' }
     $dirty = @(& git -C $repository status --porcelain).Count -gt 0
     if ($LASTEXITCODE -ne 0) { throw 'Cannot determine source working-tree status.' }
     [ordered]@{ file = $packageName; version = $version; runtime = $Runtime; architecture = $debArchitecture; configuration = $Configuration; sha256 = $hash; sourceCommit = $revision; sourceDirty = $dirty } |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'package.json') -Encoding utf8NoBOM
-    $validated = $true
-    Write-Host "Created $packagePath"
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $delivery 'package.json') -Encoding utf8NoBOM
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $output)) | Out-Null
+    if (Test-Path -LiteralPath $output) { [IO.Directory]::Move($output, $previousDelivery) }
+    try {
+        [IO.Directory]::Move($delivery, $output)
+    }
+    catch {
+        if (Test-Path -LiteralPath $previousDelivery) {
+            try { [IO.Directory]::Move($previousDelivery, $output) }
+            catch {
+                $keepBackup = $true
+                throw "Could not restore the previous Debian package. Backup: $previousDelivery. $($_.Exception.Message)"
+            }
+        }
+        throw
+    }
+    Write-Host "Created $finalPackage"
 }
 finally {
     $cleanFailed = $false
@@ -121,7 +153,7 @@ finally {
     }
     $env:ArtifactsPath = $previousArtifacts
     $env:UseArtifactsOutput = $previousUseArtifacts
-    Remove-HelpMeArtifactPath $work
+    if (-not $keepBackup) { Remove-HelpMeArtifactPath $work }
     if ($staging -and (Test-Path -LiteralPath $staging)) {
         Assert-HelpMeNoLinks $staging
         # Remove only the known relative launcher link before checking the generated temporary tree.
@@ -129,12 +161,6 @@ finally {
         if (Test-Path -LiteralPath $launcher) { Remove-Item -LiteralPath $launcher -Force }
         if (@(Get-ChildItem -LiteralPath $staging -Recurse -Force | Where-Object { $_.LinkType }).Count) { throw "Unexpected link in staging: $staging" }
         Remove-Item -LiteralPath $staging -Recurse -Force
-    }
-    if (-not $validated) {
-        foreach ($file in @($packageName, 'SHA256SUMS.txt', 'package.json')) {
-            $failedOutput = Join-Path $output $file
-            if (Test-Path -LiteralPath $failedOutput) { Remove-Item -LiteralPath $failedOutput -Force }
-        }
     }
     if ($cleanFailed) { throw 'Debian build cleanup failed.' }
 }

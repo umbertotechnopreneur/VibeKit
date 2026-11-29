@@ -56,22 +56,12 @@ if ($certificate.Subject -cne $publisher -or -not $certificate.HasPrivateKey -or
     throw 'The signing certificate must be trusted, usable for code signing, and match the HelpMe publisher.'
 }
 
-$artifactsRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts'))
-$repositoryPrefix = $repositoryRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-if (-not $artifactsRoot.StartsWith($repositoryPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to delete an artifacts path outside the repository: $artifactsRoot"
-}
-if (Test-Path -LiteralPath $artifactsRoot) {
-    if (((Get-Item -LiteralPath $artifactsRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "Refusing to delete a linked artifacts directory: $artifactsRoot"
-    }
-    Remove-Item -LiteralPath $artifactsRoot -Recurse -Force
-}
+. (Join-Path $PSScriptRoot '../artifacts.ps1')
 $runtime = "win-$Architecture"
 $invocationId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
-$publishDirectory = Join-Path $repositoryRoot "artifacts\publish\debug-msix\$Version\$Architecture\$invocationId"
-$packageDirectory = Join-Path $repositoryRoot "artifacts\msix\debug\$Version\$Architecture\$invocationId"
-$logDirectory = Join-Path $repositoryRoot 'artifacts\logs\debug-msix'
+$publishDirectory = Resolve-HelpMeArtifactPath "artifacts/.work/debug-msix/$invocationId/publish"
+$packageDirectory = Resolve-HelpMeArtifactPath "artifacts/.work/debug-msix/$invocationId/package"
+$logDirectory = Resolve-HelpMeArtifactPath "artifacts/.work/debug-msix/$invocationId/logs"
 $packageLog = Join-Path $logDirectory "$Version-$Architecture-$invocationId.log"
 $project = Join-Path $repositoryRoot 'HelpMe\HelpMe.csproj'
 $publishStarted = $false
@@ -98,7 +88,7 @@ try {
 
     $packagePath = Join-Path $packageDirectory "HelpMe-$Version-$runtime.msix"
     if (-not (Test-Path -LiteralPath $packagePath -PathType Leaf)) {
-        throw "Debug MSIX packaging failed. See $packageLog"
+        throw "Debug MSIX packaging failed: $(Get-Content -LiteralPath $packageLog -Tail 15 | Out-String)"
     }
     Add-AppxPackage -Path $packagePath -ForceUpdateFromAnyVersion -ForceApplicationShutdown -ErrorAction Stop
 
@@ -107,7 +97,7 @@ try {
         $registered.Status -ne 'Ok' -or $registered.Architecture.ToString() -ine $Architecture) {
         throw "The installed HelpMe package did not report version $Version, $Architecture, and Ok status."
     }
-    Write-Output "Installed HelpMe Debug MSIX $Version ($Architecture): $packagePath"
+    Write-Output "Installed HelpMe Debug MSIX $Version ($Architecture)."
 }
 finally {
     if ($publishStarted) {
@@ -117,4 +107,5 @@ finally {
         }
         catch { Write-Warning "HelpMe Debug build cleanup failed: $($_.Exception.Message)" }
     }
+    Remove-HelpMeArtifactPath "artifacts/.work/debug-msix/$invocationId"
 }

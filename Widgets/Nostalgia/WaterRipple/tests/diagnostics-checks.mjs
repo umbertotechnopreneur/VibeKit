@@ -38,6 +38,7 @@ const scheduleStartupGpuJoke = vm.runInNewContext(
 const Extension = vm.runInNewContext(source('extension.js')
     .replace('export default class RippleExtension', 'class RippleExtension') + '\nRippleExtension;', {
     GLib, Extension: class {}, RecoveryPolicy, readResourceSample, retryDelay, FramePacer, scheduleStartupGpuJoke,
+    watchBeta: () => () => {},
     registerEffectStop: () => () => {},
     MONITOR_SELECTION_KEY: 'target-monitors',
     RipplePanelMenu: class { update() {} updateLease() {} destroy() {} },
@@ -244,7 +245,8 @@ function checkStartup(autostart) {
     class Button { connect() {} set_sensitive() {} }
     vm.runInNewContext(source('control.js').replaceAll('import.meta.url', "'file:///ripple/control.js'"), {
         ARGV: autostart ? ['--autostart'] : [],
-        GLib, loadSchema: () => ({}),
+        GLib, loadSchema: () => ({}), guardBetaApplication: () => () => true,
+        closeChoice: () => ({request: () => true, setAvailable() {}}),
         CONTROLLER_ID: 'local.vibeware.Ripple', PANEL_BUS_NAME: 'local.vibeware.Ripple.Panel',
         watchMemory: () => 0,
         Gio: {

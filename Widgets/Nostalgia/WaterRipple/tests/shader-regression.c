@@ -62,6 +62,21 @@ static void render(GLuint program, Values p, unsigned char *image) {
     uniforms(program,p); paint(); glReadPixels(0,0,SIZE,SIZE,GL_RGBA,GL_UNSIGNED_BYTE,image);
     check(glGetError()==GL_NO_ERROR,"GPU readback error");
 }
+static void render_monitor(GLuint program, Values p, float left, float right, unsigned char *image) {
+    uniforms(program,p);
+    glUniform2f(glGetUniformLocation(program,"rippleCenter"),32,SIZE/2);
+    glUniform4f(glGetUniformLocation(program,"rippleMonitor"),left,-1000,right,2000);
+    paint(); glReadPixels(0,0,SIZE,SIZE,GL_RGBA,GL_UNSIGNED_BYTE,image);
+    check(glGetError()==GL_NO_ERROR,"GPU monitor readback error");
+}
+static size_t changed_inner(const unsigned char *a,const unsigned char *b,int tolerance) {
+    size_t count=0;
+    for(int y=40;y<SIZE-40;y++) for(int x=40;x<SIZE-40;x++) {
+        size_t i=((size_t)y*SIZE+x)*4;
+        if(abs(a[i]-b[i])>tolerance || abs(a[i+1]-b[i+1])>tolerance || abs(a[i+2]-b[i+2])>tolerance) count++;
+    }
+    return count;
+}
 static size_t changed(const unsigned char *a,const unsigned char *b,int tolerance) {
     size_t count=0;
     for(size_t i=0;i<BYTES;i+=4) {
@@ -139,6 +154,18 @@ int main(int argc,char **argv) {
     p=defaults();p.separation=0;render(production,p,a);
     p.blend=0;render(production,p,b);
     check(changed(a,b,1)==0,"disabled chromatic separation must ignore blend");
+    // Same cropped patch and wave, with a real monitor edge at its left side
+    // versus distant monitor edges: only the former may return a reflection.
+    p=defaults();render_monitor(production,p,-1000,2000,a);
+    render_monitor(production,p,0,2000,b);
+    check(changed_inner(a,b,1)>30,"near monitor edge did not produce a reflection");
+    // A distant monitor does not turn the patch's boundary into an obstacle.
+    uniforms(production,p);
+    glUniform2f(glGetUniformLocation(production,"rippleCenter"),32,SIZE/2);
+    glUniform4f(glGetUniformLocation(production,"rippleMonitor"),0,0,0,0);
+    paint();glReadPixels(0,0,SIZE,SIZE,GL_RGBA,GL_UNSIGNED_BYTE,c);
+    check(changed_inner(a,c,0)==0,"distant monitor caused a reflection at the patch boundary");
+    glUniform4f(glGetUniformLocation(production,"rippleMonitor"),0,0,0,0);
     for(size_t i=0;i<BYTES;i+=4)c[i]=c[i+1]=c[i+2]=input[i],c[i+3]=255;
     glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIZE,SIZE,GL_RGBA,GL_UNSIGNED_BYTE,c);
     p=defaults();p.separation=0;p.light=0;p.crest=0;render(production,p,b);

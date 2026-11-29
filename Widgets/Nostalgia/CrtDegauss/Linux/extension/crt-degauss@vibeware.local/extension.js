@@ -124,8 +124,8 @@ export default class CrtDegauss extends Extension {
         try {
             this._effect = new DegaussEffect();
             this._effect.setDisplay(monitor, width, height);
-            this._newAppearance();
-            this._effect.setFrame(0, this._settings.get_int('patches'), -1);
+            this._effect.newAppearance();
+            this._effect.setFrame(0, -1);
             global.compositor.disable_unredirect();
             this._unredirectInhibited = true;
             actor.add_effect_with_name(this.uuid, this._effect);
@@ -154,8 +154,8 @@ export default class CrtDegauss extends Extension {
     _render(time) {
         const wasDegaussing = this._cycle.degaussing;
         const frame = this._cycle.sample(time, this._settings.get_int('minutes'));
-        if (wasDegaussing && !this._cycle.degaussing) this._newAppearance();
-        this._effect.setFrame(frame.amount, this._settings.get_int('patches'), frame.pulse);
+        if (wasDegaussing && !this._cycle.degaussing) this._effect.newAppearance();
+        this._effect.setFrame(frame.amount, frame.pulse);
         if (frame.pulse >= 0) {
             this._setStatus('Degaussing…');
             return;
@@ -205,10 +205,6 @@ export default class CrtDegauss extends Extension {
             }
         }
         this._refresh();
-    }
-
-    _newAppearance() {
-        this._effect.setSeed(1 + Math.floor(Math.random() * 10000));
     }
 
     _showNow() {

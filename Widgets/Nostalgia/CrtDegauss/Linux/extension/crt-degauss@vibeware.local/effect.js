@@ -28,23 +28,20 @@ class extends Shell.GLSLEffect {
             uniform sampler2D desktopTexture;
             uniform vec4 displayBounds;
             uniform vec2 displayAspect;
-            uniform vec3 effectFrame;
-            uniform float patchSeed;
-            float patchRandom(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
-            vec3 patchTint(float n) {
-                vec3 v = abs(fract(n + vec3(0.0, 0.6666667, 0.3333333)) * 6.0 - 3.0);
-                return clamp(v - 1.0, 0.0, 1.0);
-            }
-            vec3 patch(vec2 uv, float seed) {
-                float side = floor(patchRandom(seed) * 4.0);
-                float along = patchRandom(seed + 1.0);
-                vec2 center = side < 1.0 ? vec2(along, 0.02) : side < 2.0 ? vec2(0.98, along) :
-                    side < 3.0 ? vec2(along, 0.98) : vec2(0.02, along);
-                vec2 radius = vec2(0.18 + 0.22 * patchRandom(seed + 2.0),
-                                   0.18 + 0.25 * patchRandom(seed + 3.0));
-                vec2 d = (uv - center) / radius;
-                float strength = 1.0 - smoothstep(0.03, 1.0, dot(d, d));
-                return patchTint(patchRandom(seed + 4.0)) * strength;
+            uniform vec2 effectFrame;
+            uniform vec4 greenPatch;
+            uniform vec4 redPatch;
+            uniform vec3 greenShape;
+            uniform vec3 redShape;
+            float patchStrength(vec2 uv, vec4 geometry, vec3 shape, float amount) {
+                vec2 offset = (uv - geometry.xy) / geometry.zw;
+                float distanceSquared = dot(offset, offset);
+                vec2 direction = offset * inversesqrt(max(distanceSquared, 0.000001));
+                // Keep opposite directions symmetric so growth does not shift the visible center.
+                float outline = 1.0 + 0.4 * shape.x * (direction.x * direction.x - direction.y * direction.y) +
+                    0.5 * shape.y * direction.x * direction.y;
+                float size = mix(0.12, 1.0, amount) * outline;
+                return amount * exp2(-4.0 * distanceSquared / (size * size));
             }
         `, `
             vec2 uv = cogl_tex_coord_in[0].xy;
@@ -55,7 +52,7 @@ class extends Shell.GLSLEffect {
             }
 
             vec2 textureScale = displayBounds.zw;
-            float phase = effectFrame.z;
+            float phase = effectFrame.y;
             vec4 pixel;
             if (phase >= 0.0) {
                 float envelope = smoothstep(0.0, 0.035, phase) * (1.0 - phase) * exp(-3.0 * phase);
@@ -76,11 +73,13 @@ class extends Shell.GLSLEffect {
                 pixel = texture2D(desktopTexture, uv);
             }
 
-            vec3 tint = patch(local, patchSeed) + patch(local, patchSeed + 19.0) * effectFrame.y;
-            float coverage = min(1.0, max(max(tint.r, tint.g), tint.b) * effectFrame.x);
-            vec3 color = pixel.rgb * (1.0 - 0.35 * coverage) +
-                dot(pixel.rgb, vec3(0.299, 0.587, 0.114)) * tint * (0.55 * effectFrame.x);
-            cogl_color_out = vec4(min(color, vec3(pixel.a)), pixel.a) * cogl_color_in;
+            float amount = clamp(effectFrame.x, 0.0, 1.0);
+            float saturation = 0.35 + 0.65 * amount;
+            vec3 green = mix(vec3(0.57), vec3(0.22, 0.90, 0.32), saturation);
+            vec3 red = mix(vec3(0.57), vec3(0.96, 0.20, 0.15), saturation);
+            pixel.rgb = mix(pixel.rgb, pixel.a * green, 0.35 * patchStrength(local, greenPatch, greenShape, amount));
+            pixel.rgb = mix(pixel.rgb, pixel.a * red, 0.35 * patchStrength(local, redPatch, redShape, amount));
+            cogl_color_out = pixel * cogl_color_in;
         `, true);
     }
 
@@ -90,13 +89,22 @@ class extends Shell.GLSLEffect {
         this._set('displayAspect', [monitor.width, monitor.height]);
     }
 
-    setFrame(amount, patches, pulse) {
-        this._set('effectFrame', [amount, patches === 2 ? 1 : 0, pulse]);
+    setFrame(amount, pulse) {
+        this._set('effectFrame', [amount, pulse]);
         // The changed transform can sample beyond the compositor's last damage region.
         this.get_actor()?.queue_redraw();
     }
 
-    setSeed(seed) { this._set('patchSeed', [seed]); }
+    newAppearance() {
+        let side = Math.floor(Math.random() * 4);
+        for (const name of ['green', 'red']) {
+            const along = 0.3 + 0.4 * Math.random();
+            const centers = [[along, 0.25], [0.75, along], [along, 0.75], [0.25, along]];
+            this._set(name + 'Patch', [...centers[side], 0.18 + 0.22 * Math.random(), 0.18 + 0.25 * Math.random()]);
+            this._set(name + 'Shape', [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]);
+            side = (side + 2) % 4;
+        }
+    }
 
     _set(name, values) {
         this.set_uniform_float(this.get_uniform_location(name), values.length, values);

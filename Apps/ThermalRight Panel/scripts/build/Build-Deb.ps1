@@ -69,8 +69,14 @@ Categories=Utility;
     $packages = Join-Path $repo 'artifacts/packages'
     New-Item -ItemType Directory -Path $packages -Force | Out-Null
     $output = Join-Path $packages "thermalright-vibeware_${version}_amd64.deb"
-    & dpkg-deb --root-owner-group --build $root $output
-    if ($LASTEXITCODE -ne 0) { throw 'DEB packaging failed.' }
+    $stagedDeb = Join-Path $packages ('.' + [guid]::NewGuid() + '.deb.tmp')
+    try {
+        & dpkg-deb --root-owner-group --build $root $stagedDeb
+        if ($LASTEXITCODE -ne 0) { throw 'DEB packaging failed.' }
+        [IO.File]::Move($stagedDeb, $output, $true)
+    } finally {
+        if (Test-Path -LiteralPath $stagedDeb) { Remove-Item -LiteralPath $stagedDeb -Force }
+    }
     Write-Host "DEB: $output"
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }

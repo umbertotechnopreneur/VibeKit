@@ -138,7 +138,13 @@ $packages = Join-Path $repo 'artifacts/packages'
 New-Item -ItemType Directory -Path $packages -Force | Out-Null
 if (-not $SkipArchive) {
     $archive = Join-Path $packages "$packageName.zip"
-    Compress-Archive -LiteralPath $destination -DestinationPath $archive -Force
+    $stagedZip = Join-Path $packages ('.' + [guid]::NewGuid() + '.tmp.zip')
+    try {
+        Compress-Archive -LiteralPath $destination -DestinationPath $stagedZip
+        [IO.File]::Move($stagedZip, $archive, $true)
+    } finally {
+        if (Test-Path -LiteralPath $stagedZip) { Remove-Item -LiteralPath $stagedZip -Force }
+    }
     Write-Host "Portable ZIP: $archive"
 }
 Write-Host "Staging: $destination"

@@ -202,6 +202,7 @@ $source = Join-Path $generated 'Payload.wxs'
 $document.Save($source)
 $revision = (git -C $repo rev-parse --short HEAD).Trim()
 $output = Join-Path $repo "artifacts/packages/ThermalrightVibeWare-win-$($Architecture.ToLowerInvariant())-$Version.msi"
+$stagedMsi = Join-Path $generated ([IO.Path]::GetFileName($output))
 # Pass verified extension paths so WiX does not consult its extension cache.
 $layout = Join-Path $repo '../../scripts/packaging/VibeWareInstallerUI.wxs'
 $wixArguments = @(
@@ -212,9 +213,10 @@ $wixArguments = @(
     '-d', "ProductVersion=$Version", '-d', "SourceRevision=$revision", '-d', "RuntimeVersion=$runtimeVersion",
     '-d', "RuntimeArchitecture=$($Architecture.ToLowerInvariant())", '-d', "RuntimeDescription=Microsoft .NET Runtime $runtimeDisplayVersion ($Architecture)",
     '-d', 'VibeWareExistingInstallerFont=1',
-    '-intermediatefolder', (Join-Path $generated 'intermediate'), '-pdbtype', 'none', '-out', $output
+    '-intermediatefolder', (Join-Path $generated 'intermediate'), '-pdbtype', 'none', '-out', $stagedMsi
 )
 & dotnet --roll-forward Major $wix @wixArguments
 if ($LASTEXITCODE -ne 0) { throw 'MSI compilation failed.' }
-& (Join-Path $repo '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $output -WhenConfigured
+& (Join-Path $repo '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $stagedMsi -WhenConfigured
+[IO.File]::Move($stagedMsi, $output, $true)
 Write-Host "MSI: $output"

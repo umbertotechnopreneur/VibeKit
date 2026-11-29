@@ -236,13 +236,12 @@ function Remove-WindowsBuildOutputs($Session, [switch]$KeepPrepared) {
     & "$PSScriptRoot/maintenance/Clean-BuildOutputs.ps1" @cleanup
 }
 
-function Close-WindowsBuildSession([switch]$DiscardPackage) {
+function Close-WindowsBuildSession {
     $session = $script:windowsBuildSession
     if ($null -eq $session) { return }
     $script:windowsBuildSession = $null
     $env:NUGET_PACKAGES = $session.PreviousPackages
     $env:NUGET_HTTP_CACHE_PATH = $session.PreviousHttpCache
-    if ($DiscardPackage) { $session.KeepPackage = $null }
     Remove-WindowsBuildOutputs $session
 }
 
@@ -354,7 +353,7 @@ function Invoke-Selection([string]$Name) {
             }
         }
         'clean' {
-            if ($null -ne $windowsBuildSession) { Close-WindowsBuildSession -DiscardPackage }
+            if ($null -ne $windowsBuildSession) { Close-WindowsBuildSession }
             else { & "$PSScriptRoot/maintenance/Clean-BuildOutputs.ps1" }
         }
     }

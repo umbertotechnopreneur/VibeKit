@@ -4,6 +4,12 @@
 
 # Thermalright VibeWare repository instructions
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 ## Owner approval comes first
 
 - During pre-beta development, focus on implementation. Ask the owner before creating or running tests, smoke tests, or physical-device trials. A request to implement, fix, or continue work is not permission to do these.
@@ -78,7 +84,7 @@ I am Umberto Giacobbi. Thermalright VibeWare is my MIT-licensed holiday hobby pr
 - CI priority is Windows, Linux, then macOS. The owner authorizes an administrator override only for a failed, cancelled, unavailable or stalled macOS-only check when Windows, Linux, other required checks and review requirements pass. Preserve protections and report that limitation. This does not authorize starting tests, builds, Git delivery, installation or publication by itself.
 - Do not commit credentials, local device paths, captures, logs, `artifacts/`, `bin/`, or `obj/`.
 - Use `artifacts/` for generated output. Preserve unrelated working-tree changes.
-- After every requested build/delivery, clean generated `artifacts/`, `bin/`, `obj/`, `temp/`, `tmp/` and generated web resources inside this repository. Keep only the requested final MSI or Linux DEB under `artifacts/packages/`. Linux Debug launch copies may remain outside the repository, without installation. Do not leave staging folders, ZIPs, build tools, logs or caches behind. Keep installed files and user settings outside the repository intact.
+- After every requested build/delivery, clean generated `artifacts/`, `bin/`, `obj/`, `temp/`, `tmp/` and generated web resources inside this repository. Keep the latest MSI, Debian package or explicitly requested portable ZIP for each architecture and format under `artifacts/packages/`. Linux Debug launch copies may remain outside the repository, without installation. Remove staging folders, unrequested ZIPs, build tools, logs and caches. Keep installed files and user settings outside the repository intact.
 - The Windows MSI must show installation progress and handle upgrade/removal cleanup. Use its normal visible UI when installing unless the owner explicitly requests silent mode. Close only verified Thermalright VibeWare processes before changing files. For an Open Hardware Monitor driver belonging to this user's Thermalright VibeWare installation, wait for it to stop, remove its service registration, verify that registration is gone, and remove/check the generated `.sys` file. Request administrator rights only when cleanup needs them. Preserve drivers owned by other software and report a busy driver or pending deletion as a failure, never as completed cleanup.
 - The successful MSI completion page has independent, default-checked "Start after install" and "See the latest news" options. Finish launches the installed app and/or opens the Thermalright VibeWare GitHub Releases page with fixed UTM campaign tags according to those choices. Do not run these completion actions during silent setup, repair, removal, failure or cancellation.
 - For C# changes, run restore and changed-file format verification before the mandatory Debug build and reinstall above. Do not run a separate Release compilation unless the owner explicitly asks for one. Do not perform physical-device writes merely to validate a build.

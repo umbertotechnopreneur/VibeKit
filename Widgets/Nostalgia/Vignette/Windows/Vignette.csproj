@@ -11,13 +11,16 @@
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <Version>0.1.9</Version>
+    <Version>0.1.13</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Vignette.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(VignetteInstallerBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);VIGNETTE_INSTALLER_BUILD</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Shared/Windows/Nostalgia.WinUI.csproj" />
@@ -31,7 +34,6 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" PrivateAssets="all" />
     <Using Include="System" />
     <Compile Include="../../../Shared/DesktopEffectRecovery.cs" Link="DesktopEffectRecovery.cs" />
-    <Compile Include="../../../Shared/WindowsSignIn.cs" Link="WindowsSignIn.cs" />
     <EmbeddedResource Include="../Shared/pipelines.json" LogicalName="Vignette.Pipelines" />
     <Content Include="Vignette.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../LICENSE" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />

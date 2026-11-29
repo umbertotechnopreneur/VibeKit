@@ -9,6 +9,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {betaUpdateMessage, watchBeta} from './shared/beta-expiry.js';
 import {registerPanel} from './shared/panel-endpoint.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -28,6 +29,15 @@ const Overlay = GObject.registerClass({GTypeName: 'VibewareVignetteOverlay'}, cl
 
 export default class Vignette extends Extension {
     enable() {
+        const notifyExpired = () => Main.notify(`${this.metadata.name} update required`, betaUpdateMessage);
+        this._cancelBetaWatch = watchBeta(this.dir, () => {
+            try { this.disable(); }
+            finally { notifyExpired(); }
+        });
+        if (!this._cancelBetaWatch) {
+            notifyExpired();
+            return;
+        }
         this._settings = this.getSettings();
         this._group = new Overlay({name: 'vibeware-vignette-overlay', reactive: false, visible: false});
         global.stage.add_child(this._group);
@@ -198,6 +208,9 @@ export default class Vignette extends Extension {
     }
 
     disable() {
+        if (!this._cancelBetaWatch) return;
+        this._cancelBetaWatch();
+        this._cancelBetaWatch = null;
         this._panel?.dispose();
         this._panel = null;
         this._releaseStop?.();

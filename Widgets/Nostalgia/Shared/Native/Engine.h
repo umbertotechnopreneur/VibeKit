@@ -12,7 +12,7 @@ struct WidgetEngine
     WidgetEngine(HWND owner, const wchar_t* product, NotifyUser notify)
         : window(owner), recovery(product), notifyUser(notify) {}
     virtual ~WidgetEngine() = default;
-    virtual bool Initialize(bool startup) = 0;
+    virtual bool Initialize(bool startup, bool panelOnly) = 0;
     virtual bool Active() const = 0;
     virtual void SetEnabled(bool enable) = 0;
     virtual void OnMessage(UINT message, WPARAM wp, LPARAM lp) = 0;

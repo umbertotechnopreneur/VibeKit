@@ -20,9 +20,19 @@ std::filesystem::path Executable()
     return path;
 }
 
+bool StartupEnabled()
+{
+    wchar_t value[261]{};
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, RunKey, WindowClass, RRF_RT_REG_SZ, nullptr, value, &size) != ERROR_SUCCESS)
+        return false;
+    const auto command = L"\"" + Executable().wstring() + L"\" --autostart";
+    return _wcsicmp(value, command.c_str()) == 0;
+}
+
 struct Options
 {
-    bool enabled = true, session = false, idle = false;
+    bool enabled = true, idle = false;
     unsigned volume = 55, quiet = 8, density = 100, retry = 0;
     std::wstring profile;
 
@@ -36,7 +46,7 @@ struct Options
             target = static_cast<std::remove_reference_t<decltype(target)>>(value);
             return true;
         };
-        if (!number(L"Enabled", enabled, 1) || !number(L"Session", session, 1) ||
+        if (!number(L"Enabled", enabled, 1) ||
             !number(L"Idle", idle, 1) || !number(L"Volume", volume, 100) || !number(L"Quiet", quiet, 120) ||
             !number(L"Density", density, 150) || !number(L"Retry", retry, 600)) return false;
         DWORD bytes{};
@@ -63,7 +73,7 @@ struct Options
         auto number = [&](const wchar_t* name, DWORD value) {
             ok &= RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value)) == ERROR_SUCCESS;
         };
-        number(L"Enabled", enabled); number(L"Session", session); number(L"Idle", idle);
+        number(L"Enabled", enabled); number(L"Idle", idle);
         number(L"Volume", volume); number(L"Quiet", quiet); number(L"Density", density); number(L"Retry", retry);
         ok &= RegSetValueExW(key, L"Profile", 0, REG_SZ, reinterpret_cast<const BYTE*>(profile.c_str()),
             static_cast<DWORD>((profile.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
@@ -71,18 +81,6 @@ struct Options
         return ok;
     }
 
-    bool SetStartup() const
-    {
-        if (!session) {
-            const auto result = RegDeleteKeyValueW(HKEY_CURRENT_USER, RunKey, WindowClass);
-            return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
-        }
-        const auto executable = Executable();
-        if (executable.empty()) return false;
-        const auto command = L"\"" + executable.wstring() + L"\" --autostart";
-        return RegSetKeyValueW(HKEY_CURRENT_USER, RunKey, WindowClass, REG_SZ, command.c_str(),
-            static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
-    }
 };
 
 struct Application final : WidgetEngine
@@ -94,7 +92,7 @@ struct Application final : WidgetEngine
     DiskCounter disk;
     Options options;
     std::filesystem::path directory;
-    bool profileReady{}, failed{}, ending{};
+    bool profileReady{}, failed{}, ending{}, panelOnly{};
 
     bool LoadProfile(const std::wstring& profile, int retry)
     {
@@ -116,8 +114,9 @@ struct Application final : WidgetEngine
         return true;
     }
 
-    bool Initialize(bool startup) override
+    bool Initialize(bool startup, bool startInactive) override
     {
+        panelOnly = startInactive;
         if (!audio.mixer) { Status(L"Could not initialize the audio mixer."); return false; }
         if (!options.Load()) {
             Status(L"Retro Sound preferences are invalid or unreadable at HKEY_CURRENT_USER\\Software\\VibeWare\\HardDriveSound.");
@@ -126,24 +125,24 @@ struct Application final : WidgetEngine
         directory = Executable().parent_path();
         if (directory.empty()) { Status(L"Could not locate the application directory."); return false; }
         if (LoadProfile(options.profile, options.retry)) Apply();
-        if (options.session && !options.SetStartup()) Status(L"Could not update sign-in startup.");
-        if (startup && options.session && Active()) Preview(0);
+        if (startup && StartupEnabled() && Active()) Preview(0);
         if (SetTimer(window, Poll, 250, nullptr)) return true;
         Status(L"Could not start disk activity monitoring.");
         return false;
     }
 
-    bool Active() const override { return profileReady && options.enabled && !failed; }
+    bool Active() const override { return profileReady && options.enabled && !failed && !panelOnly; }
     void Save() { if (!options.Save()) Status(L"Could not save preferences."); }
     void Apply()
     {
         hdd_configure(audio.mixer, static_cast<float>(options.volume) / 100.f, options.idle, Active());
         if (!Active()) { audio.Stop(); KillTimer(window, Render); }
-        if (profileReady && !failed) Status(options.enabled ? L"Following disk activity" : L"Stopped");
+        if (profileReady && !failed) Status(Active() ? L"Following disk activity" : L"Stopped");
     }
     void SetEnabled(bool enabled) override
     {
         if (enabled && !profileReady && !LoadProfile(options.profile, options.retry)) return;
+        panelOnly = false;
         options.enabled = enabled;
         failed = false;
         Apply();
@@ -178,7 +177,7 @@ struct Application final : WidgetEngine
 
     void EndSession()
     {
-        if (ending || !options.session || !Active() || options.volume == 0) return;
+        if (ending || !StartupEnabled() || !Active() || options.volume == 0) return;
         ending = true;
         audio.Stop();
         hdd_trigger(audio.mixer, 1);
@@ -201,11 +200,11 @@ std::unique_ptr<WidgetEngine> CreateEngine(HWND window, NotifyUser notify)
     return std::make_unique<Application>(window, notify);
 }
 
-struct Playback { int session, idle, volume, quiet, density, retry; };
+struct Playback { int idle, volume, quiet, density, retry; };
 WIDGET_API void SoundRead(Playback* playback, const wchar_t** profile)
 {
     const auto& o = Sound().options;
-    *playback = {o.session, o.idle, int(o.volume), int(o.quiet), int(o.density), int(o.retry)};
+    *playback = {o.idle, int(o.volume), int(o.quiet), int(o.density), int(o.retry)};
     *profile = o.profile.c_str();
 }
 
@@ -219,15 +218,6 @@ WIDGET_API void SoundConfigure(Playback next)
         app.Status(L"Head retry requires error.wav in the selected profile.");
         app.Notify(app.statusText.c_str());
         return;
-    }
-    if (o.session != (next.session != 0)) {
-        o.session = next.session != 0;
-        if (!o.SetStartup()) {
-            o.session = !o.session;
-            if (app.profileReady) hdd_frequency(app.audio.mixer, o.quiet, o.density, o.retry);
-            app.Status(L"Could not change sign-in startup.");
-            return;
-        }
     }
     o.idle = next.idle != 0;
     o.volume = next.volume;

@@ -74,7 +74,7 @@ internal sealed class MainWindow : Window
         Title="VibeWare – Retro Terminal";
         var initialTheme = ReadPreference("WindowTheme", 0, 0, 2);
         ApplyTheme(initialTheme);
-        Initialize(this, root, "Retro Terminal");
+        Initialize(this, root, "Retro Terminal", "RetroTerminal");
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "RetroTerminal.ico");
         AppWindow.SetIcon(iconPath);
         var owner = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -388,6 +388,9 @@ internal sealed class MainWindow : Window
         statusTimer.Tick += PollStatus;
         statusTimer.Start();
         AppWindow.Closing+=OnClosing;
+        var control = new EffectControl("RetroTerminal", DispatcherQueue,
+            () => !closing && Native.RetroIsArmed(engine) != 0, SetEffectFromLauncher);
+        Closed += (_, _) => control.Dispose();
     }
 
     private const string PreferencesPath = @"Software\VibeWare\RetroTerminal";
@@ -605,6 +608,11 @@ internal sealed class MainWindow : Window
         menu.Add("Arcade color", () => HandleTrayAction(TrayAction.Arcade));
         menu.Add("Try a glitch now", () => HandleTrayAction(TrayAction.Glitch), Native.RetroRunning(engine) != 0);
         menu.Add("Stop", () => HandleTrayAction(TrayAction.Stop));
+    }
+
+    internal void SetEffectFromLauncher(bool enabled)
+    {
+        if (!closing) HandleTrayAction(enabled ? TrayAction.Enable : TrayAction.Stop);
     }
 
     private void HandleTrayAction(TrayAction action)

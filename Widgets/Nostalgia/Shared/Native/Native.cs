@@ -10,7 +10,7 @@ internal static partial class Native
     [StructLayout(LayoutKind.Sequential)]
     internal struct State { internal int Active, AllEnabled, Mixed; }
 
-    [DllImport(Engine)] internal static extern int WidgetStart(nint window, int startup, Notification notify);
+    [DllImport(Engine)] internal static extern int WidgetStart(nint window, int startup, int panelOnly, Notification notify);
     [DllImport(Engine)] internal static extern void WidgetStop();
     [DllImport(Engine)] internal static extern void WidgetRead(out State state);
     [DllImport(Engine)] internal static extern void WidgetEnable(int enabled);

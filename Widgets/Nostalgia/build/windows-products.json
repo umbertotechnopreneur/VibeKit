@@ -33,7 +33,7 @@
     "description": "CRT magnetization effect.",
     "icon": "Windows/CrtDegauss.ico",
     "runtime": "core",
-    "remove_user_startup": false
+    "remove_user_startup": true
   },
   "RetroSound": {
     "project": "Windows/RetroSound.csproj",
@@ -42,6 +42,6 @@
     "description": "Mechanical disk sound effect.",
     "icon": "Windows/RetroSound.ico",
     "runtime": "core",
-    "remove_user_startup": false
+    "remove_user_startup": true
   }
 }

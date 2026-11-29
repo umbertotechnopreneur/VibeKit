@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="MouseHookChecks/**/*.cs" />
     <Compile Include="../Models.cs" Link="Models.cs" />
     <Compile Include="../SettingsStore.cs" Link="SettingsStore.cs" />
     <Compile Include="../SettingsChecks.cs" Link="SettingsChecks.cs" />

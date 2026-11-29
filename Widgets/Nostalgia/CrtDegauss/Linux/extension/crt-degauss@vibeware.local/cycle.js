@@ -2,24 +2,24 @@
 export const DEGAUSS_SECONDS = 1.8;
 
 export class MagnetizationCycle {
-    start(now) {
+    start(now, minutes) {
         this.started = now;
+        this.minutes = minutes;
         this.degaussing = false;
-        this.prompted = false;
+        this.atMaximum = false;
     }
 
     degauss(now, minutes) {
         if (this.degaussing) return false;
-        this.beforeDegauss = this._strength(now, minutes);
+        this.beforeDegauss = this.atMaximum ? 1 : smooth(this._progress(now, minutes));
         this.degaussStarted = now;
         this.degaussing = true;
         return true;
     }
 
-    showNow(now, minutes) {
+    showNow() {
         if (this.degaussing) return false;
-        this.started = now - minutes * 60;
-        this.prompted = true;
+        this.atMaximum = true;
         return true;
     }
 
@@ -30,17 +30,22 @@ export class MagnetizationCycle {
                 return {amount: this.beforeDegauss * (1 - smooth(progress)), pulse: progress,
                     remaining: 0, due: false, notify: false};
             }
-            this.start(now);
+            this.start(now, minutes);
         }
-        const remaining = Math.max(0, this.started + minutes * 60 - now);
-        const due = remaining === 0;
-        const notify = due && !this.prompted;
-        this.prompted ||= due;
-        return {amount: this._strength(now, minutes), pulse: -1, remaining, due, notify};
+        const progress = this.atMaximum ? 1 : this._progress(now, minutes);
+        const due = progress >= 1;
+        const notify = due && !this.atMaximum;
+        this.atMaximum = due;
+        const remaining = due ? 0 : Math.max(0, this.started + minutes * 60 - now);
+        return {amount: smooth(progress), pulse: -1, remaining, due, notify};
     }
 
-    _strength(now, minutes) {
-        return smooth(Math.min(1, Math.max(0, (now - this.started) / (minutes * 60))));
+    _progress(now, minutes) {
+        const progress = Math.min(1, Math.max(0, (now - this.started) / (this.minutes * 60)));
+        if (this.minutes !== minutes)
+            this.started = now - progress * minutes * 60;
+        this.minutes = minutes;
+        return progress;
     }
 }
 

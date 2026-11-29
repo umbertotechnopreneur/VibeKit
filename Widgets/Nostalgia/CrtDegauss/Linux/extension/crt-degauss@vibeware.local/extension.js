@@ -7,6 +7,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {betaUpdateMessage, watchBeta} from './shared/beta-expiry.js';
 import {registerPanel} from './shared/panel-endpoint.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -22,6 +23,15 @@ const now = () => GLib.get_monotonic_time() / 1e6;
 
 export default class CrtDegauss extends Extension {
     enable() {
+        const notifyExpired = () => Main.notify(`${this.metadata.name} update required`, betaUpdateMessage);
+        this._cancelBetaWatch = watchBeta(this.dir, () => {
+            try { this.disable(); }
+            finally { notifyExpired(); }
+        });
+        if (!this._cancelBetaWatch) {
+            notifyExpired();
+            return;
+        }
         this._settings = this.getSettings();
         this._cycle = null;
         this._effect = null;
@@ -79,7 +89,6 @@ export default class CrtDegauss extends Extension {
                 else if (this._cycle) this._stop('Stopped');
             })],
             [this._settings, this._settings.connect('changed::minutes', () => this._refresh())],
-            [this._settings, this._settings.connect('changed::patches', () => this._refresh())],
             [this._settings, this._settings.connect('changed::sound', () => {
                 if (!this._settings.get_boolean('sound')) this._cancelSound();
             })],
@@ -132,7 +141,7 @@ export default class CrtDegauss extends Extension {
             this._pressure = this._shell.subscribePressure(() =>
                 this._stop('System memory is low. Enable the effect when memory recovers.', true));
             this._cycle = new MagnetizationCycle();
-            this._cycle.start(now());
+            this._cycle.start(now(), this._settings.get_int('minutes'));
             this._refresh();
             this._updateControls();
         } catch (error) {
@@ -153,7 +162,8 @@ export default class CrtDegauss extends Extension {
 
     _render(time) {
         const wasDegaussing = this._cycle.degaussing;
-        const frame = this._cycle.sample(time, this._settings.get_int('minutes'));
+        const minutes = this._settings.get_int('minutes');
+        const frame = this._cycle.sample(time, minutes);
         if (wasDegaussing && !this._cycle.degaussing) this._effect.newAppearance();
         this._effect.setFrame(frame.amount, frame.pulse);
         if (frame.pulse >= 0) {
@@ -171,14 +181,17 @@ export default class CrtDegauss extends Extension {
             if (this._wake) GLib.source_remove(this._wake);
             this._wake = 0;
             this._setStatus('Degauss due');
-            if (frame.notify)
-                Main.notify('CRT Degauss', 'Is it time for a degauss? Use Degauss in the top-bar menu.');
+            if (frame.notify) {
+                Main.notify('CRT Degauss', 'Time to degauss your monitor. Choose Degauss in the top-bar menu.');
+                this._playSound();
+            }
             return;
         }
         const remaining = Math.ceil(frame.remaining / 60);
         this._setStatus(`Degauss in ${remaining} min`);
         if (!this._wake) {
-            this._wake = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(Math.min(1000, frame.remaining * 1000)), () => {
+            const delay = Math.ceil(Math.min(1000, minutes * 60000 / 480, frame.remaining * 1000));
+            this._wake = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
                 this._wake = 0;
                 this._refresh();
                 return GLib.SOURCE_REMOVE;
@@ -193,23 +206,27 @@ export default class CrtDegauss extends Extension {
         this._settings.set_boolean('degaussing', true);
         this._updateControls();
         this._frames = this._shell.subscribeFrames(() => this._refresh());
-        if (this._settings.get_boolean('sound')) {
-            try {
-                this._sound = new Gio.Cancellable();
-                global.display.get_sound_player().play_from_file(
-                    this.dir.resolve_relative_path(SOUNDS[this._settings.get_uint('sound-variant')][1]),
-                    'CRT Degauss', this._sound);
-            } catch (error) {
-                this._cancelSound();
-                console.debug('CRT Degauss sound:', error.message);
-            }
-        }
+        this._playSound();
         this._refresh();
     }
 
     _showNow() {
-        if (!this._cycle?.showNow(now(), this._settings.get_int('minutes'))) return;
+        if (!this._cycle?.showNow()) return;
         this._refresh();
+    }
+
+    _playSound() {
+        if (!this._settings.get_boolean('sound')) return;
+        this._cancelSound();
+        try {
+            this._sound = new Gio.Cancellable();
+            global.display.get_sound_player().play_from_file(
+                this.dir.resolve_relative_path(SOUNDS[this._settings.get_uint('sound-variant')][1]),
+                'CRT Degauss', this._sound);
+        } catch (error) {
+            this._cancelSound();
+            console.debug('CRT Degauss sound:', error.message);
+        }
     }
 
     _cancelSound() {
@@ -254,6 +271,9 @@ export default class CrtDegauss extends Extension {
     }
 
     disable() {
+        if (!this._cancelBetaWatch) return;
+        this._cancelBetaWatch();
+        this._cancelBetaWatch = null;
         this._panel?.dispose();
         this._panel = null;
         this._stop('Stopped');

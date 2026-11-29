@@ -21,7 +21,6 @@
   <ItemGroup>
     <ProjectReference Include="../Shared/Windows/Nostalgia.WinUI.csproj" />
     <Compile Remove="tests/**/*.cs" />
-    <Compile Include="../../Shared/WindowsSignIn.cs" Link="WindowsSignIn.cs" />
     <Compile Include="../../Shared/DesktopEffectRecovery.cs" Link="DesktopEffectRecovery.cs" />
     <Compile Include="../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
     <EmbeddedResource Include="Shared/pipeline-catalog.json" LogicalName="WaterRipple.pipeline-catalog.json" />

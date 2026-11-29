@@ -1,0 +1,65 @@
+<Window
+    x:Class="VibeWare.Nostalgia.LauncherWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="Surface">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#00B5BC" />
+                        <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#00B5BC" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#007A80" />
+                        <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#007A80" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast" />
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
+        <Grid Grid.Row="1" Padding="12,12,12,0" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <InfoBar x:Name="Feedback" Severity="Warning" IsClosable="True" />
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Effects" Spacing="8" />
+            </ScrollViewer>
+        </Grid>
+        <Border Grid.Row="2" Margin="12,8,12,0" Padding="8,5,8,8"
+                BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <CheckBox x:Name="LaunchAtSignIn" Content="Avvia il launcher con Windows" VerticalAlignment="Center" />
+                <Grid Grid.Column="1" SizeChanged="UpdateWebsiteLink">
+                    <HyperlinkButton x:Name="WebsiteLink" Content="UmbertoGiacobbi.biz"
+                                     NavigateUri="https://umbertogiacobbi.biz/"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Padding="4,6" FontSize="13" Visibility="Collapsed" />
+                </Grid>
+                <HyperlinkButton x:Name="ManifestoLink" Grid.Column="2" VerticalAlignment="Center" Padding="6"
+                                 NavigateUri="https://umbertogiacobbi.biz/vibeware/manifesto/"
+                                 AutomationProperties.Name="Manifesto VibeWare" ToolTipService.ToolTip="Manifesto VibeWare">
+                    <Image Width="24" Height="24" Source="ms-appx:///Nostalgia.WinUI/Assets/VibeWare.png" />
+                </HyperlinkButton>
+            </Grid>
+        </Border>
+        <Grid x:Name="SplashLayer" Grid.RowSpan="3" Style="{StaticResource WindowSurfaceStyle}">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <Image Width="76" Height="76" Source="ms-appx:///Assets/Nostalgia.png" />
+                <TextBlock Text="Nostalgia" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                    <Image Width="24" Height="24" Source="ms-appx:///Nostalgia.WinUI/Assets/VibeWare.png" />
+                    <TextBlock Text="VibeWare · UmbertoGiacobbi.biz" FontSize="12"
+                               Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

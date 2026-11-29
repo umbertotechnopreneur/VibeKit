@@ -21,7 +21,7 @@ public partial class App : Application
     private MainWindow? window;
     private SettingsStore? store;
     private EventWaitHandle? relaunchSignal;
-    private bool startAtSignIn;
+    private bool startAtSignIn, background, panelOnly;
 
     [STAThread]
     private static void Main()
@@ -44,11 +44,20 @@ public partial class App : Application
         }
 #endif
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        bool launcherBackground = Array.IndexOf(arguments, "--nostalgia-background") >= 0;
+        bool launcherPanel = Array.IndexOf(arguments, "--nostalgia-panel") >= 0;
+#if DEBUG
+        launcherBackground |= Array.IndexOf(arguments, "--check-launcher-startup") >= 0;
+#endif
         bool startAtSignIn = Array.IndexOf(arguments, WindowsSignIn.StartArgument) >= 0
-            || AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask;
+            || (!launcherBackground && !launcherPanel && IsStartupTaskActivation());
+        if (startAtSignIn && LauncherEffectPreferences.LauncherManagesSignIn("WaterRipple", "Water Ripple")) return;
 #if DEBUG
         startAtSignIn |= Array.IndexOf(arguments, "--check-hidden-startup") >= 0;
 #endif
+
+        bool background = startAtSignIn || launcherBackground;
+        bool panelOnly = !startAtSignIn && launcherPanel;
 
         // Share one instance across the installed package, its alias and local builds.
         using var identity = WindowsIdentity.GetCurrent();
@@ -60,15 +69,18 @@ public partial class App : Application
         catch (AbandonedMutexException) { isPrimary = true; }
         if (!isPrimary)
         {
-            if (!startAtSignIn) activation.Set();
+            if (!background) activation.Set();
             return;
         }
 
-        try { RunApplication(activation, startAtSignIn); }
+        try { RunApplication(activation, startAtSignIn, background, panelOnly); }
         finally { instance.ReleaseMutex(); }
     }
 
-    private static void RunApplication(EventWaitHandle activation, bool startAtSignIn)
+    private static bool IsStartupTaskActivation() =>
+        AppInstance.GetCurrent().GetActivatedEventArgs().Kind == ExtendedActivationKind.StartupTask;
+
+    private static void RunApplication(EventWaitHandle activation, bool startAtSignIn, bool background, bool panelOnly)
     {
         LoggingService.Initialize();
         DispatcherQueue? dispatcher = null;
@@ -90,14 +102,14 @@ public partial class App : Application
             Log.Information("Starting application PID={ProcessId} Version={Version} Windows={WindowsVersion} Architecture={Architecture} StartupTask={StartupTask}",
                 Environment.ProcessId, typeof(App).Assembly.GetName().Version, Environment.OSVersion.Version,
                 RuntimeInformation.ProcessArchitecture, startAtSignIn);
-            Start(_ =>
+            BetaExpiry.Run("Water Ripple", Start, _ =>
             {
                 var queue = DispatcherQueue.GetForCurrentThread();
                 Log.Information("WinUI dispatcher started");
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-                new App { relaunchSignal = activation, startAtSignIn = startAtSignIn };
+                new App { relaunchSignal = activation, startAtSignIn = startAtSignIn, background = background, panelOnly = panelOnly };
                 Volatile.Write(ref dispatcher, queue);
-            });
+            }, () => (Current as App)?.window?.Controller.StopScreen());
         }
         catch (Exception ex) { Log.Fatal(ex, "Application startup failed HRESULT={HResult:X8}", ex.HResult); throw; }
         finally { Log.Information("Application stopped"); LoggingService.Shutdown(); }
@@ -168,7 +180,7 @@ public partial class App : Application
         model.State.PersistenceError = pendingError;
         store.Attach(model.Settings);
         Log.Information("Constructing Studio window");
-        var mainWindow = new MainWindow(model, startAtSignIn, store.FlushAsync, () => store.DiscardAsync().AsTask());
+        var mainWindow = new MainWindow(model, background, store.FlushAsync, () => store.DiscardAsync().AsTask());
         window = mainWindow;
         var dispatcher = mainWindow.DispatcherQueue;
         persistenceDispatcher = dispatcher;
@@ -183,8 +195,10 @@ public partial class App : Application
                 });
             }, null, Timeout.Infinite, executeOnlyOnce: false);
         }
+        var control = mainWindow.Controller.CreateEffectControl();
         mainWindow.Closed += (_, _) =>
         {
+            control.Dispose();
             window = null;
             activationListener?.Unregister(null);
             // The close sequence awaited FlushAsync before allowing native Window.Close.
@@ -192,16 +206,22 @@ public partial class App : Application
             Exit();
         };
         Log.Information("Studio window constructed StartupTask={StartupTask}", startAtSignIn);
-        if (startAtSignIn)
+        if (background)
         {
-            mainWindow.Controller.StartAtSignIn();
+            mainWindow.Controller.StartInBackground(startAtSignIn);
             mainWindow.FinishHiddenStartup();
 #if DEBUG
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--check-hidden-startup") >= 0)
-                mainWindow.Controller.CheckHiddenStartup();
+            bool checkLauncher = Array.IndexOf(Environment.GetCommandLineArgs(), "--check-launcher-startup") >= 0;
+            if (checkLauncher || Array.IndexOf(Environment.GetCommandLineArgs(), "--check-hidden-startup") >= 0)
+                mainWindow.Controller.CheckHiddenStartup(checkLauncher);
 #endif
         }
-        else mainWindow.Activate();
+        else
+        {
+            StartupSplash.Attach(mainWindow, "Water Ripple", "Assets/WaterRipple.ico");
+            if (panelOnly) mainWindow.Controller.OpenPanelWithoutStartingEffect();
+            mainWindow.Activate();
+        }
         Log.Information("Application started Version={Version} StartupTask={StartupTask}", typeof(App).Assembly.GetName().Version, startAtSignIn);
     }
 }
@@ -233,7 +253,7 @@ internal sealed class MainWindow : Window
         }
         Title = "VibeWare – Water Ripple";
         var root = new Grid { DataContext = model };
-        EffectStudioLayout.Initialize(this, root, "Water Ripple");
+        EffectStudioLayout.Initialize(this, root, "Water Ripple", "WaterRipple");
         if (startHidden)
         {
             if (AppWindow.Presenter is not OverlappedPresenter presenter)

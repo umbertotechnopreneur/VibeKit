@@ -7,6 +7,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {betaUpdateMessage, watchBeta} from './shared/beta-expiry.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {RippleEffect} from './effect.js';
 import {RecoveryPolicy, readResourceSample, retryDelay} from './recovery.js';
@@ -26,6 +27,15 @@ const now = () => GLib.get_monotonic_time() / 1e6;
 
 export default class RippleExtension extends Extension {
     enable() {
+        const notifyExpired = () => Main.notify(`${this.metadata.name} update required`, betaUpdateMessage);
+        this._cancelBetaWatch = watchBeta(this.dir, () => {
+            try { this.disable(); }
+            finally { notifyExpired(); }
+        });
+        if (!this._cancelBetaWatch) {
+            notifyExpired();
+            return;
+        }
         this._settings = this.getSettings();
         this._effects = acquireShellEffects(global.stage, Main.layoutManager, () => {
             this._clear();
@@ -543,6 +553,9 @@ export default class RippleExtension extends Extension {
     }
 
     disable() {
+        if (!this._cancelBetaWatch) return;
+        this._cancelBetaWatch();
+        this._cancelBetaWatch = null;
         this._releaseStop?.();
         this._releaseStop = null;
         this._cancelGpuJokes?.();

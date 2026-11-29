@@ -15,10 +15,8 @@ export function buildPreferences(window, settings, quit = () => window.close()) 
     const active = new Adw.SwitchRow({title: 'Effect', subtitle: 'Primary display'});
     const minutes = Adw.SpinRow.new_with_range(1, 120, 1);
     minutes.title = 'Minutes before Degauss';
-    minutes.subtitle = 'A reminder appears when this interval ends.';
-    const patches = Adw.SpinRow.new_with_range(1, 2, 1);
-    patches.title = 'Color patches';
-    const sound = new Adw.SwitchRow({title: 'Degauss sound'});
+    minutes.subtitle = 'The green and red patches grow on opposite edges until the reminder appears.';
+    const sound = new Adw.SwitchRow({title: 'Degauss sound', subtitle: 'Play at the reminder and during manual degaussing.'});
     const variant = new Adw.ComboRow({
         title: 'Sound profile', model: Gtk.StringList.new(SOUNDS.map(([name]) => name)),
     });
@@ -29,12 +27,11 @@ export function buildPreferences(window, settings, quit = () => window.close()) 
     status.add_suffix(showNow);
     status.add_suffix(degauss);
     status.add_suffix(stop);
-    for (const row of [active, minutes, patches]) group.add(row);
+    for (const row of [active, minutes]) group.add(row);
     for (const row of [sound, variant]) soundGroup.add(row);
     actionsGroup.add(status);
     settings.bind('active', active, 'active', Gio.SettingsBindFlags.DEFAULT);
     settings.bind('minutes', minutes, 'value', Gio.SettingsBindFlags.DEFAULT);
-    settings.bind('patches', patches, 'value', Gio.SettingsBindFlags.DEFAULT);
     settings.bind('sound', sound, 'active', Gio.SettingsBindFlags.DEFAULT);
     settings.bind('sound-variant', variant, 'selected', Gio.SettingsBindFlags.DEFAULT);
     settings.bind('sound', variant, 'sensitive', Gio.SettingsBindFlags.GET);

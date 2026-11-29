@@ -9,7 +9,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "build"))
-from linux_package import FAMILY, package_workspace
+from linux_package import FAMILY, package_workspace, stamp_beta
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -23,6 +23,7 @@ with package_workspace("RetroSound", architecture, args.output_dir, (package_nam
     app.mkdir(parents=True)
     for source in ("main.py", "disk_activity.py", "metadata.json"):
         shutil.copyfile(ROOT / "Linux" / source, app / source)
+    stamp_beta(app)
     shutil.copy2(FAMILY / "Shared/Linux/ui/about-content.json", app)
     for name in ("VibeWare.png", "VibeWare-LICENSE.txt"):
         shutil.copy2(FAMILY / "Shared/Assets" / name, app)

@@ -20,7 +20,6 @@ namespace VibeWare.Vignette;
 
 internal sealed partial class Studio
 {
-    private const string EmergencyKeys = "Windows + Shift + F10";
     private const string SettingsPageName = "Settings";
     private readonly Grid root = new();
     private readonly TextBlock status = new() { Text = "Vignette effect is not running." };
@@ -47,7 +46,7 @@ internal sealed partial class Studio
 
     private void BuildUi()
     {
-        Initialize(this, root, "Vignette");
+        Initialize(this, root, App.DisplayName, App.AppId);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         root.Children.Add(StatusBar(status, effect, message, () => overlay.HasSurfaces));
 
@@ -60,7 +59,7 @@ internal sealed partial class Studio
         var shortcut = new StackPanel { Spacing = 2 };
         var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         keys.Children.Add(new FontIcon { Glyph = "\uE765", FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
-        keys.Children.Add(new TextBlock { Text = $"Emergency shortcut: {EmergencyKeys}", FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        keys.Children.Add(new TextBlock { Text = $"Emergency shortcut: {App.EmergencyKeys}", FontSize = 12, TextWrapping = TextWrapping.Wrap });
         shortcut.Children.Add(keys);
         shortcut.Children.Add(emergencyStatus);
         var footer = FooterBar(shortcut, WidgetFooter.Create("Vignette", ShowAbout));
@@ -276,15 +275,23 @@ internal sealed partial class Studio
         monitors.Children.Add(monitorHint);
         page.Children.Add(monitors);
 
+        var signIn = App.SignIn;
         var startup = new ToggleSwitch();
         var startupDetail = SettingsHint("");
         bool readingStartup = false;
         void ReadStartup()
         {
+            if (signIn is null)
+            {
+                startup.IsEnabled = false;
+                startupDetail.Text = "Available in the installed version.";
+                return;
+            }
+
             readingStartup = true;
             try
             {
-                var state = App.SignIn.Read();
+                var state = signIn.Read();
                 startup.IsOn = state.Enabled;
                 startup.IsEnabled = !state.Blocked;
                 startupDetail.Text = state.Blocked ? "Windows Startup Apps has disabled this entry."
@@ -301,8 +308,8 @@ internal sealed partial class Studio
         ReadStartup();
         startup.Toggled += (_, _) =>
         {
-            if (readingStartup) return;
-            try { App.SignIn.SetEnabled(startup.IsOn); }
+            if (readingStartup || signIn is null) return;
+            try { signIn.SetEnabled(startup.IsOn); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
             {
                 ShowMessage(error.Message);
@@ -379,7 +386,7 @@ internal sealed partial class Studio
 
     private void UpdateEmergencyShortcut()
     {
-        diagnosticShortcut.Text = hotkeyRegistered ? $"{EmergencyKeys} stops the effect."
+        diagnosticShortcut.Text = hotkeyRegistered ? $"{App.EmergencyKeys} stops the effect."
             : "The emergency shortcut could not be registered.";
         emergencyStatus.Text = hotkeyRegistered ? "" : "Unavailable. The effect stays off.";
         emergencyStatus.Visibility = hotkeyRegistered ? Visibility.Collapsed : Visibility.Visible;
@@ -393,7 +400,7 @@ internal sealed partial class Studio
     }
 
     private void ShowAbout() => WidgetAboutWindow.Show(this, new WidgetIdentity(
-        "Vignette", "Vignette", typeof(Studio).Assembly.GetName().Version!,
+        App.AppId, App.DisplayName, typeof(Studio).Assembly.GetName().Version!,
         "A film and CRT-inspired vignette for your desktop.", "Vignette.ico",
         "https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/Nostalgia/Vignette", "MIT License"));
 

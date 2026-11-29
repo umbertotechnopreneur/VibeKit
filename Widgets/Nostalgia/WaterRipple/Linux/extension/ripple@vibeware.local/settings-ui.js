@@ -238,11 +238,17 @@ export function buildControls(window, settings, application = null, externalLeas
     status.add_suffix(stop);
     let enableWhenReady = enableOnStartup;
     const cancelStartup = () => { enableWhenReady = false; };
-    stop.connect('clicked', () => {
-        cancelStartup();
-        settings.set_boolean('recovery-pending', false);
-        settings.set_boolean('active', false);
-    });
+    const setEffect = enabled => {
+        enableWhenReady = enabled;
+        if (!enabled) {
+            settings.set_boolean('recovery-pending', false);
+            settings.set_boolean('active', false);
+        } else if (active.sensitive) {
+            renewLease();
+            settings.set_boolean('active', true);
+        }
+    };
+    stop.connect('clicked', () => setEffect(false));
     let closed = false;
     let timeout = 0;
     const renewLease = () => {
@@ -366,5 +372,5 @@ export function buildControls(window, settings, application = null, externalLeas
         });
     }
     return {page, footer, active, preset, stop, status, pipelines, library, about, aboutRow, aboutSection: aboutSection.row,
-        settingsSection: settingsSection.row, jokes, cancelStartup, startup, diagnosticStatus, diagnosticShortcut, diagnosticRecovery};
+        settingsSection: settingsSection.row, jokes, cancelStartup, setEffect, startup, diagnosticStatus, diagnosticShortcut, diagnosticRecovery};
 }

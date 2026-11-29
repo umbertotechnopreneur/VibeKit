@@ -21,44 +21,54 @@ namespace degauss
     class Cycle
     {
     public:
-        void Start(double now)
+        void Start(double now, int minutes)
         {
             started = now;
+            duration = minutes * 60.0;
             degaussing = false;
-            prompted = false;
+            holding = false;
         }
 
-        bool Degauss(double now, int minutes)
+        void SetMinutes(double now, int minutes)
+        {
+            const double progress = Progress(now);
+            duration = minutes * 60.0;
+            started = now - progress * duration;
+        }
+
+        bool Degauss(double now, double visibleStrength = 0)
         {
             if (degaussing) return false;
-            beforeDegauss = Strength(now, minutes);
+            beforeDegauss = std::max(Smooth(Progress(now)), std::clamp(visibleStrength, 0.0, 1.0));
             degaussStarted = now;
             degaussing = true;
             return true;
         }
 
-        bool ShowNow(double now, int minutes)
+        bool ShowNow()
         {
             if (degaussing) return false;
-            started = now - minutes * 60.0;
-            prompted = true;
+            holding = true;
             return true;
         }
 
-        Frame Sample(double now, int minutes)
+        Frame Sample(double now)
         {
             if (degaussing)
             {
                 const double progress = std::max(0.0, (now - degaussStarted) / PulseSeconds);
                 if (progress < 1)
                     return {beforeDegauss * (1 - Smooth(progress)), progress};
-                Start(now);
+                started = now;
+                degaussing = holding = false;
             }
-            const double remaining = std::max(0.0, started + minutes * 60.0 - now);
-            const bool due = remaining == 0;
-            const bool notify = due && !prompted;
-            prompted |= due;
-            return {Strength(now, minutes), -1, remaining, due, notify};
+            if (holding) return {1, -1, 0, true, false};
+            const double remaining = (started + duration) - now;
+            if (remaining <= 0) {
+                holding = true;
+                return {1, -1, 0, true, true};
+            }
+            return {Smooth(Progress(now)), -1, remaining};
         }
 
         bool Degaussing() const { return degaussing; }
@@ -66,12 +76,13 @@ namespace degauss
     private:
         static double Smooth(double t) { return t * t * (3 - 2 * t); }
 
-        double Strength(double now, int minutes) const
+        double Progress(double now) const
         {
-            return Smooth(std::clamp((now - started) / (minutes * 60.0), 0.0, 1.0));
+            return holding ? 1.0 : std::clamp((now - started) / duration, 0.0, 1.0);
         }
 
+        double duration = DefaultMinutes * 60.0;
         double started{}, degaussStarted{}, beforeDegauss{};
-        bool degaussing{}, prompted{};
+        bool degaussing{}, holding{};
     };
 }

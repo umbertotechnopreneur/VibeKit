@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nostalgia
+Comment=Manage the five Nostalgia desktop effects
+Exec=vibeware-nostalgia
+TryExec=vibeware-nostalgia
+Icon=local.vibeware.Nostalgia
+Terminal=false
+Categories=Utility;
+OnlyShowIn=GNOME;

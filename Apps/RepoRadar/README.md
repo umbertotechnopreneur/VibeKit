@@ -142,7 +142,7 @@ On Windows with the .NET 10 SDK, Python 3 and PowerShell:
 pwsh -File ./packaging/windows/Build-Msi.ps1
 ```
 
-The MSI builder uses WiX 3.14 and PowerShell 7.2 or newer. `./build.ps1 -Channel All` runs all three builders. Packages are written to `artifacts/dist` and `artifacts/msi`. See the [terminal design guide](docs/design/console/README.md) for the layout and brand.
+The MSI builder uses WiX 3.14 and PowerShell 7.2 or newer. `./build.ps1 -Channel All` runs all three builders. The ZIP and DEB are written to `artifacts/packages`. The MSI is written to `artifacts/msi`. See the [terminal design guide](docs/design/console/README.md) for the layout and brand.
 
 > **File name:** `README.md`<br>
 > **Full path:** `E:\vibekit\Apps\RepoRadar\README.md`<br>

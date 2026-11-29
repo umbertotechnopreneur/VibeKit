@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import io
+import re
 from pathlib import Path
 import tarfile
 import zipfile
@@ -42,7 +43,7 @@ def write_package(path, data):
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_bytes(data)
     temporary.replace(path)
-    print(path)
+    return path
 
 
 def debian_package(publish, output):
@@ -66,7 +67,7 @@ Description: Repo Radar, a full-screen Git repository dashboard
  Discover nested Git workspaces and inspect their local and remote state.
  By Umberto Giacobbi.
 """
-    write_package(output / f"repo-radar_{VERSION}-1_amd64.deb", deb_file({
+    return write_package(output / f"repo-radar_{VERSION}-1_amd64.deb", deb_file({
         "debian-binary": b"2.0\n",
         "control.tar.gz": tar_gz({"./control": (control.encode(), 0o644)}),
         "data.tar.gz": tar_gz(data)}))
@@ -82,7 +83,24 @@ def windows_zip(publish, output):
             package.write(APP / name, name)
         package.writestr("portable.flag", "Keep catalog, index and preferences beside the application.\n")
     temp.replace(target)
-    print(target)
+    return target
+
+
+def prune_superseded_packages(package, channel):
+    version_pattern = r"(\d+)\.(\d+)\.(\d+)"
+    names = {
+        "debian": rf"repo-radar_{version_pattern}-1_amd64\.deb",
+        "windows": rf"RepoRadar-{version_pattern}-win-x64-portable\.zip",
+    }
+    current = re.fullmatch(names[channel], package.name)
+    if current is None:
+        return
+    version = tuple(map(int, current.groups()))
+    for old in package.parent.iterdir():
+        match = re.fullmatch(names[channel], old.name)
+        if match and old.is_file() and not old.is_symlink():
+            if tuple(map(int, match.groups())) < version:
+                old.unlink()
 
 
 if __name__ == "__main__":
@@ -92,4 +110,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    (debian_package if args.channel == "debian" else windows_zip)(args.publish, args.output)
+    build_package = debian_package if args.channel == "debian" else windows_zip
+    package = build_package(args.publish, args.output)
+    if package.parent.absolute() == APP / "artifacts" / "packages" and package.parent.resolve() == package.parent.absolute():
+        prune_superseded_packages(package, args.channel)
+    print(package)

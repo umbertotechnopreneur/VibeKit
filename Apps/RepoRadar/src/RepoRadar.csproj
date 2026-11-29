@@ -14,7 +14,7 @@
     <SelfContained>false</SelfContained>
     <Authors>Umberto Giacobbi</Authors>
     <Description>Track local and remote Git changes across your workspace.</Description>
-    <RestorePackagesPath>../artifacts/packages</RestorePackagesPath>
+    <RestorePackagesPath>../artifacts/nuget</RestorePackagesPath>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" Version="0.57.2" />

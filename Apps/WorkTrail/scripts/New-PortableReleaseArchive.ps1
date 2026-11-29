@@ -48,7 +48,8 @@ $Platform = if ($Platform -ieq 'x64') {
 } else {
     'ARM64'
 }
-if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+$defaultOutput = [string]::IsNullOrWhiteSpace($OutputDirectory)
+if ($defaultOutput) {
     $OutputDirectory = Join-Path $artifactRoot "releases/$Version/$Platform/portable"
 }
 $outputRoot = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -206,7 +207,8 @@ Basic startup needs no MSIX installation, administrator access, or certificate i
 No CLI alias is registered.
 $signatureNote
 
-The .NET and Windows App SDK runtimes are included.
+Install the matching Microsoft .NET 10 Runtime from https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime.
+Windows App SDK application libraries are included.
 
 Portable describes application deployment, not a portable user profile.
 Settings, screenshots, history, and other application data use the normal LocalAppData
@@ -281,4 +283,28 @@ finally {
 }
 $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$zipPath.sha256", "$zipHash  $archiveName`n", $utf8)
-Write-Host "Unsigned portable release archive ready: $zipPath"
+if ($defaultOutput) {
+    $releases = Join-Path $artifactRoot 'releases'
+    foreach ($oldVersion in Get-ChildItem -LiteralPath $releases -Directory) {
+        $parsedVersion = [version]'0.0.0'
+        if ($oldVersion.LinkType -or $oldVersion.Name -cnotmatch '^\d+\.\d+\.\d+$' -or
+            -not [version]::TryParse($oldVersion.Name, [ref]$parsedVersion) -or $parsedVersion -ge [version]$Version) {
+            continue
+        }
+        $oldPlatform = Join-Path $oldVersion.FullName $Platform
+        $oldPortable = Join-Path $oldPlatform 'portable'
+        if (-not (Test-Path -LiteralPath $oldPortable -PathType Container) -or
+            (Get-Item -LiteralPath $oldPlatform -Force).LinkType -or
+            (Get-Item -LiteralPath $oldPortable -Force).LinkType) {
+            continue
+        }
+        $oldZip = Join-Path $oldPortable "WorkTrail-$($oldVersion.Name)-$Platform-portable-$signing.zip"
+        foreach ($obsolete in @($oldZip, "$oldZip.sha256")) {
+            if (Test-Path -LiteralPath $obsolete -PathType Leaf) {
+                $item = Get-Item -LiteralPath $obsolete -Force
+                if (-not $item.LinkType) { Remove-Item -LiteralPath $item.FullName -Force }
+            }
+        }
+    }
+}
+Write-Host "$signing portable release archive ready: $zipPath"

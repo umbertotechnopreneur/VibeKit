@@ -1,3 +1,7 @@
+> **File name** · `CHANGELOG.md`
+> **Full path** · `E:\vibekit\Apps\WorkTrail\CHANGELOG.md`
+> **Path relative to repository root** · `Apps/WorkTrail/CHANGELOG.md`
+
 # Changelog
 
 This changelog records notable implemented changes that have not yet been released.
@@ -67,8 +71,12 @@ Release history will begin with the first explicitly authorized tagged public pr
 - Feature tiers and upgrade prompts. World Clock supports up to 12 saved clocks.
 - Activity tracking, input hooks, screenshots and gallery, AI connections, timesheets and reports, history search, activity calendar, CLI and their supporting projects, settings and UI.
 - The tracking taskbar widget, hardware sensor collection, CPU/GPU readings, LibreHardwareMonitor, bundled PawnIO installation and OCR processing.
-- Copilot instructions and repository prompts; development rules live in AGENTS.md.
+- Repository prompts and development rules in AGENTS.md.
 
 ### Security
 
 - Workflows use scoped permissions and GitHub Actions pinned to specific commits.
+
+> **File name** · `CHANGELOG.md`
+> **Full path** · `E:\vibekit\Apps\WorkTrail\CHANGELOG.md`
+> **Path relative to repository root** · `Apps/WorkTrail/CHANGELOG.md`

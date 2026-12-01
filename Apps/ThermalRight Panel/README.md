@@ -1,14 +1,18 @@
-# Thermalright VibeWare
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\README.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/README.md`
 
-**[Quick Start (PDF)](docs/quick-start.pdf)** · [Read it online](docs/quick-start.md)
+# TermalRight VibeWare
+
+**[Quick Start](docs/quick-start.md)** · [Illustrated PDF for the earlier Windows interface](docs/quick-start.pdf)
 
 [![VibeKit CI](https://github.com/umbertotechnopreneur/VibeKit/actions/workflows/monorepo.yml/badge.svg?branch=main)](https://github.com/umbertotechnopreneur/VibeKit/actions/workflows/monorepo.yml)
-![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D4)
+![Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2EA44F)](LICENSE)
 
 I made this free, open-source app for my Thermalright Trofeo Vision LCD. It puts music, artwork and PC sensor readings on the screen. I'm [Umberto Giacobbi](https://umbertogiacobbi.biz).
 
-*Real app captures, not AI-generated images. Captured before the rename.*
+*Real app captures of an earlier Windows interface.*
 
 ## Music from your apps
 
@@ -55,28 +59,31 @@ I want the display software to respect your computer's resources. My development
 
 Every theme is a Python script. Python is a widely used programming language that is simple to read and learn. A theme is **a small app that runs on your PC**: it can read the data supplied by the engine, draw charts, arrange information and change pages. You can change its colors, layout and behavior. The [theme guide](docs/theme-packs.md) shows where to start.
 
-## Less weight on your PC
-
-I have tried to test as much as possible for memory use, disk space and security, and to make this app extremely light compared with the alternatives. I want your PC's resources left for the things you care about. This is a work in progress: I keep working to make it lighter.
-
 I built this for my Thermalright Trofeo Vision LCD, a 6.86-inch USB screen (1280 × 480). Thermalright sells it in [black](https://www.thermalright.com/product/trofeo-vision-lcd-black/) and [white](https://www.thermalright.com/product/trofeo-vision-lcd-white/). [Hardware details](docs/protocol-notes.md).
 
 This is an independent, unofficial project. I do not work for Thermalright, and I am not affiliated with or sponsored by Thermalright. Thermalright does not endorse this project. All trademarks and registered trademarks belong to their respective owners.
 
 ## Get it
 
-Start with the [build and packaging guide](docs/build.md). Binary downloads are not yet published in VibeKit. Local Windows packages target **x64** or **ARM64**; for a portable ZIP, extract the whole folder before opening the app.
+Start with the [build and packaging guide](docs/build.md). Binary downloads are not yet published in VibeKit.
 
-**On Windows, run Thermalright VibeWare as administrator.**
+| Platform | Package | Features |
+| --- | --- | --- |
+| Windows | WinUI 3 studio, MSI or portable ZIP for x64 and ARM64 | Local preview, USB output, Windows media and audio, supported hardware readings |
+| Linux | GTK 4 studio, Debian package for amd64 | Local preview and supported Linux sensor readings |
+
+Both packages use the separately installed Microsoft .NET Runtime 10 for the matching architecture. The Windows packages include the Windows App SDK runtime. The Linux package declares GTK 4 as a system dependency. Extract the full folder before opening a portable Windows ZIP.
+
+**On Windows, approve the administrator prompt when opening TermalRight VibeWare.**
 
 > [!IMPORTANT]
 > **A real display is worth a thousand successful builds**
 >
-> Windows is the current hardware target. Linux USB and audio support still need work and checks on real devices. **macOS is unsupported**; I do not have a Mac to build and test that support.
+> Windows is the USB hardware target. Linux USB output, media sessions and audio are unavailable. **macOS is unsupported**.
 >
 > Own a compatible display and want to help with a port? [Tell me your display model and operating system](https://github.com/umbertotechnopreneur/VibeKit/issues/new?title=%5BThermalRight%20Panel%5D%20). A working preview alone does not establish USB output, audio or sensor support.
 
-[How to use Thermalright VibeWare](PORTABLE.md) · [Sensor setup](docs/sensors.md).
+[How to use TermalRight VibeWare](PORTABLE.md) · [Sensor setup](docs/sensors.md).
 
 **Themes run Python code on your PC. For now, only download themes from [this official repository](https://github.com/umbertotechnopreneur/VibeKit/tree/main/Apps/ThermalRight%20Panel).**
 
@@ -100,11 +107,11 @@ I check the source, version and scan result during preparation. If the scan fail
 
 ### This is VibeWare · [Manifesto](https://umbertogiacobbi.biz/vibeware/manifesto)
 
-I created Thermalright VibeWare with AI assistance. I define its purpose, guide the implementation, and take responsibility for checking functionality, performance, and security. VibeWare is my initiative for building useful software openly with AI; I ask you to judge the result and the evidence behind it.
+I created TermalRight VibeWare with AI assistance. I define its purpose, guide the implementation, and take responsibility for checking functionality, performance, and security. VibeWare is my initiative for building useful software openly with AI; I ask you to judge the result and the evidence behind it.
 
 To learn what VibeWare means and why I created it, read the [VibeWare manifesto](https://umbertogiacobbi.biz/vibeware/manifesto).
 
-[Thermalright VibeWare on GitHub](https://github.com/umbertotechnopreneur/VibeKit/tree/main/Apps/ThermalRight%20Panel) · [VibeWare on GitHub](https://github.com/umbertotechnopreneur/VibeWare) · [umbertogiacobbi.biz](https://umbertogiacobbi.biz)
+[TermalRight VibeWare on GitHub](https://github.com/umbertotechnopreneur/VibeKit/tree/main/Apps/ThermalRight%20Panel) · [VibeWare on GitHub](https://github.com/umbertotechnopreneur/VibeWare) · [umbertogiacobbi.biz](https://umbertogiacobbi.biz)
 
 *You are welcome to explore, adapt and reuse the open-source VibeWare materials under the project license — my contribution to the developer community.*
 
@@ -112,7 +119,11 @@ To learn what VibeWare means and why I created it, read the [VibeWare manifesto]
 
 <p align="right">
   <a href="https://umbertogiacobbi.biz/vibeware/manifesto">
-    <img src="src/ThermalrightVibeWare.App/Assets/vibeware-logo.png" alt="VibeWare floppy logo — read the manifesto" width="160">
+    <img src="src/ThermalrightVibeWare.Studio/Assets/vibeware-logo.png" alt="VibeWare floppy logo — read the manifesto" width="160">
   </a><br>
   <em>Human intent, AI execution, and plenty of tokens</em>
 </p>
+
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\README.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/README.md`

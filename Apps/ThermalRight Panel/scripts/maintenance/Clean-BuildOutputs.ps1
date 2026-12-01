@@ -102,7 +102,4 @@ $folders = @(Get-ChildItem -LiteralPath $repo -Directory -Recurse -Force |
     Where-Object { $_.Name -in @('bin', 'obj', 'temp', 'tmp', '__pycache__') -and $_.FullName -notmatch '\\\.git\\|\\artifacts\\' } |
     Sort-Object { $_.FullName.Length })
 foreach ($folder in $folders) { Remove-Generated $folder.FullName }
-foreach ($relative in @('src/ThermalrightVibeWare.Photino/wwwroot/libs', 'src/ThermalrightVibeWare.Photino/wwwroot/resources')) {
-    Remove-Generated (Join-Path $repo $relative)
-}
 Write-Host "Build outputs removed. Packages retained in $packages."

@@ -1,4 +1,8 @@
-# Thermalright VibeWare Python themes
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\theme-runtime\README.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/theme-runtime/README.md`
+
+# TermalRight VibeWare Python themes
 
 I use a persistent Python worker and Skia's offscreen raster canvas. The engine sends a snapshot once per requested update; a theme draws it and returns one JPEG. No browser, HTTP server, hardware write, media control, or audio recording is part of this renderer.
 
@@ -10,7 +14,7 @@ System themes declare up to seven pages at eight-second intervals, skipping deta
 
 ### System snapshots
 
-The engine sends `state.sensors` only when collecting System data. One Windows adapter uses the source-built LibreHardwareMonitor fork `e5fa436eae6cb9ad5e8693d9909cd81ddf473629` for CPU, GPU and motherboard readings, and Windows APIs for physical RAM totals and identities. The MPL-2.0 library is under `third_party/LibreHardwareMonitor` in the repository and `sources/LibreHardwareMonitor` in the distribution. It caches one snapshot for a second independently of frame refresh. CPU/motherboard access requires separately installed PawnIO; its registration does not prove sensor access. Linux, macOS and Windows ARM64 CPU/motherboard readers are not implemented.
+The engine sends `state.sensors` when collecting System data. The Windows adapter uses the source-built LibreHardwareMonitor fork `e5fa436eae6cb9ad5e8693d9909cd81ddf473629` for CPU, GPU and motherboard readings, and Windows APIs for physical RAM totals and identities. The MPL-2.0 library is under `third_party/LibreHardwareMonitor` in the repository and `sources/LibreHardwareMonitor` in the distribution. It caches one snapshot for a second independently of frame refresh. CPU and motherboard access on Windows x64 requires a separate PawnIO installation. That access remains disabled on Windows ARM64. The Linux backend fills the same snapshot from available kernel sensors and installed GPU drivers. [Windows sensors](../docs/sensors.md) · [Linux sensors](../docs/linux-sensors.md).
 
 ```json
 {"cpu":{"name":"CPU","usagePercent":38,"clockMHz":4250,"temperatureC":62,"clockLabel":"Average clock","temperatureLabel":"CPU package","fans":[{"name":"CPU Fan","rpm":1250}]},"gpus":[{"name":"GPU","usagePercent":67,"clockMHz":1850,"temperatureC":58,"clockLabel":"Core clock","temperatureLabel":"GPU core","fans":[{"name":"GPU","rpm":1450}]}],"motherboard":{"name":"Board","temperatureC":37,"temperatureLabel":"System","fans":[{"name":"Chassis Fan #1","rpm":880}]},"memory":{"totalGiB":32,"usedGiB":12.4,"usagePercent":38.75},"updatedAtUtc":"2026-10-17T07:32:00Z","notice":null}
@@ -208,3 +212,7 @@ The spectrum reserves 41 pixels for its dBFS labels and 27 pixels below the plot
 The code is original MIT source based on the owner's generated visual concepts. Package/API reference: [Skia Python](https://github.com/kyamagu/skia-python), [NumPy 2.4.3](https://pypi.org/project/numpy/2.4.3/), and [pybind11 3.0.2](https://pypi.org/project/pybind11/3.0.2/). No generated proposal image or external album artwork is bundled.
 
 Rendering and physical-device trials require the owner's separate approval under the repository rules. Source implementation is not a claim of visual or hardware validation.
+
+> **File name** `README.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\theme-runtime\README.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/theme-runtime/README.md`

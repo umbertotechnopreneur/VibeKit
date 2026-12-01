@@ -88,7 +88,7 @@ public static class DiagnosticLog
     /// <summary>Records an initialization stage without paths, arguments or private payloads.</summary>
     public static void Initialization(string stage, bool success = true, string? errorType = null)
     {
-        var allowed = new HashSet<string> { "studio.start", "studio.primary", "studio.session", "studio.window", "studio.webview", "studio.exit", "studio.unhandled",
+        var allowed = new HashSet<string> { "studio.start", "studio.primary", "studio.session", "studio.window", "studio.exit", "studio.unhandled",
             "engine.platform", "engine.payload", "engine.start", "engine.reply", "engine.request", "engine.initialize", "themes.discover" };
         if (!allowed.Contains(stage)) { return; }
         var type = KnownErrorTypes.Contains(errorType ?? "") ? errorType : errorType is null ? null : "Other";

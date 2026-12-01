@@ -68,10 +68,12 @@ $publishStarted = $false
 
 try {
     $publishStarted = $true
-    & dotnet publish $project --configuration Debug --runtime $runtime --self-contained true `
+    & dotnet publish $project --configuration Debug --runtime $runtime --self-contained false `
         -p:PublishSingleFile=false --output $publishDirectory
     if ($LASTEXITCODE -ne 0) { throw 'HelpMe Debug publish failed.' }
 
+    & (Join-Path $repositoryRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') `
+        -Path (Join-Path $publishDirectory 'hm.exe') -Publisher $publisher
     & (Join-Path $PSScriptRoot 'export-third-party-notices.ps1') -Runtime $runtime -OutputDirectory $publishDirectory
     [IO.Directory]::CreateDirectory($logDirectory) | Out-Null
     $packageArguments = @{

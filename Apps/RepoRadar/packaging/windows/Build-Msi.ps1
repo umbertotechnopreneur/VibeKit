@@ -105,6 +105,7 @@ $appName = $configs[0].Name -replace '\.runtimeconfig\.json$', ''
 if ($appName -ne 'repo-radar') { throw 'Expected the repo-radar application host.' }
 $appExeName = $appName + '.exe'
 $appHostPath = Join-Path $publish $appExeName
+& (Join-Path $projectRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $appHostPath -WhenConfigured
 $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($appHostPath))
 try {
     $reader.BaseStream.Position = 60

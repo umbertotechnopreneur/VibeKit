@@ -54,6 +54,8 @@ foreach ($name in 'Target', 'Label', 'Tag') {
 
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$targetRoot = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root) }
+    else { Join-Path $root 'target' }
 $targets = @{
     'windows-x64' = @('x86_64-pc-windows-msvc', 'x86_64-pc-windows-gnu')
     'windows-arm64' = 'aarch64-pc-windows-msvc'
@@ -122,9 +124,9 @@ try {
     $archive = Join-Path $work.FullName "$stem.$suffix"
     New-Item -ItemType Directory -Path "$package/docs/licenses", "$package/assets/fonts", "$package/assets/banners" -Force | Out-Null
     $binaryName = if ($isWindowsPackage) { 'ulanzi-dock-vibeware.exe' } else { 'ulanzi-dock-vibeware' }
-    Copy-Item -LiteralPath (Join-Path $root "target/$Target/release/$binaryName") -Destination $package
+    Copy-Item -LiteralPath (Join-Path $targetRoot "$Target/release/$binaryName") -Destination $package
     if ($isWindowsPackage) {
-        Copy-Item -LiteralPath (Join-Path $root "target/$Target/release/ulanzi-dock-launcher.exe") -Destination $package
+        Copy-Item -LiteralPath (Join-Path $targetRoot "$Target/release/ulanzi-dock-launcher.exe") -Destination $package
         & $signer -Path @("$package/ulanzi-dock-vibeware.exe", "$package/ulanzi-dock-launcher.exe") -WhenConfigured:$publicCi
     }
     Copy-Item -LiteralPath (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE') -Destination $package

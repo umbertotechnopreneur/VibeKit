@@ -95,17 +95,16 @@ See Microsoft's [MSIX signing and certificate trust guidance](https://learn.micr
 
 ## Markdown file association
 
-The MSIX helper and a full/reduced-UI MSI installation offer to use MarkVibe for
-`.md` and `.markdown`. Choosing **Yes** opens Windows Default apps, where the
-user selects MarkVibe for each extension. **No** keeps the existing defaults.
-The response is remembered per Windows user and distribution, including updates.
-The same choice remains available in Settings, alongside the effective default
-status for each extension, even after answering No during installation.
+MarkVibe offers to handle `.md` and `.markdown` the first time it opens after MSI
+installation or after opening the MSIX directly. The MSIX helper can show the
+same prompt during setup. Use `-SkipFileAssociationPrompt` for an unattended
+helper run.
 
-Double-clicked MSIX installations and quiet MSI installations offer the same
-choice at the first normal app launch. For an unattended MSIX helper run, use
-`-SkipFileAssociationPrompt`. Portable and source builds do not register file
-types or display this request. Repair and uninstall do not display it.
+Choosing **Yes** opens Windows Default apps, where the user selects MarkVibe for
+each extension. **No** keeps the existing defaults. The response is remembered
+per Windows user and distribution, including updates. The choice remains
+available in Settings alongside the effective default for each extension.
+Portable and source builds do not register file types or display this request.
 
 Windows controls the final default selection; the installer only registers an
 available handler. See Microsoft's [Default Apps setup](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings).
@@ -128,11 +127,12 @@ acceptance is required. The MSI includes the framework-dependent app and license
 installs for the current user under LocalAppData, and creates a Start menu shortcut.
 WebView2 Runtime remains a prerequisite. It is not installed by the MSI.
 
-Double-click the MSI to see the product links and installation progress. If the
-matching .NET 10 runtime is missing, use the link in the installer to open the
-Microsoft download page. Install the runtime, then reopen the MSI. The basic and
-silent modes verify the same prerequisite. The layout follows the
-[VibeKit installer specifications](../../../docs/installers/README.md).
+Double-click the MSI to start installation. The progress window shows MarkVibe,
+the application version, the per-user installation scope and **Cancel**. Setup
+closes the window when installation succeeds. If the matching .NET 10 runtime is
+missing, use the link in the installer to open the Microsoft download page.
+Install the runtime, then reopen the MSI. Basic and silent modes verify the same
+prerequisite.
 
 Debug/Release and x64/ARM64 have separate stable upgrade identities. The MSI
 compares three version fields, so application version `major.minor.build.revision`

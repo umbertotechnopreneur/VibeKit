@@ -492,10 +492,9 @@ run .\Install-MarkVibe.ps1 -TrustDevelopmentCertificate and open MarkVibe from S
 Use administrator PowerShell the first time this public certificate is trusted on the machine.
 Later builds signed with the same certificate install from a regular PowerShell session.
 
-MARKDOWN: installation offers to open Windows Default apps for .md and .markdown.
+MARKDOWN: MarkVibe offers to open Windows Default apps for .md and .markdown on first launch.
 Confirm MarkVibe there to make it the default; declining preserves existing defaults.
-Double-clicked MSIX/basic or quiet MSI installs offer this on first app launch instead.
-The MSIX helper supports -SkipFileAssociationPrompt for unattended installation.
+The MSIX helper can show the offer during setup. Use -SkipFileAssociationPrompt for unattended installation.
 The response is remembered across updates. Portable copies do not register file types.
 
 PORTABLE: choose the matching ZIP, extract everything to a writable folder,

@@ -6,7 +6,7 @@
 
 <#
 .SYNOPSIS
-Sign application EXEs, MSI installers or MSIX packages by thumbprint in CurrentUser/My.
+Sign Windows executables, DLLs, MSI installers or MSIX packages by thumbprint in CurrentUser/My.
 .DESCRIPTION
 Use the portable signing kit to register the certificate before running this command.
 For MSIX, set the manifest Publisher to the certificate subject before packaging.
@@ -50,7 +50,7 @@ try {
     }
     foreach ($artifact in $Path) {
         $file = Get-Item -LiteralPath $artifact
-        if ($file.PSIsContainer -or $file.Extension -notin '.exe', '.msi', '.msix', '.msixbundle') {
+        if ($file.PSIsContainer -or $file.Extension -notin '.exe', '.dll', '.msi', '.msix', '.msixbundle') {
             throw "Unsupported development signing target: $artifact"
         }
         & $signTool sign /fd SHA256 /s My /sha1 $certificate.Thumbprint $file.FullName

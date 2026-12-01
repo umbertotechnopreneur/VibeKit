@@ -215,11 +215,11 @@ $layout = Join-Path $repo '../../scripts/packaging/VibeWareInstallerUI.wxs'
 $wixArguments = @(
     'build', (Join-Path $repo 'installer/Package.wxs'), $source, $layout,
     '-arch', $Architecture.ToLowerInvariant(), '-ext', $uiExtension, '-ext', $netfxExtension, '-culture', 'en-US',
-    '-d', "PayloadRoot=$payload", '-d', "GeneratedRoot=$generated", '-d', "InstallerRoot=$(Join-Path $repo 'installer')",
+    '-d', "PayloadRoot=$payload", '-d', "GeneratedRoot=$generated",
     '-d', "SetupHelper=$setupHelper", '-d', "SetupGate=$setupGate",
     '-d', "ProductVersion=$Version", '-d', "SourceRevision=$revision", '-d', "RuntimeVersion=$runtimeVersion",
     '-d', "RuntimeArchitecture=$($Architecture.ToLowerInvariant())", '-d', "RuntimeDescription=Microsoft .NET Runtime $runtimeDisplayVersion ($Architecture)",
-    '-d', 'VibeWareExistingInstallerFont=1',
+    '-d', 'VibeWareCustomCompletion=1',
     '-intermediatefolder', (Join-Path $generated 'intermediate'), '-pdbtype', 'none', '-out', $stagedMsi
 )
 & dotnet --roll-forward Major $wix @wixArguments

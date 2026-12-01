@@ -17,6 +17,7 @@
     <RestorePackagesPath>../artifacts/nuget</RestorePackagesPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../Widgets/Shared/LennaConsole.cs" Link="LennaConsole.cs" />
     <PackageReference Include="Spectre.Console" Version="0.57.2" />
   </ItemGroup>
 </Project>

@@ -27,6 +27,7 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
     <ProjectReference Include="../Shared/StudioControls.Core/StudioControls.Core.csproj" />
     <Compile Include="../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
+    <Compile Include="../../Shared/LennaConsole.cs" Link="LennaConsole.cs" />
     <Compile Include="../../Shared/DesktopEffectStop.cs" Link="DesktopEffectStop.cs" />
     <Compile Include="../../Shared/WidgetTrayIcon.cs" Link="WidgetTrayIcon.cs" />
     <Compile Include="../../Shared/WidgetTrayMenu.cs" Link="WidgetTrayMenu.cs" />

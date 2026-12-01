@@ -140,6 +140,17 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
         if (options.Command == AppCommand.About) return _about.Run(options, cancellationToken);
 
+        if (options.Command == AppCommand.Lenna)
+        {
+            var result = await VibeKit.Terminal.LennaConsole.WriteAsync(cancellationToken).ConfigureAwait(false);
+            if (result == VibeKit.Terminal.LennaResult.Displayed) return 0;
+
+            _shell.RenderError(result == VibeKit.Terminal.LennaResult.InvalidLocalImage
+                ? _text.Text("Lenna.Unavailable", VibeKit.Terminal.LennaConsole.AssetPath)
+                : _text.Text("Lenna.DownloadUnavailable"));
+            return 1;
+        }
+
         if (options.Command == AppCommand.Help && !_license.AllowsCommands)
         {
             // Static help cannot open the memory manager or other operational workflows.

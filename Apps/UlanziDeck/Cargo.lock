@@ -4627,6 +4627,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "enigo",
+ "flate2",
  "fontdue",
  "futures-lite",
  "hidapi",

@@ -8,6 +8,14 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--lenna"])
+        {
+            var output = GetStdHandle(-11);
+            if ((output == 0 || output == -1) && !AttachConsole(uint.MaxValue)) return 1;
+
+            return VibeKit.Terminal.LennaConsole.Run();
+        }
+
         if (args.SequenceEqual(new[] { "--verify" })) return WindowsVerification.Run();
         bool exportPreviews = args.SequenceEqual(new[] { "--ui-smoke", "--timer-previews" });
         bool smokeRequested = exportPreviews || args.SequenceEqual(new[] { "--ui-smoke" });
@@ -15,7 +23,12 @@ public static class Program
         try
         {
             if (smokeRequested) UiSmoke.Prepare(exportPreviews);
-            if (args.SequenceEqual(new[] { "--help" })) { Console.WriteLine(DemoCommand.Usage); return 0; }
+            if (args.SequenceEqual(new[] { "--help" }))
+            {
+                Console.WriteLine(DemoCommand.Usage);
+                Console.WriteLine("StudioControls.Windows.exe --lenna  Show the Lenna calibration image.");
+                return 0;
+            }
             string? offlineRoot = null;
             var command = cli ? DemoCommand.Parse(args, out offlineRoot) : null;
             if (offlineRoot is not null) LocalSettings.VerificationDirectory = offlineRoot;
@@ -75,4 +88,11 @@ public static class Program
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBox(nint owner, string text, string caption, uint type);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern nint GetStdHandle(int handle);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachConsole(uint processId);
 }

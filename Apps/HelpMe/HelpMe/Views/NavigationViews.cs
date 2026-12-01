@@ -166,6 +166,7 @@ public sealed class HelpView(
         new("📊", text.Text("Help.Group.Insight"), text.Text("Help.Browse.Insight"),
             [
                 new("--version, -v", text.Text("Help.Version")) { Example = "hm --version" },
+                new("--lenna", text.Text("Help.Lenna")) { Example = "hm --lenna" },
                 new("--status", text.Text("Help.Status")),
                 new("--costs", text.Text("Help.Costs")),
                 new("--prepare-logs", text.Text("Help.PrepareLogs")) { Example = "hm --prepare-logs" },

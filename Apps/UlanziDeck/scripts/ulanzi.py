@@ -261,6 +261,7 @@ fi
                             if line.startswith('shlibs:Depends='))
         # These desktop backends are loaded dynamically and are invisible to ELF dependency scanning.
         dependencies += ', systemd, wireplumber, libglib2.0-bin, gnome-control-center, gnome-characters, xdg-desktop-portal-gnome, udev, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0'
+        dependencies += ', curl'
         size = (sum(path.stat().st_size for path in (tree / 'usr').rglob('*') if path.is_file()) + 1023) // 1024
         write('DEBIAN/control', f'''Package: ulanzi-dock-vibeware
 Version: {version}

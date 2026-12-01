@@ -1,11 +1,11 @@
+> **File name** `archive.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\.github\tasks\archive.md`
+
 # Latest completed task
 
-## 2026-11-15 — Linux delivery and architecture checks
+`hm --lenna` displays the Lenna calibration portrait. It retrieves the historical HelpMe image on first use and saves it in the shared VibeKit cache for offline use. The command appears in the localized command guide.
 
-- Committed and pushed Linux shell support, Debian packaging, and the consolidated build commands, then opened the pull request.
-- Verified 1,164 tests and CLI smoke checks on Windows x64, Linux x64, and Linux ARM64. Both native Linux Debian packaging jobs passed.
-- Moved Debian package creation into the shared quality workflow so pull requests and release drafts use the same checks and build steps.
-- Removed only the retired macOS required check, preserving all other remote branch protection settings.
-- Kept source versions unchanged and left release publication, tags, and merge untouched.
-
-Public update: HelpMe has Debian packaging for Linux x64 and ARM64, a shared build command, and one build and packaging guide. GitHub release automation prepares a draft for manual publication.
+> **File name** `archive.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\.github\tasks\archive.md`

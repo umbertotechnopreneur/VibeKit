@@ -452,14 +452,19 @@ fn studio_picture(canvas: RgbaImage) -> Result<Vec<u8>> {
     Ok(output.into_inner())
 }
 
-pub fn studio_key(text: &str, enabled: bool, index: usize) -> Result<Vec<u8>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StudioKeyAccent { Normal, Warning, Alert }
+
+pub fn studio_key(text: &str, enabled: bool, index: usize, accent: StudioKeyAccent, caption: Option<&str>) -> Result<Vec<u8>> {
     let mut canvas = RgbaImage::from_pixel(200, 200, image::Rgba([7, 10, 11, 255]));
     let color = if !enabled {
         [106, 116, 118]
-    } else if index == 12 {
-        [255, 74, 77]
     } else {
-        [65, 244, 202]
+        match accent {
+            StudioKeyAccent::Normal => [65, 244, 202],
+            StudioKeyAccent::Warning => [255, 185, 65],
+            StudioKeyAccent::Alert => [255, 74, 77],
+        }
     };
     let symbol = matches!(index, 2 | 10 | 11 | 12);
     if symbol {
@@ -473,7 +478,13 @@ pub fn studio_key(text: &str, enabled: bool, index: usize) -> Result<Vec<u8>> {
         size -= 1.0;
     };
     let left = ((200.0 - width) / 2.0).round() as i32;
-    draw_panel_text(&mut canvas, text, left, if symbol { 166 } else { 114 }, size, color);
+    let baseline = if caption.is_some() { 148 } else if symbol { 166 } else { 114 };
+    draw_panel_text(&mut canvas, text, left, baseline, size, color);
+    if let Some(caption) = caption {
+        let size = 18.0;
+        let width: f32 = caption.chars().map(|c| font.metrics(c, size).advance_width).sum();
+        draw_panel_text(&mut canvas, caption, ((200.0 - width) / 2.0).round() as i32, 174, size, color);
+    }
     studio_picture(canvas)
 }
 
@@ -509,7 +520,7 @@ fn studio_symbol(canvas: &mut RgbaImage, index: usize, text: &str, color: [u8; 3
     }
 }
 
-pub fn studio_digit(digit: u8, warning: bool) -> Result<Vec<u8>> {
+pub fn studio_digit(digit: u8, warning: bool, marker: Option<&str>, marker_enabled: bool) -> Result<Vec<u8>> {
     const MASKS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
     const SEGMENTS: [(i32, i32, bool); 7] =
         [(60, 28, true), (134, 42, false), (134, 108, false),
@@ -523,6 +534,12 @@ pub fn studio_digit(digit: u8, warning: bool) -> Result<Vec<u8>> {
                     canvas.put_pixel(x as u32, y as u32, image::Rgba(color));
                 }
             }
+        }
+        if let Some(marker) = marker {
+            let accent = if marker_enabled { [65, 244, 202] } else { [106, 116, 118] };
+            let size = 22.0;
+            let width: f32 = marker.chars().map(|c| label_font().metrics(c, size).advance_width).sum();
+            draw_panel_text(&mut canvas, marker, ((200.0 - width) / 2.0).max(16.0) as i32, 172, size, accent);
         }
     } else {
         for (index, (left, top, horizontal)) in SEGMENTS.into_iter().enumerate() {
@@ -540,19 +557,21 @@ pub fn studio_digit(digit: u8, warning: bool) -> Result<Vec<u8>> {
     studio_picture(canvas)
 }
 
-pub fn studio_panel(next: &str, recording: bool, paused: bool, italian: bool) -> Result<Vec<u8>> {
+pub fn studio_panel(next: &str, recording: bool, paused: bool, italian: bool, goal_delta_seconds: Option<i64>) -> Result<Vec<u8>> {
     let mut canvas = RgbaImage::from_pixel(400, 200, image::Rgba([7, 10, 11, 255]));
     let label = if next.is_empty() {
         if italian { "ULTIMA SCENA".to_owned() } else { "LAST SCENE".to_owned() }
     } else {
         format!("{}  {}", if italian { "DOPO" } else { "NEXT" }, next.to_uppercase())
     };
-    draw_panel_text(&mut canvas, &label, 23, 87, 33.0, [245, 246, 245]);
+    let compact = goal_delta_seconds.is_some();
+    draw_panel_text(&mut canvas, &label, 23, if compact { 58 } else { 87 }, 33.0, [245, 246, 245]);
     if recording {
         let light = if paused { [255, 174, 56] } else { [255, 74, 77] };
-        for y in 126..150_i32 {
+        let middle: i32 = if compact { 94 } else { 138 };
+        for y in (middle - 12)..(middle + 12) {
             for x in 23..47_i32 {
-                if (x - 35).pow(2) + (y - 138).pow(2) <= 10_i32.pow(2) {
+                if (x - 35).pow(2) + (y - middle).pow(2) <= 10_i32.pow(2) {
                     canvas.put_pixel(x as u32, y as u32, image::Rgba([light[0], light[1], light[2], 255]));
                 }
             }
@@ -562,7 +581,15 @@ pub fn studio_panel(next: &str, recording: bool, paused: bool, italian: bool) ->
             (true, false) => "REC PAUSED",
             _ => "REC",
         };
-        draw_panel_text(&mut canvas, status, 59, 151, 33.0, light);
+        draw_panel_text(&mut canvas, status, 59, middle + 13, 33.0, light);
+    }
+    if let Some(delta) = goal_delta_seconds {
+        let seconds = delta.unsigned_abs();
+        let sign = if delta < 0 { "-" } else { "+" };
+        let target = if italian { "OBIETTIVO" } else { "TARGET" };
+        let caption = format!("{target} 5:00   {sign}{}:{:02}", seconds / 60, seconds % 60);
+        let color = if delta > 0 { [255, 185, 65] } else { [65, 244, 202] };
+        draw_panel_text(&mut canvas, &caption, 23, 163, 28.0, color);
     }
     studio_picture(canvas)
 }

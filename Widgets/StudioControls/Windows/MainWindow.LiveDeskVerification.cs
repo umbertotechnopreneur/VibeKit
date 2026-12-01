@@ -74,13 +74,40 @@ public sealed partial class MainWindow
             });
             try
             {
-                if (!ReferenceEquals(navigation.SelectedItem, workflowPage) || editStep!.Content is not StackPanel body ||
+                if (!ReferenceEquals(navigation.SelectedItem, workflowPage) || editStep!.Content is not ScrollViewer { Content: StackPanel body } ||
                     body.Children.FirstOrDefault() is not TextBlock heading || heading.Text != SceneTitle("Thank you"))
                     throw new InvalidOperationException("Review step opened the wrong scene.");
             }
             finally { editStep!.Hide(); }
             await UiSmoke.WaitForAsync(() => !workflowDialogOpen);
             navigation.SelectedItem = deskPage;
+
+            await service.GetWorkflowScenesAsync(requiredScenes: ["Intro"]);
+            var sample = new Workflow(WorkflowLibrary.NewId(), "Test", 300, [new(WorkflowLibrary.NewId(), "Intro", 45)]);
+            SetState(recording with { SceneName = "Intro" });
+            playbackCancellation?.Dispose();
+            playbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            player.Start(sample, live: true);
+            long sceneTicket = player.Ticket;
+            lastConfirmedScene = "Intro";
+            player.Confirm(sceneTicket);
+            RefreshPlayback();
+            await ToggleTakePauseAsync();
+            if (!fake.Paused || player.State != WorkflowState.Paused || player.Ticket != sceneTicket || heldTakeTicket != sceneTicket)
+                throw new InvalidOperationException("Take pause did not hold the current recording and workflow step.");
+            int heldSeconds = player.RemainingSeconds;
+            SetState(await service.GetStatusAsync());
+            await Task.Delay(1100);
+            if (heldSeconds != player.RemainingSeconds || player.State != WorkflowState.Paused)
+                throw new InvalidOperationException("A status poll or clock tick advanced the paused step.");
+            await ToggleRecordingPauseAsync();
+            if (fake.Paused || player.State != WorkflowState.Running || player.Ticket != sceneTicket || fake.StopCalls != 0)
+                throw new InvalidOperationException("Explicit resume did not continue the same take and step.");
+            fake.Paused = true;
+            SetState(await service.GetStatusAsync());
+            if (player.State != WorkflowState.Stopped) throw new InvalidOperationException("External pause was adopted as a local take.");
+            fake.Paused = false;
+            SetState(recording);
 
             var sceneReply = new TaskCompletionSource<StudioStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
             var changeScene = CommandAsync("scene", _ => sceneReply.Task);
@@ -134,6 +161,10 @@ public sealed partial class MainWindow
         public long ConnectionGeneration => 1;
         public int StopCalls { get; private set; }
         public bool DropStopResponse { get; set; }
+        public bool Recording { get; set; } = true;
+        public bool Paused { get; set; }
+        public string[] Scenes { get; set; } = ["Intro"];
+        public int ArtworkWrites { get; private set; }
         public Task<JsonElement> CallAsync(string requestType, object? data = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -143,16 +174,21 @@ public sealed partial class MainWindow
                 if (DropStopResponse) throw new ObsConnectionException("Synthetic response loss.", requestSent: true);
                 return Task.FromResult(JsonSerializer.SerializeToElement(new { outputPath = "synthetic-video.mkv" }));
             }
+            if (requestType == "SetInputSettings") ArtworkWrites++;
+            if (requestType == "PauseRecord") Paused = true;
+            if (requestType == "ResumeRecord") Paused = false;
             object result = requestType switch
             {
                 "GetSceneCollectionList" => new { currentSceneCollectionName = "Test" },
-                "GetSceneList" => new { currentProgramSceneName = "Intro", scenes = new[] { new { sceneName = "Intro", sceneUuid = "intro-id" } } },
+                "GetSceneList" => new { currentProgramSceneName = "Intro", scenes = Scenes.Select(name => new { sceneName = name, sceneUuid = name + "-id" }) },
                 "GetSceneTransitionList" => new { transitions = new[] { new { transitionName = "Fade", transitionKind = "fade_transition" } } },
-                "GetRecordStatus" => new { outputActive = StopCalls == 0, outputPaused = false },
-                "GetCurrentProgramScene" => new { currentProgramSceneName = "Intro" },
+                "GetRecordStatus" => new { outputActive = Recording && StopCalls == 0, outputPaused = Paused },
+                "GetCurrentProgramScene" => new { currentProgramSceneName = "Intro", currentProgramSceneUuid = "Intro-id" },
+                "GetSpecialInputs" => new { mic1 = "Mic/Aux", desktop1 = "Desktop Audio" },
                 "GetInputMute" => new { inputMuted = false },
                 "GetSceneItemList" => new { sceneItems = Array.Empty<object>() },
                 "GetSourceFilterList" => new { filters = Array.Empty<object>() },
+                "SetInputSettings" or "SetInputMute" or "SetInputVolume" or "PauseRecord" or "ResumeRecord" => new { },
                 _ => throw new InvalidOperationException($"Unexpected test request {requestType}.")
             };
             return Task.FromResult(JsonSerializer.SerializeToElement(result));

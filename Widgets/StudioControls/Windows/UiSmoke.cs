@@ -38,7 +38,7 @@ internal static class UiSmoke
 
     public static void Complete()
     {
-        WriteReport($"PASS: live desk preflight and Stop tested, synchronous Stop feedback in {StopFeedbackMilliseconds} ms; native WinUI window, themes, localization, connected storyboard, transition persistence, modal library edits, active step and detached rehearsal timer verified. No OBS connection, camera controller, enumeration or capture was created.");
+        WriteReport($"PASS: live desk preflight and Stop tested, synchronous Stop feedback in {StopFeedbackMilliseconds} ms; subtitle engine selection, audio track, recording receipt and Generate availability; demo transfer, step card editing, synthetic OBS apply, native WinUI window, themes, localization, connected storyboard, transition persistence, modal library edits, active step and detached rehearsal timer verified. No OBS connection, camera controller, enumeration or capture was created.");
         Passed = true;
     }
 

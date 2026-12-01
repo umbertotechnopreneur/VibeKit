@@ -12,6 +12,7 @@
     <AssemblyName>StudioControls.Core</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="StudioControls.Core.Tests" />
     <PackageReference Include="Serilog" Version="4.3.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <EmbeddedResource Include="../ui-translations.json" LogicalName="StudioControls.UI.json" />

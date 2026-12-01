@@ -55,7 +55,7 @@ def install(data_home):
     content = (
         "[Desktop Entry]\nType=Application\nName=Studio Controls\n"
         "Comment=Native controls for local OBS Studio scenes and recording\n"
-        f"Exec=env GDK_BACKEND=x11 /usr/bin/python3 {desktop_argument(entry)}\n"
+        f"Exec=env PYTHONUTF8=1 GDK_BACKEND=x11 /usr/bin/python3 {desktop_argument(entry)}\n"
         f"Icon={desktop_value(icon)}\nTerminal=false\nCategories=AudioVideo;Video;\n"
         "StartupNotify=true\nStartupWMClass=biz.vibeware.StudioControls\n"
     )
@@ -84,6 +84,10 @@ def install(data_home):
             if catalog.is_file():
                 (staged / "Shared").mkdir(exist_ok=True)
                 shutil.copyfile(catalog, staged / "Shared" / name)
+        helpers = staged / "Shared/scripts"
+        helpers.mkdir(parents=True, exist_ok=True)
+        for name in ("SubtitleTranslation.py", "subtitle-translation-linux.lock"):
+            shutil.copyfile(PROJECT / "Shared/scripts" / name, helpers / name)
         publish_host(staged / "CoreHost", PROJECT)
         # Reserve exclusively after copying, so an interrupted copy is never an installed version.
         destination.mkdir()

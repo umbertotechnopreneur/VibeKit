@@ -46,8 +46,13 @@ public sealed record StudioStatus
     public string SceneName { get; init; } = "Unknown scene";
     public bool IsRecording { get; init; }
     public bool IsPaused { get; init; }
+    public bool PrivacyRestoreAvailable { get; init; }
     public string Timecode { get; init; } = "";
+    public string? MicrophoneLevel { get; init; }
+    internal long? RecordingClockStamp { get; init; }
     public string? OutputPath { get; init; }
+    public string? RetakeFile { get; init; }
+    public int RetakeCount { get; init; }
     public double? StopReplyMilliseconds { get; init; }
     public bool ConnectionAvailable { get; init; } = true;
     public bool IsFresh { get; init; } = true;
@@ -92,10 +97,7 @@ public sealed record ProjectSettings : IValidatedSettings
         ValidateText(Eyebrow, 70, nameof(Eyebrow));
         ValidateText(Subtitle, 180, nameof(Subtitle));
         ValidateText(Description, 600, nameof(Description));
-        ValidateText(Chapter, 100, nameof(Chapter));
-        ValidateText(ChapterDescription, 180, nameof(ChapterDescription));
-        ValidateText(CompareA, 60, nameof(CompareA));
-        ValidateText(CompareB, 60, nameof(CompareB));
+        WorkflowStepCards.FromProject(this).Validate();
         if (Links is null || Links.Length > 3) throw new ArgumentException("Use up to three project links.", nameof(Links));
         foreach (string link in Links) ValidateText(link, 150, nameof(Links));
         if (Logo is null || Logo.Length > 32767) throw new ArgumentException("Invalid local logo path.", nameof(Logo));
@@ -103,7 +105,7 @@ public sealed record ProjectSettings : IValidatedSettings
             throw new ArgumentOutOfRangeException(nameof(SoundVolume), "Sound volume must be between 0 and 100.");
     }
 
-    private static void ValidateText(string? value, int maximum, string name, bool required = false)
+    internal static void ValidateText(string? value, int maximum, string name, bool required = false)
     {
         if (value is null || value.Length > maximum || (required && string.IsNullOrWhiteSpace(value)))
             throw new ArgumentException($"{name} must contain {(required ? "1" : "0")}–{maximum} characters.", name);

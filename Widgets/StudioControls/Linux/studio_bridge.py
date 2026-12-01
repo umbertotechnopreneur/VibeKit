@@ -236,6 +236,12 @@ class OBS:
     def pause(self, paused):
         return self._status(self._obs("pause", paused=paused))
 
+    def take_pause(self, paused, scene, cancel):
+        return self._status(self._obs("takePause", paused=paused, scene=scene, cancel=cancel))
+
+    def privacy(self, enabled):
+        return self._status(self._obs("privacy", enabled=enabled))
+
     def mute_audio(self, name, muted):
         return self._status(self._obs("mute", name=name, muted=muted))
 
@@ -293,7 +299,10 @@ class StudioPlayback:
         self.mode = "timer" if value["mode"] == "free" else value["mode"]
         self.state, self.reason = value["state"], value["reason"]
         self.index = value["index"]
+        self.ticket = value["ticket"]
         self.remaining, self.total_remaining = value["remainingSeconds"], value["totalRemainingSeconds"]
+        self.five_minute_offset = value.get("fiveMinuteOffsetSeconds")
+        self.microphone_level = value.get("microphoneLevel")
         self.pending = (value["ticket"], value["current"]["scene"]) if self.state == "switching" else None
 
     def _command(self, name, **args):

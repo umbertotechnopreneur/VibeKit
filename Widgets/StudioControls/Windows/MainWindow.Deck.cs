@@ -24,7 +24,8 @@ public sealed partial class MainWindow
     private string? deckIoError;
 
     private sealed record DeckState(int Version, Guid Instance, long Run, long Ticket, int Seconds, string Next, bool Italian,
-        bool Paused, bool Running, bool Recording, bool RecordingPaused, bool? MicMuted, bool PrivacyAvailable);
+        bool Paused, bool Running, bool Recording, bool RecordingPaused, bool? MicMuted, bool PrivacyAvailable,
+        bool TakePauseAvailable, bool RetakeAvailable, int RetakeCount, string? MicLevel, int? GoalDeltaSeconds, bool PrivacyActive);
     private sealed record DeckAction(Guid Instance, long Run, long Ticket, string Action);
 
     private static string DeckDirectory => Path.Combine(
@@ -61,9 +62,10 @@ public sealed partial class MainWindow
         });
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(content.Children[0], localization.Text("UlanziDeck recording layout"));
         content.Children.Add(Text(localization.Text("The middle row shows time left in the current scene. It refreshes at each scene change.")));
-        content.Children.Add(Text(localization.Text("Use +10 s or +20 s for more time. Pause holds the scene while OBS keeps recording.")));
+        content.Children.Add(Text(localization.Text("Use +10 s or +20 s to extend the scene. The wide key shows the difference from five minutes.")));
+        content.Children.Add(Text(localization.Text("During a take, Pause holds OBS and the workflow. Press the colon to mark a retake.")));
         content.Children.Add(Text(localization.Text("The wide display shows the next scene and the recording status confirmed by OBS.")));
-        content.Children.Add(Text(localization.Text("Privacy switches to the privacy scene and ends the running workflow. Audio stays as set.")));
+        content.Children.Add(Text(localization.Text("Switch to the privacy scene and mute the microphone and desktop audio. Press again to restore the previous scene and audio.")));
         var link = new HyperlinkButton { Content = localization.Text("Download UlanziDeck"), NavigateUri = DeckDownloads, Padding = new(0) };
         Help(link, localization.Text(ActionDescriptions["Download UlanziDeck"]));
         content.Children.Add(link);
@@ -103,6 +105,7 @@ public sealed partial class MainWindow
 
     private bool FreshDeckObs => state is { IsFresh: true, ConnectionAvailable: true } &&
         DateTime.UtcNow - deckObsConfirmedAt <= TimeSpan.FromSeconds(5);
+    private bool DeckOnAir => FreshDeckObs && (!PlaybackActive || player.Mode == WorkflowMode.Live);
 
     private async Task UpdateDeckAsync()
     {
@@ -122,9 +125,9 @@ public sealed partial class MainWindow
 
             bool sceneActive = PlaybackActive && player.Current is not null;
             if (sceneActive && player.Mode == WorkflowMode.Live) deckLiveWorkflow = true;
-            bool liveObs = deckLiveWorkflow && FreshDeckObs;
+            bool liveObs = DeckOnAir;
             bool recording = liveObs && state!.IsRecording;
-            if (!sceneActive && !recording)
+            if (!sceneActive && !recording && !(liveObs && PrivacyActive))
             {
                 if (FreshDeckObs && state?.IsRecording == false) deckLiveWorkflow = false;
                 ClearDeckState();
@@ -139,7 +142,9 @@ public sealed partial class MainWindow
                 sceneActive && player.CanExtendCurrent, recording, recording && state!.IsPaused,
                 liveObs && AvailableCommands.CanMute("Mic/Aux") && state!.AudioMutes.TryGetValue("Mic/Aux", out bool muted)
                     ? muted : null,
-                liveObs && AvailableCommands.CanTakeOver);
+                liveObs && CanTogglePrivacy, recording && CanToggleTakePause, liveObs && CanMarkRetake,
+                recording ? service?.RetakeCount ?? 0 : 0, liveObs ? CurrentMicrophoneLevel : null,
+                sceneActive ? liveModel.Snapshot.FiveMinuteOffsetSeconds : null, liveObs && PrivacyActive);
             if (snapshot != previousDeckState || DateTime.UtcNow - deckPublishedAt >= TimeSpan.FromSeconds(1))
             {
                 string staged = DeckStatePath + ".tmp";
@@ -194,20 +199,29 @@ public sealed partial class MainWindow
             case "add10": player.ExtendCurrent(10); RefreshPlayback(); break;
             case "add20": player.ExtendCurrent(20); RefreshPlayback(); break;
             case "pause":
-                if (player.State == WorkflowState.Paused) player.Resume(); else player.Pause();
-                RefreshPlayback();
+                if (PlaybackActive && !(player.Mode == WorkflowMode.Live && state?.IsRecording == true))
+                    await ToggleTakePauseAsync();
+                break;
+            case "pauseTake" when DeckOnAir && state is { IsRecording: true, IsPaused: false } && CanToggleTakePause:
+            case "resumeTake" when DeckOnAir && state is { IsRecording: true, IsPaused: true } && CanToggleTakePause:
+                await ToggleTakePauseAsync();
+                break;
+            case "retake" when DeckOnAir && CanMarkRetake:
+                await MarkRetakeAsync();
                 break;
             case "next":
                 player.Next();
                 await AdvanceWorkflowAsync();
                 break;
-            case "mic" when deckLiveWorkflow && FreshDeckObs:
+            case "mic" when DeckOnAir && (deckLiveWorkflow || state?.IsRecording == true):
                 await ToggleAudioAsync("Mic/Aux");
                 break;
-            case "privacy" when deckLiveWorkflow && FreshDeckObs:
-                await SelectSceneAsync("Privacy");
+            case "privacy" when DeckOnAir && CanTogglePrivacy && !PrivacyActive:
+            case "enterPrivacy" when DeckOnAir && CanTogglePrivacy && !PrivacyActive:
+            case "exitPrivacy" when DeckOnAir && CanTogglePrivacy && PrivacyActive:
+                await TogglePrivacyAsync();
                 break;
-            case "stop" when deckLiveWorkflow && FreshDeckObs && AvailableCommands.CanStop:
+            case "stop" when DeckOnAir && AvailableCommands.CanStop:
                 await StopRecordingAsync();
                 break;
         }

@@ -28,9 +28,9 @@
   "cardSources": [
     {"sourceName":"Intro artwork","fileName":"Intro-card.png"},
     {"sourceName":"Thank you artwork","fileName":"Thank-you-card.png"},
-    {"sourceName":"Chapter artwork","fileName":"Chapter-card.png"},
+    {"sourceName":"Chapter artwork","fileName":"Chapter-card.png","workflowScene":"Chapter"},
     {"sourceName":"Privacy artwork","fileName":"Privacy-card.png"},
-    {"sourceName":"Comparison frame","fileName":"Compare-frame.png"},
+    {"sourceName":"Comparison frame","fileName":"Compare-frame.png","workflowScene":"Comparison A-B"},
     {"sourceName":"CRT title overlay","fileName":"CRT-overlay.png"}
   ],
   "vignettes": [

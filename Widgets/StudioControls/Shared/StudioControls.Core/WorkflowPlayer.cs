@@ -10,6 +10,9 @@ public sealed class WorkflowPlayer(TimeProvider? clock = null)
     private WorkflowStep[] steps = [];
     private long startedAt;
     private TimeSpan interval;
+    private long workflowStarted;
+    private long? holdStarted;
+    private TimeSpan held;
     public WorkflowMode Mode { get; private set; }
     public WorkflowState State { get; private set; }
     public long Ticket { get; private set; }
@@ -28,6 +31,17 @@ public sealed class WorkflowPlayer(TimeProvider? clock = null)
         }
     }
     public int TotalRemainingSeconds => RemainingSeconds + afterCurrent;
+    // Rehearsal follows active presentation time. Live recording uses the OBS media clock
+    // when available, so time spent talking before the first scene also counts.
+    public int? FiveMinuteOffsetSeconds => ProjectedOffset(null);
+
+    internal int? ProjectedOffset(TimeSpan? mediaElapsed)
+    {
+        if (Mode == WorkflowMode.Free || State is not (WorkflowState.Running or WorkflowState.Paused or WorkflowState.Switching)) return null;
+        TimeSpan elapsed = mediaElapsed ?? (clock.GetElapsedTime(workflowStarted, holdStarted ?? clock.GetTimestamp()) - held);
+        double estimate = elapsed.TotalSeconds + Math.Max(0, Remaining.TotalSeconds) + afterCurrent;
+        return (int)Math.Clamp(Math.Round(estimate, MidpointRounding.AwayFromZero) - 300, int.MinValue, int.MaxValue);
+    }
     public bool CanExtendCurrent => State == WorkflowState.Running && Mode != WorkflowMode.Free && Remaining > TimeSpan.Zero;
     private int afterCurrent;
 
@@ -36,6 +50,7 @@ public sealed class WorkflowPlayer(TimeProvider? clock = null)
         flow.Validate();
         if (flow.Steps.Length == 0) throw new ArgumentException("Add a scene before playing.");
         Stop();
+        workflowStarted = clock.GetTimestamp();
         Mode = live ? WorkflowMode.Live : WorkflowMode.Rehearsal;
         steps = [.. flow.Steps];
         afterCurrent = steps.Sum(step => step.Seconds);
@@ -58,6 +73,8 @@ public sealed class WorkflowPlayer(TimeProvider? clock = null)
         steps = [];
         Index = -1;
         afterCurrent = 0;
+        held = TimeSpan.Zero;
+        holdStarted = null;
         interval = TimeSpan.Zero;
         Reason = reason;
     }
@@ -76,12 +93,16 @@ public sealed class WorkflowPlayer(TimeProvider? clock = null)
     {
         if (State != WorkflowState.Running) return;
         interval = Remaining;
+        holdStarted = clock.GetTimestamp();
         State = WorkflowState.Paused;
     }
 
     public void Resume()
     {
-        if (State == WorkflowState.Paused) Run();
+        if (State != WorkflowState.Paused) return;
+        if (holdStarted is { } at) held += clock.GetElapsedTime(at);
+        holdStarted = null;
+        Run();
     }
 
     public void ExtendCurrent(int seconds)

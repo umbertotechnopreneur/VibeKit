@@ -199,7 +199,10 @@ def run_child() -> int:
             assert any(
                 kind == "vignette" and args == ("screen", False, 43) for kind, args in app.obs.calls
             ), app.obs.calls
-        assert app.tabs.get_n_pages() == 5
+        assert app.tabs.get_n_pages() == 6
+        assert app.subtitle_panel.prefs["language"] == "en"
+        assert app.subtitle_panel.prefs["translation"] == "codex"
+        assert not app.subtitle_panel.generate.get_sensitive()
         if "--offline" not in sys.argv:
             assert app.live_desk.air.get_label() == "Software Demo"
             assert app.live_desk.microphone.get_label() == "Microphone muted"

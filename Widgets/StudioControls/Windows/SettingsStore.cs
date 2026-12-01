@@ -13,8 +13,31 @@ public sealed class PanelSettings
     public int Port { get; set; } = 4455;
     public string ProtectedPassword { get; set; } = "";
     public bool UseUlanziDeck { get; set; }
+    public SubtitlePreferences Subtitles { get; set; } = new();
     public string CameraId { get; set; } = "";
     public Dictionary<string, CameraFraming> CameraPresets { get; set; } = new();
+}
+
+public sealed class SubtitlePreferences
+{
+    private string? hardware;
+    public string Hardware
+    {
+        get => hardware ?? (string.IsNullOrWhiteSpace(ModelPath) && string.IsNullOrWhiteSpace(EnginePath)
+            && string.IsNullOrWhiteSpace(FfmpegPath) ? "cpu" : "custom");
+        set => hardware = value;
+    }
+    public string Engine { get; set; } = "ffmpeg-whisper";
+    public string Language { get; set; } = "en";
+    public string[] TargetLanguages { get; set; } = [];
+    public string TranslationMode { get; set; } = "codex";
+    public string OllamaModel { get; set; } = "qwen2.5:7b";
+    public string Format { get; set; } = "srt";
+    public int AudioTrack { get; set; } = 1;
+    public string ModelPath { get; set; } = "";
+    public string EnginePath { get; set; } = "";
+    public string FfmpegPath { get; set; } = "";
+    public string LastRecording { get; set; } = "";
 }
 
 public static class LocalSettings
@@ -40,6 +63,18 @@ public static class LocalSettings
             if (!VibeKit.StudioControls.Core.StudioTranslations.Languages.Any(item => item.Code == value.Language)) value.Language = "en";
             if (value.Port is < 1 or > 65535) value.Port = 4455;
             value.CameraPresets ??= new();
+            value.Subtitles ??= new();
+            if (value.Subtitles.TranslationMode is not ("codex" or "argos" or "ollama")) value.Subtitles.TranslationMode = "codex";
+            if (string.IsNullOrWhiteSpace(value.Subtitles.OllamaModel)) value.Subtitles.OllamaModel = "qwen2.5:7b";
+            if (value.Subtitles.Hardware is not ("custom" or "cpu" or "amd" or "intel" or "cuda")) value.Subtitles.Hardware = "cpu";
+            if (value.Subtitles.Engine is not ("ffmpeg-whisper" or "whisper.cpp")) value.Subtitles.Engine = "ffmpeg-whisper";
+            if (value.Subtitles.Format is not ("vtt" or "srt")) value.Subtitles.Format = "srt";
+            if (value.Subtitles.AudioTrack is < 1 or > 6) value.Subtitles.AudioTrack = 1;
+            if (value.Subtitles.Language != "auto" && !VibeKit.StudioControls.Core.StudioTranslations.Languages.Any(item => item.Code == value.Subtitles.Language))
+                value.Subtitles.Language = "auto";
+            value.Subtitles.TargetLanguages = (value.Subtitles.TargetLanguages ?? [])
+                .Where(code => code != value.Subtitles.Language && VibeKit.StudioControls.Core.StudioTranslations.Languages.Any(item => item.Code == code))
+                .Distinct().ToArray();
             foreach (string key in value.CameraPresets.Keys.ToArray())
                 if (value.CameraPresets[key] is null) value.CameraPresets.Remove(key);
             return value;

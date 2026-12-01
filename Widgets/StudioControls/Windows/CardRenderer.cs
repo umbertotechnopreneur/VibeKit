@@ -39,7 +39,8 @@ public static class CardRenderer
         }
     }
 
-    public static ProjectSettings Prepare(ProjectSettings project, CancellationToken token, string? assetsDirectory = null)
+    public static ProjectSettings Prepare(ProjectSettings project, CancellationToken token, string? assetsDirectory = null,
+        Workflow? previewWorkflow = null)
     {
         project.Validate();
         assetsDirectory ??= LocalSettings.AssetsPath;
@@ -54,12 +55,39 @@ public static class CardRenderer
         foreach (var card in Catalog.CardSources)
         {
             token.ThrowIfCancellationRequested();
-            using var bitmap = Render(card.FileName, project, logo, assetsDirectory);
+            var firstStep = card.WorkflowScene is null ? null : previewWorkflow?.Steps.FirstOrDefault(step => step.Scene == card.WorkflowScene);
+            using var bitmap = Render(card.FileName, firstStep?.Cards?.ApplyTo(project) ?? project, logo, assetsDirectory);
             updates[card.FileName] = Png(bitmap);
         }
         updates["project.json"] = JsonSerializer.SerializeToUtf8Bytes(project, SettingsStore.JsonOptions);
         Commit(updates, token, assetsDirectory);
         return project;
+    }
+
+    // Render before the first live switch. OBS can still be displaying a previous
+    // run, so each step has two slots and preparation always leaves its live file alone.
+    internal static Dictionary<string, string> PrepareWorkflow(Workflow flow, ProjectSettings project, string assetsDirectory,
+        IReadOnlyDictionary<string, string> currentFiles, CancellationToken token)
+    {
+        string directory = Path.Combine(assetsDirectory, "WorkflowCards", Guid.ParseExact(flow.Id, "D").ToString("D"));
+        var paths = new Dictionary<string, string>();
+        foreach (var step in flow.Steps)
+        {
+            token.ThrowIfCancellationRequested();
+            var card = Catalog.CardSources.FirstOrDefault(card => card.WorkflowScene == step.Scene);
+            if (card is null) continue;
+            string id = Guid.ParseExact(step.Id, "D").ToString("D");
+            string slot = Path.Combine(directory, id + ".png");
+            string current = currentFiles[step.Scene].Replace('/', Path.DirectorySeparatorChar);
+            if (string.Equals(slot, current, StringComparison.OrdinalIgnoreCase))
+                slot = Path.Combine(directory, id + ".alternate.png");
+            using var bitmap = Render(card.FileName, step.Cards?.ApplyTo(project) ?? project, null, assetsDirectory);
+            byte[] image = Png(bitmap);
+            token.ThrowIfCancellationRequested();
+            LocalSettings.WriteAtomic(slot, image);
+            paths.Add(step.Id, slot);
+        }
+        return paths;
     }
 
     private static Bitmap? LoadProjectLogo(string? path, string assetsDirectory)

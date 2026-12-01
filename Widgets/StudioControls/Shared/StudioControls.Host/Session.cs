@@ -56,7 +56,7 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
 
         long admittedEpoch;
         bool mutation = request.Command is "scene" or "start" or "pause" or "mute" or "blur" or "blurIntensity"
-            or "vignette" or "frame" or "applyProject" or "cueStart" or "workflowSwitch";
+            or "privacy" or "takePause" or "vignette" or "frame" or "applyProject" or "cueStart" or "workflowSwitch";
         if (request.Command == "defaultProject") return model.DefaultProject(Text("name"));
         if (request.Command == "loadProject") return model.LoadProject(Text("path"), Text("name"));
         if (request.Command == "validateProject")
@@ -120,7 +120,8 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
             }
             if (request.Command.StartsWith("player", StringComparison.Ordinal))
                 return new { player.Mode, player.State, player.Index, player.RemainingSeconds,
-                    player.TotalRemainingSeconds, player.Reason, player.Ticket, player.Current };
+                    player.TotalRemainingSeconds, player.Reason, player.Ticket, player.Current,
+                    model.Snapshot.FiveMinuteOffsetSeconds, MicrophoneLevel = service?.GetMicrophoneLevel(model.Status) };
         }
         bool stopping = request.Command == "stop";
         try { await operations.WaitAsync(token); }
@@ -151,12 +152,15 @@ internal sealed class Session(bool synthetic) : IAsyncDisposable
             switch (request.Command)
             {
                 case "status": result = await obs.GetStatusAsync(token); break;
+                case "retake": return await obs.MarkRetakeAsync(token);
                 case "scene": result = await obs.SetSceneAsync(Text("name"), token); break;
                 case "start": result = await obs.SetRecordingAsync(true, token); break;
                 case "stop":
                     result = await model.ExecuteRequestedStopAsync(obs, token);
                     break;
                 case "pause": result = await obs.SetPausedAsync(Flag("paused"), token); break;
+                case "takePause": result = await obs.SetTakePausedAsync(Flag("paused"), Text("scene"), token); break;
+                case "privacy": result = await obs.SetPrivacyAsync(Flag("enabled"), token); break;
                 case "mute": result = await obs.SetAudioMutedAsync(Text("name"), Flag("muted"), token); break;
                 case "blur": result = await obs.SetBlurEnabledAsync(Flag("enabled"), token); break;
                 case "blurIntensity": result = await obs.SetBlurIntensityAsync(Number("intensity"), token); break;

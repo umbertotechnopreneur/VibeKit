@@ -9,7 +9,7 @@ public sealed partial class StudioService
 {
     // Access only under operations. Explicit preflight binds one run to the current OBS collection.
     private sealed record WorkflowSession(string Collection, string InitialScene, long Generation, bool WasRecording,
-        Dictionary<string, string> SceneIds);
+        Dictionary<string, string> SceneIds, Dictionary<string, string> ArtworkFiles);
     private WorkflowSession? workflowSession;
 
     // The host reads this while it still owns the preflight operation slot. A second
@@ -17,8 +17,11 @@ public sealed partial class StudioService
     public (string Scene, bool Recording) CheckedWorkflowStart => workflowSession is { } session
         ? (session.InitialScene, session.WasRecording) : throw new InvalidOperationException("Check the workflow first.");
 
+    public IReadOnlyDictionary<string, string> CheckedWorkflowArtwork => workflowSession?.ArtworkFiles
+        ?? throw new InvalidOperationException("Check the workflow first.");
+
     public Task<IReadOnlySet<string>> GetWorkflowScenesAsync(CancellationToken token = default, IEnumerable<string>? requiredScenes = null,
-        IEnumerable<string>? transitions = null) =>
+        IEnumerable<string>? transitions = null, bool checkStepArtwork = false) =>
         RunAsync<IReadOnlySet<string>>(async deadline =>
         {
             workflowSession = null;
@@ -39,11 +42,31 @@ public sealed partial class StudioService
                 await CheckComparisonAsync(deadline).ConfigureAwait(false);
             if (status.GetProperty("outputPaused").GetBoolean())
                 throw new InvalidOperationException("Recording is paused.");
+            var artwork = new Dictionary<string, string>();
+            if (checkStepArtwork && requiredScenes is not null)
+            {
+                foreach (var card in catalog.CardSources)
+                {
+                    if (card.WorkflowScene is not { } scene || !names.Contains(scene) || !requiredScenes.Contains(scene)) continue;
+                    JsonElement items = await CallAsync("GetSceneItemList", new { sceneName = scene }, deadline).ConfigureAwait(false);
+                    if (!items.GetProperty("sceneItems").EnumerateArray().Any(item => JsonRead.String(item, "sourceName") == card.SourceName))
+                        throw new InvalidOperationException($"Missing workflow image source: {scene} · {card.SourceName}");
+                    artwork.Add(scene, await ReadArtworkFileAsync(card.SourceName, deadline).ConfigureAwait(false));
+                }
+            }
             workflowSession = new(collection, response.GetProperty("currentProgramSceneName").GetString()
                 ?? throw new InvalidDataException("Invalid active scene."), client.ConnectionGeneration,
-                status.GetProperty("outputActive").GetBoolean(), sceneIds);
+                status.GetProperty("outputActive").GetBoolean(), sceneIds, artwork);
             return names;
         }, token);
+
+    private async Task<string> ReadArtworkFileAsync(string name, CancellationToken token)
+    {
+        JsonElement input = await CallAsync("GetInputSettings", new { inputName = name }, token).ConfigureAwait(false);
+        if (JsonRead.String(input, "inputKind") != "image_source")
+            throw new InvalidOperationException($"Expected an OBS image source: {name}");
+        return JsonRead.String(input.GetProperty("inputSettings"), "file");
+    }
 
     private async Task<string> CurrentCollectionAsync(CancellationToken token) =>
         (await CallAsync("GetSceneCollectionList", null, token).ConfigureAwait(false))
@@ -92,7 +115,7 @@ public sealed partial class StudioService
 
     /// <summary>Confirm the target program scene and return the recording state checked during the switch.</summary>
     public Task<bool> SetWorkflowSceneAsync(string scene, string? expectedCurrent, CancellationToken token = default,
-        string transition = "default")
+        string transition = "default", string? artworkPath = null)
     {
         if (!catalog.Scenes.Any(item => item.Name == scene)) throw new ArgumentException("Unknown workflow scene.");
         return RunAsync(async deadline =>
@@ -106,6 +129,22 @@ public sealed partial class StudioService
                 await CheckComparisonAsync(deadline).ConfigureAwait(false);
             }
             bool recording = await CheckWorkflowInputAsync(session, expected, deadline).ConfigureAwait(false);
+            if (artworkPath is not null)
+            {
+                if (!session.ArtworkFiles.TryGetValue(scene, out string? previous))
+                    throw new InvalidOperationException("Check the workflow artwork before playback.");
+                string name = catalog.CardSources.Single(card => card.WorkflowScene == scene).SourceName;
+                if (await ReadArtworkFileAsync(name, deadline).ConfigureAwait(false) != previous)
+                    throw new InvalidOperationException("The OBS artwork changed. Check the workflow again.");
+                recording = await CheckWorkflowInputAsync(session with { WasRecording = recording }, expected, deadline).ConfigureAwait(false);
+                await CallAsync("SetInputSettings", new { inputName = name, inputSettings = new { file = artworkPath }, overlay = true }, deadline).ConfigureAwait(false);
+                // OBS may normalize separators. Use its confirmed spelling for the next step.
+                string applied = await ReadArtworkFileAsync(name, deadline).ConfigureAwait(false);
+                if (!string.Equals(applied.Replace('\\', '/'), artworkPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("OBS did not confirm the workflow artwork.");
+                session.ArtworkFiles[scene] = applied;
+                recording = await CheckWorkflowInputAsync(session with { WasRecording = recording }, expected, deadline).ConfigureAwait(false);
+            }
             if (scene != expected)
             {
                 // Prefer the preflight identity; a replacement scene may reuse the display name.

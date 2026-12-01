@@ -5,7 +5,28 @@ using System.Text.Json.Serialization;
 namespace VibeKit.StudioControls.Core;
 
 public sealed record WorkflowStep(string Id, string Scene, int Seconds, [property: JsonRequired] string Note = "",
-    string Transition = "default");
+    string Transition = "default",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkflowStepCards? Cards = null);
+
+public sealed record WorkflowStepCards(string Chapter, string ChapterDescription, string CompareA, string CompareB)
+{
+    public static WorkflowStepCards FromProject(ProjectSettings settings) =>
+        new(settings.Chapter, settings.ChapterDescription, settings.CompareA, settings.CompareB);
+
+    // Older projects stored one set of captions in the card renderer's project settings.
+    public ProjectSettings ApplyTo(ProjectSettings settings) => settings with
+    {
+        Chapter = Chapter, ChapterDescription = ChapterDescription, CompareA = CompareA, CompareB = CompareB
+    };
+
+    internal void Validate()
+    {
+        ProjectSettings.ValidateText(Chapter, 100, nameof(Chapter));
+        ProjectSettings.ValidateText(ChapterDescription, 180, nameof(ChapterDescription));
+        ProjectSettings.ValidateText(CompareA, 60, nameof(CompareA));
+        ProjectSettings.ValidateText(CompareB, 60, nameof(CompareB));
+    }
+}
 
 public sealed record Workflow(string Id, string Name, int? TargetSeconds, WorkflowStep[] Steps)
 {
@@ -25,11 +46,18 @@ public sealed record Workflow(string Id, string Name, int? TargetSeconds, Workfl
             WorkflowLibrary.CheckSeconds(step.Seconds);
             if (step.Note is null || step.Note.Length > 500) throw new ArgumentException("Invalid step note.");
             if (step.Transition is not ("default" or "cut" or "fade")) throw new ArgumentException("Invalid workflow transition.");
+            step.Cards?.Validate();
         }
     }
 }
 
-public sealed record WorkflowProject(string Id, string Name, Workflow[] Workflows);
+public sealed record WorkflowProject(string Id, string Name, Workflow[] Workflows,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreferredWorkflowId = null)
+{
+    public Workflow ResolveWorkflow(string? selectedId = null) =>
+        Workflows.FirstOrDefault(w => w.Id == selectedId) ??
+        Workflows.FirstOrDefault(w => w.Id == PreferredWorkflowId) ?? Workflows[0];
+}
 
 public sealed record WorkflowLibrary(int Version, string ActiveProjectId, WorkflowProject[] Projects) : IValidatedSettings
 {
@@ -87,6 +115,8 @@ public sealed record WorkflowLibrary(int Version, string ActiveProjectId, Workfl
                 workflow.Validate();
                 if (!workflows.Add(workflow.Id)) throw new ArgumentException("Duplicate workflow ID.");
             }
+            if (project.PreferredWorkflowId is { } preferred && !workflows.Contains(preferred))
+                throw new ArgumentException("Unknown preferred workflow in project.");
         }
         if (!projects.Contains(ActiveProjectId)) throw new ArgumentException("Unknown active project.");
     }

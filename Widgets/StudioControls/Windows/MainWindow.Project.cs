@@ -25,15 +25,8 @@ public sealed partial class MainWindow
         left.Children.Add(Card(Heading("Project links"), links));
 
         var right = Column();
-        right.Children.Add(Card(Heading("Chapter"),
-            ProjectField("Chapter", "Chapter title", 100, "The main heading on the Chapter card. Use the name of the next section."),
-            ProjectField("ChapterDescription", "Chapter description", 180, "A line below the chapter title. Describe what the viewer will see in this section.")));
-        right.Children.Add(Card(Heading("Comparison A/B"), ResponsiveColumns(400,
-            ProjectField("CompareA", "Comparison · left", 60, "Caption above the left image in the comparison scene. For example, enter Before."),
-            ProjectField("CompareB", "Comparison · right", 60, "Caption above the right image in the comparison scene. For example, enter After."))));
-
         var logoActions = new ActionStrip();
-        logoActions.Children.Add(ActionButton("Choose logo…", ChooseLogoAsync));
+        logoActions.Children.Add(ActionButton("Choose logo…", () => OpenWorkflowDialogAsync(ChooseLogoAsync)));
         logoActions.Children.Add(ActionButton("Remove logo", () => { logo.Text = ""; return Task.CompletedTask; }));
         right.Children.Add(Card(Heading("Branding"),
             Field(logo, "Project logo", "Choose a local PNG, JPG or BMP for the intro and closing cards. Apply copies the image into the project."),
@@ -47,12 +40,13 @@ public sealed partial class MainWindow
         ActionHelp(apply, "Save project & apply to OBS");
         apply.Click += async (_, _) => await ApplyProjectAsync();
         var content = Column(8);
-        content.Children.Add(apply);
+        content.Children.Add(BuildDemoActions());
         projectNotice.Visibility = Visibility.Collapsed;
         projectNotice.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             projectNotice.Visibility = string.IsNullOrEmpty(projectNotice.Text) ? Visibility.Collapsed : Visibility.Visible);
         content.Children.Add(projectNotice);
-        content.Children.Add(ResponsiveColumns(700, left, right));
+        projectForm.Content = ResponsiveColumns(700, left, right);
+        content.Children.Add(projectForm);
         return content;
     }
 
@@ -88,24 +82,32 @@ public sealed partial class MainWindow
             liveModel.SetProject(values);
             projectNotice.Text = "The saved project could not be read. Defaults are shown; Apply explicitly replaces the saved project.";
         }
+        DisplayProject(values);
+    }
+
+    private void DisplayProject(ProjectSettings values)
+    {
         projectFields["Name"].Text = values.Name; projectFields["Eyebrow"].Text = values.Eyebrow;
         projectFields["Subtitle"].Text = values.Subtitle; projectFields["Description"].Text = values.Description;
-        projectFields["Chapter"].Text = values.Chapter; projectFields["ChapterDescription"].Text = values.ChapterDescription;
-        projectFields["CompareA"].Text = values.CompareA; projectFields["CompareB"].Text = values.CompareB;
         for (int index = 0; index < 3; index++) projectFields["Link" + index].Text = values.Links.ElementAtOrDefault(index) ?? "";
         logo.Text = values.Logo; vibe.IsOn = values.VibeWare; sound.IsOn = values.SoundEnabled; soundVolume.Value = values.SoundVolume;
         displayedProjectBaseline = JsonSerializer.Serialize(ReadProject());
     }
 
-    private ProjectSettings ReadProject() => new()
+    private ProjectSettings ReadProject()
     {
-        Name = projectFields["Name"].Text.Trim(), Eyebrow = projectFields["Eyebrow"].Text.Trim(),
-        Subtitle = projectFields["Subtitle"].Text.Trim(), Description = projectFields["Description"].Text.Trim(),
-        Chapter = projectFields["Chapter"].Text.Trim(), ChapterDescription = projectFields["ChapterDescription"].Text.Trim(),
-        CompareA = projectFields["CompareA"].Text.Trim(), CompareB = projectFields["CompareB"].Text.Trim(),
-        Links = Enumerable.Range(0, 3).Select(index => projectFields["Link" + index].Text.Trim()).ToArray(),
-        Logo = logo.Text, VibeWare = vibe.IsOn, SoundEnabled = sound.IsOn, SoundVolume = soundVolume.Value
-    };
+        var saved = liveModel.Project ?? new ProjectSettings();
+        var links = Enumerable.Range(0, 3).Select(index => projectFields["Link" + index].Text.Trim()).ToArray();
+        // Empty editors after the last stored link are placeholders, not extra links in a portable demo.
+        int count = Math.Max(saved.Links.Length, Array.FindLastIndex(links, value => value.Length != 0) + 1);
+        return saved with
+        {
+            Name = projectFields["Name"].Text.Trim(), Eyebrow = projectFields["Eyebrow"].Text.Trim(),
+            Subtitle = projectFields["Subtitle"].Text.Trim(), Description = projectFields["Description"].Text.Trim(),
+            Links = links[..count],
+            Logo = logo.Text, VibeWare = vibe.IsOn, SoundEnabled = sound.IsOn, SoundVolume = soundVolume.Value
+        };
+    }
 
     private async Task ApplyProjectAsync()
     {
@@ -113,13 +115,14 @@ public sealed partial class MainWindow
         rendering = true; apply.IsEnabled = false;
         UpdateWorkflowControls();
         string assetsDirectory = CurrentAssetsDirectory;
+        Workflow? previewWorkflow = CurrentWorkflow;
         bool saved = false;
         try
         {
             ProjectSettings values = ReadProject();
             values.Validate();
             projectNotice.Text = "Preparing project cards… recording controls remain available.";
-            values = await Task.Run(() => CardRenderer.Prepare(values, lifetime.Token, assetsDirectory), lifetime.Token);
+            values = await Task.Run(() => CardRenderer.Prepare(values, lifetime.Token, assetsDirectory, previewWorkflow: previewWorkflow), lifetime.Token);
             saved = true;
             if (closed) return;
             liveModel.SetProject(values);

@@ -8,8 +8,10 @@ public partial class App : Application
 {
     private Window? window;
     private WidgetTrayIcon? tray;
-    public App()
+    private readonly string? demoPipe;
+    public App(string? demoPipe)
     {
+        this.demoPipe = demoPipe;
         InitializeComponent();
         UnhandledException += (_, args) =>
         {
@@ -37,6 +39,13 @@ public partial class App : Application
         {
             main.RunUiSmoke();
             return;
+        }
+
+        if (demoPipe is not null)
+        {
+            var stopping = new CancellationTokenSource();
+            main.Closed += (_, _) => stopping.Cancel();
+            _ = DemoCommandPipe.ListenAsync(demoPipe, main, stopping.Token);
         }
 
         var menu = new WidgetTrayMenu(main, items =>

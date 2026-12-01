@@ -4,6 +4,7 @@ using VibeKit.StudioControls.Core;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("retake timecodes survive pauses, external stops, splits and output collisions", RetakeTests.MediaTimeAndOwnership),
     ("both native library editors use immutable draft edits and independent copies", LibraryDraftTests.Edits),
     ("shared timer and screen slot edits across sessions", OperationalPreferencesTests.Persistence),
     ("atomic Windows preferences writes tolerate a temporary reader", OperationalPreferencesTests.WindowsSnapshotReader),
@@ -13,11 +14,20 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Stop overtakes a pending scene update and ignores double clicks", LiveSessionTests.StopDuringSceneChange),
     ("OBS rejection is distinct from an unsent Stop", LiveSessionTests.RejectedStop),
     ("Stop has a distinct outcome before and after dispatch", LiveSessionTests.DisconnectAfterSend),
+    ("privacy restores the original scene and individual mutes, including partial failures", TakeTests.Privacy),
+    ("take pause and explicit resume only affect the original recording and scene", TakeTests.Pause),
+    ("microphone uses the selected stereo peak, silence window and freshness", LiveSignalTests.Levels),
+    ("renamed OBS microphone uses the same input for mute and metering", LiveSignalTests.Routing),
+    ("meter-only OBS session stops without sending commands", LiveSignalTests.Subscription),
+    ("five-minute forecast tracks extensions, early advance, media time and pauses", LiveSignalTests.Forecast),
     ("workflow clock, pauses, late acknowledgements and overtime", WorkflowTests.Playback),
     ("isolated workflows, atomic saves and stale writers", WorkflowTests.Persistence),
+    ("portable demo preserves ordered steps, embedded assets and sibling workflows", DemoPackageTests.RoundTrip),
+    ("portable demo rejects malformed, ambiguous or unsupported data", DemoPackageTests.InvalidInput),
     ("workflow checks OBS collection, recording and manual overrides", WorkflowTests.ObsGuards),
     ("per-step transitions restore OBS overrides and respect cancellation and manual edits", WorkflowTests.Transitions),
     ("comparison preflight and entry checks are read-only", WorkflowTests.ComparisonPreflight),
+    ("successive uses of the same scene select each step's artwork and honor manual takeover", WorkflowTests.StepArtwork),
     ("shared scene catalog", Tests.Catalog),
     ("eight UI languages preserve source identifiers and filenames", Tests.Localization),
     ("loopback connection and password redaction", Tests.ConnectionSettings),
@@ -134,7 +144,7 @@ internal static class Tests
         await client.ConnectAsync();
         JsonElement identify = transport.Sent.Single().GetProperty("d");
         Check(identify.GetProperty("authentication").GetString() == "VYDgQQGHdoeke/SJYAVX2gumVCFoGtZEm0c2NxEWwjc=");
-        Check(identify.GetProperty("eventSubscriptions").GetInt32() == 0);
+        Check(identify.GetProperty("eventSubscriptions").GetInt32() == 64);
         Check(!transport.Sent[0].GetRawText().Contains("correct horse"));
         var missingPassword = new FakeTransport { Authentication = true };
         await using var unauthenticated = new ObsClient(new(), () => missingPassword);

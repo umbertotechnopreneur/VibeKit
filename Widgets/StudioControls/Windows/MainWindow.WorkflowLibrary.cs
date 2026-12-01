@@ -15,9 +15,13 @@ public sealed partial class MainWindow
         {
             if (closed) return;
             if (manager.Draft.ActiveProjectId != library.ActiveProjectId && !await CanLeaveProjectAsync()) continue;
-            if (!ReferenceEquals(manager.Draft, library))
+            var draft = manager.Draft;
+            var project = draft.Projects.Single(item => item.Id == draft.ActiveProjectId);
+            if (project.ResolveWorkflow().Id != manager.Workflow.Id)
+                draft = ReplaceProject(draft, project with { PreferredWorkflowId = manager.Workflow.Id });
+            if (!ReferenceEquals(draft, library))
             {
-                if (!await CommitLibraryAsync(manager.Draft, manager.Workflow.Id))
+                if (!await CommitLibraryAsync(draft, manager.Workflow.Id))
                 {
                     manager.Error.Text = workflowMessage.Text;
                     continue;

@@ -322,6 +322,9 @@ public interface IWorkTrailApplication : IAsyncDisposable
     /// <summary>Renders the requested Earth projection at its reference instant.</summary>
     Task<OperationResult<CelestialMapImage>> GetCelestialMapAsync(CelestialMapRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Returns the local day and night images used by the world map.</summary>
+    Task<OperationResult<WorldMapTextures>> GetWorldMapTexturesAsync(CancellationToken cancellationToken);
+
     /// <summary>Projects selected clocks from one city's unambiguous local time.</summary>
     Task<OperationResult<WorldClockSnapshot>> ConvertWorldClocksAsync(WorldClockConversionRequest request, CancellationToken cancellationToken);
 

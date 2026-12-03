@@ -364,6 +364,9 @@ public sealed class AvailabilityPlannerServiceTests
         Assert.DoesNotContain(boundaries, boundary => boundary.LocalDate == new DateOnly(2011, 12, 30));
         Assert.Contains(boundaries, boundary => boundary.LocalDate == new DateOnly(2011, 12, 31));
         Assert.Equal(96, (snapshot.Rows[^1].EndUtc - snapshot.Rows[0].StartUtc).TotalHours);
+        var local = snapshot.Rows.Single(row => row.StartUtc == new DateTimeOffset(2011, 12, 30, 12, 0, 0, TimeSpan.Zero)).Cells[1].LocalStart;
+        Assert.Equal(new DateTime(2011, 12, 31, 2, 0, 0), local.DateTime);
+        Assert.Equal(TimeSpan.FromHours(14), local.Offset);
     }
 
     /// <summary>Builds a second-column reference without relying on the displayed city order.</summary>

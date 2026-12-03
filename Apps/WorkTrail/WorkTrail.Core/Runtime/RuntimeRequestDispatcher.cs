@@ -77,6 +77,7 @@ internal sealed class RuntimeRequestDispatcher
                                     Read<CelestialRequest>(request.Payload) ?? throw new InvalidDataException("A celestial request is required."), cancellationToken)),
                 RuntimeOperation.CelestialMapV1 => ToResponse(request, await _application.GetCelestialMapAsync(
                                     Read<CelestialMapRequest>(request.Payload) ?? throw new InvalidDataException("An Earth projection request is required."), cancellationToken)),
+                RuntimeOperation.WorldMapTexturesV1 => ToResponse(request, await _application.GetWorldMapTexturesAsync(cancellationToken)),
                 RuntimeOperation.WorldClocksConvertV2 => ToResponse(request, await _application.ConvertWorldClocksAsync(
                                     Read<WorldClockConversionRequest>(request.Payload)
                                         ?? throw new InvalidDataException("A world-clock conversion request is required."),

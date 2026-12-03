@@ -55,7 +55,7 @@ public static class CelestialService
             throw new ArgumentException("The celestial city has invalid geographic coordinates.", nameof(catalog));
         }
 
-        // Installed time-zone rules are authoritative; missing/corrupt rules fail rather than fall back to UTC.
+        // Resolve the catalog identifier before applying the bundled historical time-zone rules.
         var zone = TimeZoneInfo.FindSystemTimeZoneById(city.TimeZoneId);
         lock (SnapshotGate)
         {
@@ -108,7 +108,7 @@ public static class CelestialService
 
         var segments = catalog.Constellations.SelectMany(figure => figure.Segments.Select(segment =>
             new CelestialConstellationSegment(figure.Id, segment[0], segment[1]))).ToArray();
-        return new CelestialSnapshot(city.Id, city.Name, city.TimeZoneId, instant, TimeZoneInfo.ConvertTime(instant, zone),
+        return new CelestialSnapshot(city.Id, city.Name, city.TimeZoneId, instant, TimeZoneRules.ConvertTime(instant, zone),
             city.Latitude, city.Longitude, LocalAstronomy.CalculateGlobal(instant).MoonPhaseAngleDegrees, bodies[0].AltitudeDegrees,
             Array.AsReadOnly(bodies), Array.AsReadOnly(stars), Array.AsReadOnly(segments), BuildAgenda(time, observer, zone, cancellationToken))
         {
@@ -176,8 +176,8 @@ public static class CelestialService
         {
             var startUtc = new DateTimeOffset(start.ToUtcDateTime());
             DateTimeOffset? endUtc = finish is null ? null : new DateTimeOffset(finish.ToUtcDateTime());
-            events.Add(new(kind, startUtc, endUtc, TimeZoneInfo.ConvertTime(startUtc, zone),
-                endUtc is { } value ? TimeZoneInfo.ConvertTime(value, zone) : null));
+            events.Add(new(kind, startUtc, endUtc, TimeZoneRules.ConvertTime(startUtc, zone),
+                endUtc is { } value ? TimeZoneRules.ConvertTime(value, zone) : null));
         }
 
         // Searches successive solar crossings within the agenda interval.

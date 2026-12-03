@@ -38,12 +38,18 @@ internal static class CelestialCalendarEventService
         var selected = selectedCountries.ToHashSet(StringComparer.Ordinal);
         var endUtc = snapshot.InstantUtc.AddDays(2);
         var startDate = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
-        var endDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(endUtc, zone).DateTime);
+        var endDate = DateOnly.FromDateTime(TimeZoneRules.ConvertTime(endUtc, zone).DateTime);
         var events = new List<CelestialAgendaEvent>();
 
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var dayStart = TimeZoneRules.StartOfDay(date, zone);
+            if (DateOnly.FromDateTime(TimeZoneRules.ConvertTime(dayStart, zone).DateTime) != date)
+            {
+                // A civil date removed by a date-line change has no local calendar events.
+                continue;
+            }
             var national = holidays.Where(holiday => holiday.Date == date && holiday.Kind == "holiday"
                 && selected.Contains(holiday.Country)).ToArray();
             var dailySaints = showSaints
@@ -64,7 +70,7 @@ internal static class CelestialCalendarEventService
                     .ThenBy(item => item.Country, StringComparer.Ordinal)
                     .First();
                 events.Add(new CelestialAgendaEvent(CelestialEventKind.Holiday, anchor, null,
-                    TimeZoneInfo.ConvertTime(anchor, zone), null,
+                    TimeZoneRules.ConvertTime(anchor, zone), null,
                     CalendarCountryCode: holiday.Country, CalendarLabel: holiday.Name,
                     CalendarQuality: holiday.Quality, CalendarArtworkFileName: holiday.ArtworkFileName,
                     CalendarDate: date));
@@ -78,7 +84,7 @@ internal static class CelestialCalendarEventService
                 }
 
                 events.Add(new CelestialAgendaEvent(CelestialEventKind.Saint, anchor, null,
-                    TimeZoneInfo.ConvertTime(anchor, zone), null,
+                    TimeZoneRules.ConvertTime(anchor, zone), null,
                     CalendarLabel: saint.NameLatin, CalendarEntryKey: saint.EventKey, CalendarDate: date));
             }
         }
@@ -92,7 +98,7 @@ internal static class CelestialCalendarEventService
 
     /// <summary>Converts the calendar display anchor of nine in the morning to UTC.</summary>
     private static DateTimeOffset AtNineLocal(DateOnly date, TimeZoneInfo zone) =>
-        new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(new TimeOnly(9, 0)), zone));
+        TimeZoneRules.LocalToUtc(date.ToDateTime(new TimeOnly(9, 0)), zone);
 
     #endregion
 

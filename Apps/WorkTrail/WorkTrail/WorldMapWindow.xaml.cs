@@ -41,6 +41,7 @@ internal sealed partial class WorldMapWindow : Window
     internal WorldMapWindow(IWorkTrailApplication application, MicaDialogService dialogs, AppSettings settings)
     {
         InitializeComponent();
+        WorldMapControl.Initialize(application);
         _controller = new AstronomyWindowController(
             this, RootGrid, TitleBarDragRegion, TitleBarLeftInsetColumn, TitleBarRightInsetColumn,
             LoadingIndicator, WorldMapNotificationBanner, application, dialogs,

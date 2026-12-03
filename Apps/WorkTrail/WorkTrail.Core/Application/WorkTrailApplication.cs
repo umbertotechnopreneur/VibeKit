@@ -324,7 +324,7 @@ public sealed partial class WorkTrailApplication : IWorkTrailApplication
         // Read the bundled calendar directly; widget startup never opens activity history.
         var preferences = _settingsSnapshot.Value;
         var firstDate = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
-        var lastDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(snapshot.InstantUtc.AddDays(2), zone).DateTime);
+        var lastDate = DateOnly.FromDateTime(TimeZoneRules.ConvertTime(snapshot.InstantUtc.AddDays(2), zone).DateTime);
         var holidays = firstDate <= calendar.CoverageEnd && lastDate >= calendar.CoverageStart
             ? calendar.Holidays.Where(item => item.Date >= firstDate && item.Date <= lastDate).ToArray()
             : [];
@@ -353,6 +353,28 @@ public sealed partial class WorkTrailApplication : IWorkTrailApplication
     {
         var image = await _celestialMap.RenderAsync(request, cancellationToken).ConfigureAwait(false);
         return OperationResult<CelestialMapImage>.Success("celestial.map.loaded", "WorldClocksLoaded", image);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<WorldMapTextures>> GetWorldMapTexturesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Read the shipped assets from the installation in both packaged and unpackaged deployments.
+            var directory = Path.Combine(AppContext.BaseDirectory, "Assets", "WorldClocks", "Maps");
+            var day = await File.ReadAllBytesAsync(Path.Combine(directory, "world-map-day.png"), cancellationToken).ConfigureAwait(false);
+            var night = await File.ReadAllBytesAsync(Path.Combine(directory, "world-map-night.png"), cancellationToken).ConfigureAwait(false);
+            return OperationResult<WorldMapTextures>.Success("world-map.textures.loaded", "WorldClocksLoaded", new WorldMapTextures(day, night));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            ApplicationErrorService.Record(exception, "WorldMapTextures");
+            throw;
+        }
     }
 
     /// <inheritdoc />

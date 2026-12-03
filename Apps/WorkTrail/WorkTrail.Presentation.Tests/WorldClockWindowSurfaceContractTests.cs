@@ -645,8 +645,8 @@ public sealed class WorldClockWindowSurfaceContractTests
         Assert.Contains("_worldMapWindow?.ApplySnapshot(snapshot, isLive);", appSource, StringComparison.Ordinal);
         Assert.Contains("WindowStateKeys.WorldMap", detachedSource, StringComparison.Ordinal);
         Assert.Contains("WorldMapLightingProjection.Sample(", mapSource, StringComparison.Ordinal);
-        Assert.Contains("DayMapAssetUri", mapSource, StringComparison.Ordinal);
-        Assert.Contains("NightMapAssetUri", mapSource, StringComparison.Ordinal);
+        Assert.Contains("GetWorldMapTexturesAsync", mapSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetFileFromApplicationUriAsync", mapSource, StringComparison.Ordinal);
         Assert.Contains("sample.DayTextureBlend", mapSource, StringComparison.Ordinal);
         Assert.Contains("sample.TwilightBlend", mapSource, StringComparison.Ordinal);
         Assert.Contains("LunarPhaseProjection.Create(projection.MoonPhaseAngleDegrees)", mapSource, StringComparison.Ordinal);

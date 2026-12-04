@@ -55,13 +55,22 @@ public sealed class HomeViewTests
     {
         var keys = new Queue<ConsoleKeyInfo>([
             new('x', ConsoleKey.X, false, false, false),
-            new('\r', ConsoleKey.Enter, false, false, false),
             new('2', ConsoleKey.D2, false, false, true),
             new('\u001b', ConsoleKey.Escape, false, false, false)]);
         var view = CreateView(keys);
 
         Assert.Equal(HomeAction.Exit, await view.ChooseAsync(default));
         Assert.Empty(keys);
+    }
+
+    /// <summary>Arrow keys move focus and Enter activates the highlighted destination.</summary>
+    [Fact]
+    public async Task ArrowThenEnterOpensHighlightedItem()
+    {
+        var keys = new Queue<ConsoleKeyInfo>([
+            new('\0', ConsoleKey.DownArrow, false, false, false),
+            new('\r', ConsoleKey.Enter, false, false, false)]);
+        Assert.Equal(HomeAction.Script, await CreateView(keys).ChooseAsync(default));
     }
 
     #endregion
@@ -81,8 +90,9 @@ public sealed class HomeViewTests
         var input = TestProxy.Create<IAnsiConsoleInput>((method, _) => method.Name == "ReadKeyAsync"
             ? Task.FromResult<ConsoleKeyInfo?>(keys.Dequeue())
             : throw new InvalidOperationException("Unexpected keyboard operation: " + method.Name));
+        var sessionInput = new EscapeAwareConsoleInput(input, CancellationToken.None);
         var wrapped = TestProxy.Create<IAnsiConsole>((method, args) => method.Name == "get_Input"
-            ? input : method.Invoke(console, args));
+            ? sessionInput : method.Invoke(console, args));
         var text = new LocalizationService();
         var shell = TestProxy.Create<IConsoleShellView>((method, _) => method.Name == "get_Options"
             ? new ConsoleRenderOptions(NoAnimation: true, NoEmoji: true)

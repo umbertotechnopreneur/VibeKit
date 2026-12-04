@@ -1,3 +1,7 @@
+> **File name** `CLI_REFERENCE.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\docs\CLI_REFERENCE.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/HelpMe/docs/CLI_REFERENCE.md`
+
 # HelpMe command guide
 
 Ask `hm` a terminal question, check its answer, and choose whether to run a suggested command. `hm` means **help me** and works on Windows and Linux.
@@ -18,7 +22,8 @@ See the [skills and memory guide](SKILLS_AND_MEMORY.md) before collecting messag
 
 ## Ask or choose a command
 
-Run `hm` without arguments to open the home menu. Press a number without Enter to
+Run `hm` without arguments to open the home menu. Move with the arrow keys and
+press Enter, or press a number to jump directly. From here you can
 chat about a command, write a script, diagnose an error, view memories, manage
 skills, change preferences, or open help. Press `0` or Esc to exit. Script and
 error prompts accept multiline pastes; leave the prompt empty to return to the
@@ -54,7 +59,7 @@ to a file, this follow-up menu doesn't open.
 | `--forget <id or description>` | `/forget <id or description>` | Finds a saved note and asks before deleting it. Descriptions may use AI to find matches. |
 | `--memories` | — | Opens the local memory manager to view, create, edit, or delete saved notes. |
 | `--direct <request>` | — | Forces direct execution for this session: risk review, five-second countdown, execution, and result analysis. Enabled by default; can be disabled in setup. |
-| `--shell <auto\|pwsh\|bash>` | `--shell=<value>` | Overrides the saved command shell for this invocation, including an explicit Auto override. |
+| `--shell <auto\|pwsh\|bash\|cmd>` | `--shell=<value>` | Overrides the saved command shell for this invocation, including an explicit Auto override. |
 | `--diagnose [text]` | `--file <log>` or stdin | Explains an error or log excerpt and suggests what to check next. |
 | `--script <request>` | `--file <source>`, `--output <new-script>` | Creates or revises a script in your selected language for you to review, save, validate, or run once from a temporary file. |
 | `--plan <goal>` | `--plan --resume <id>` | Breaks a task into steps you can approve, check, and resume. |
@@ -109,7 +114,14 @@ to pick colors or edit a theme file.
 
 ## Choose your command shell
 
-Open `hm --setup`, choose **Commands**, and set **Command shell** to Auto, PowerShell, or Bash. This choice is saved globally and is independent of the language used to generate scripts. Bash execution is available on Linux; Windows offers Auto and PowerShell.
+Open `hm --setup` and choose **Commands** to save your default shell. During a conversation, type `/shell` to see the current shell and available choices. Type `/shell pwsh` or say “switch to PowerShell” to change the shell for subsequent turns. The conversation continues in the same session.
+
+| Platform | Run reviewed commands | Generate for copying |
+| --- | --- | --- |
+| Windows 11 | PowerShell 7 or native Git Bash when Git for Windows is installed | CMD (Command Prompt) |
+| Linux | Bash or PowerShell 7 | |
+
+In CMD mode you can copy a suggested command into Command Prompt. HelpMe keeps local execution unavailable in this mode. Script generation has its own language preference.
 
 ```bash
 hm --shell bash "Show the current Git status"
@@ -185,12 +197,11 @@ Use `hm --query about` if you want to ask the AI about that word instead.
 
 ## Complete the first-run welcome
 
-Run `hm` in an interactive terminal. The welcome guides you through four steps:
+Run `hm` in an interactive terminal. Setup has three steps. A progress bar shows which steps you have completed.
 
 1. Confirm the language suggested by your computer, or choose another of the six supported languages.
-2. Paste an OpenAI API key. Every character is masked with a dot. The screen links to the OpenAI key portal and the official creation guide. A short API request verifies the connection before the key is saved; this request can incur an API charge. You can retry without pasting the key again.
-3. Optionally enter a name or nickname.
-4. Choose whether to enable memories and, separately, collect redacted chat excerpts for learning. Chat collection starts off. You can also require confirmation before commands run.
+2. Verify your existing OpenAI API key or enter a new one in the masked field. The entry screen links to the OpenAI key portal and its creation guide. Verification sends a short request to OpenAI and can incur an API charge. You can retry with the same key.
+3. Set your preferences. You can enter a nickname, enable memories, and separately allow collection of redacted chat excerpts for learning. Collection starts off. Choose automatic execution for eligible commands after a five-second countdown or confirmation before each command.
 
 On Windows, entered keys are stored in Windows Credential Manager for your Windows
 account, rather than written to settings, SQLite, or user environment variables.
@@ -199,16 +210,10 @@ The verified key is available immediately, without restarting your terminal.
 On source builds for other operating systems, entered keys last only for the current
 process. Configure your shell or secret manager before starting another session.
 
-The welcome saves your language and optional name as you progress. Leaving early
-does not mark setup complete. The next run offers any already saved key for
-verification. Press Ctrl+C to cancel, including while a connection check is running.
-The check times out after 30 seconds.
-
-In an interactive terminal that supports a disposable alternate buffer, each
-completed step collapses to one compact header while the active step keeps its
-instructions and choices. The step header uses a horizontal color gradient to make
-the current position clear. Terminals without that capability keep the same guided
-choices in scrolling output without clearing the main terminal history.
+HelpMe saves your language after the first step and your preferences after the
+third. If you leave early, the next run offers any saved key for verification.
+Press Ctrl+C to cancel. The connection check times out after 30 seconds.
+The setup screens stay in your terminal history.
 
 “Dreaming” means reviewing collected chat excerpts to propose useful memories.
 Excerpts are stored locally with recognizable secrets obscured; relevant excerpts
@@ -216,17 +221,11 @@ are sent to OpenAI during analysis. You review the resulting proposals before th
 become memories. This opt-in controls learning collection, not the separate local
 activity and usage records. Use `hm --learning` to manage learning.
 
-Skills remain disabled until you enable them with `hm --skills`. The final welcome
-screen suggests a first question, chat, and diagnosis command. It offers **Open the
-PDF guide** to open the installed [two-page command guide](../output/pdf/helpme-quick-reference.pdf)
-in your default PDF reader. **Finish** is selected by default. The English PDF is
-included with the app at `docs/helpme-quick-reference.pdf` beside the executable,
-works offline, and can be opened again from **Command guide (PDF)** in `hm --help`
-without setup or an API key. The final screen also shows
-`hm --status`, `hm --prepare-logs`, `hm --help`, and `hm --setup` as recovery and
-configuration paths. It does not open general settings or send an initial chat
-request automatically. Once the command alias or PATH is configured, you can use
-`hm` from any terminal directory.
+After setup, **Open the main menu** takes you straight into HelpMe. If a specific
+command opened setup, choose **Finish** and enter the command again when ready.
+**Open the PDF guide** opens the offline [two-page command guide](../output/pdf/helpme-quick-reference.pdf)
+in your default reader. You can reopen it from **Command guide (PDF)** in
+`hm --help` and change your preferences in `hm --setup`.
 
 With the Windows MSIX installed and its `hm` execution alias enabled, the final
 step also offers an unchecked desktop shortcut option. Selecting it creates a
@@ -258,9 +257,7 @@ Its context window is how much text it can work with at once.
 | Characters per user message | `500`–`100,000`; default `16,000`. |
 | Share of the model context window | `10`–`95%`; default `70%`. |
 
-Use the sidebar to open Conversation for its four limits, Commands for execution
-limits, or any other section. General contains language; AI contains availability,
-model preferences, advisory command review, and caching. Credentials contains key
+Open Conversation to adjust its four limits. In Commands, choose a shell, a confirmation mode, AI review, and output limits. On narrower terminals, open a section with Enter and return to the section list with Esc. General contains the language setting. AI contains availability, model preferences, and caching. Credentials contains key
 replacement and an optional connection check. Personalization contains your
 optional name or nickname, personal instructions, and location preference.
 Save applies all draft changes directly; Cancel keeps the previous settings.
@@ -403,10 +400,13 @@ HelpMe helps with terminal tasks. It doesn't generate images or write, edit, or 
 
 ## Keep a conversation moving
 
+The chat status bar shows your operating system (Windows or Linux) and the shell
+that will run command suggestions. To show the icons for the platform and active shell, select a Nerd Font in your terminal,
+then enable **Nerd Font icons** in **Settings → Personalization** and save.
+`HELPME_NERD_FONT=1` enables the icons for the current invocation. Use `--no-emoji` for text labels.
+
 Direct execution is enabled by default for questions and chat. To switch back to
-an approval prompt for each command, open `hm --setup`, select **AI**, turn off
-**Direct execution (5-second countdown)**, and save. The setting is also available
-in `hm --ai-settings`.
+an approval prompt for each command, open `hm --setup`, select **Commands**, enable manual confirmation, and save.
 
 ### Use direct execution
 
@@ -459,6 +459,9 @@ commands. The reminder appears once, including when a question continues into ch
 
 | Control | Behavior |
 | --- | --- |
+| `/goal <text>` | Sets the goal for the current chat. |
+| `/goal` | Shows the current goal. |
+| `/done` | Closes the current goal. |
 | `/run <command>` | Shows the exact command and checks risks. Uses the active session's direct countdown or manual approval. Captured output is analyzed in a follow-up. |
 | `/remember <text>` | Saves a note for future conversations. |
 | `/memories` | Lists saved notes and their IDs. |
@@ -649,3 +652,7 @@ The prompt YAML resources remain beside the application because they are version
 | `1` | The app, AI request, data storage, or a validation check failed. |
 | `2` | Invalid command, or setup is needed but no interactive terminal is available. |
 | `130` | Operation cancelled with Ctrl+C. |
+
+> **File name** `CLI_REFERENCE.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\docs\CLI_REFERENCE.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/HelpMe/docs/CLI_REFERENCE.md`

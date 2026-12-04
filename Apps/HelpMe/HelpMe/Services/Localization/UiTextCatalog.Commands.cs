@@ -111,13 +111,20 @@ internal static partial class UiTextCatalog
             German: "KI-Prüfung",
             Spanish: "Revisión de IA",
             Vietnamese: "Đánh giá AI"));
+        entries.Add("Command.Execute", new(
+            English: "Run",
+            Italian: "Esegui",
+            French: "Exécuter",
+            German: "Ausführen",
+            Spanish: "Ejecutar",
+            Vietnamese: "Chạy"));
         entries.Add("Command.Authorize", new(
-            English: "Authorize this exact command now?",
-            Italian: "Autorizzare ora questo comando esatto?",
-            French: "Autoriser cette commande exacte maintenant ?",
-            German: "Diesen exakten Befehl jetzt autorisieren?",
-            Spanish: "¿Autorizar ahora este comando exacto?",
-            Vietnamese: "Cấp quyền chạy chính xác lệnh này ngay bây giờ?"));
+            English: "Run this command?",
+            Italian: "Eseguo questo comando?",
+            French: "Exécuter cette commande ?",
+            German: "Diesen Befehl ausführen?",
+            Spanish: "¿Ejecuto este comando?",
+            Vietnamese: "Chạy lệnh này?"));
         entries.Add("Command.Accepted", new(
             English: "Command accepted: {0}",
             Italian: "Comando accettato: {0}",
@@ -240,12 +247,12 @@ internal static partial class UiTextCatalog
             Spanish: "La salida conservada está incompleta; se usan los extractos inicial y final para el análisis de IA.",
             Vietnamese: "Đầu ra được lưu không đầy đủ; phần đầu và cuối được dùng để phân tích AI."));
         entries.Add("Command.Preview", new(
-            English: "COMMAND PREVIEW // AUTHORIZATION REQUIRED",
-            Italian: "ANTEPRIMA COMANDO // AUTORIZZAZIONE RICHIESTA",
-            French: "APERÇU DE LA COMMANDE // AUTORISATION REQUISE",
-            German: "BEFEHLSVORSCHAU // AUTORISIERUNG ERFORDERLICH",
-            Spanish: "VISTA PREVIA DEL COMANDO // AUTORIZACIÓN REQUERIDA",
-            Vietnamese: "XEM TRƯỚC LỆNH // CẦN CẤP QUYỀN"));
+            English: "Command preview",
+            Italian: "Anteprima del comando",
+            French: "Aperçu de la commande",
+            German: "Befehlsvorschau",
+            Spanish: "Vista previa del comando",
+            Vietnamese: "Xem trước lệnh"));
         entries.Add("Command.Risk", new(
             English: "Risk score",
             Italian: "Punteggio rischio",

@@ -211,6 +211,14 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
                     continue;
                 }
 
+                if (titleKey == "Settings.Title" && _allowSectionNavigation && console.Profile.Width < 96
+                    && !_sectionNavigator.IsFocused)
+                {
+                    _sectionNavigator.IsFocused = true;
+                    _error = null;
+                    continue;
+                }
+
                 throw new InteractiveFlowCanceledException();
             }
 
@@ -500,8 +508,11 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
         }
 
         var sectionNavigation = _allowSectionNavigation && pages.Count > 1;
+        var settingsPages = sectionNavigation && titleKey == "Settings.Title";
+        var compact = settingsPages && frame.Width < 96;
+        var sectionIndex = compact && _sectionNavigator.IsFocused;
         var focused = !_sectionNavigator.IsFocused && _focus < fields.Count ? fields[_focus] : null;
-        var overview = focused?.Overview ?? pages[_page].Overview;
+        var overview = sectionIndex ? null : focused?.Overview ?? pages[_page].Overview;
 
         if (!ReferenceEquals(overview, _overviewSource))
         {
@@ -535,7 +546,7 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
 
         if (overview is not null)
         {
-            var overviewWidth = frame.Width - 5 - (sectionNavigation ? FullscreenWorkspace.SidebarWidth(frame.Width) : 0);
+            var overviewWidth = frame.Width - 5 - (sectionNavigation && !compact ? FullscreenWorkspace.SidebarWidth(frame.Width) : 0);
             var overviewHeight = availableRows - renderedFieldRows;
             var renderOptions = new RenderOptions(console.Profile.Capabilities, new Size(frame.Width, frame.Height));
             var lines = Segment.SplitLines(overview().Render(renderOptions, overviewWidth)).ToArray();
@@ -550,22 +561,48 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
             fieldBody = new Rows(fieldBody, preview());
         }
 
-        var content = Inset(new Rows(
-            FullscreenWorkspace.SectionHeading(section, !_sectionNavigator.IsFocused && _focus < fields.Count),
-            fieldBody));
+        var heading = settingsPages
+            ? new Rows(new FullscreenLine(section, Style.Parse("bold " + TerminalTheme.Primary)),
+                SectionPosition(_page, pages.Count))
+            : FullscreenWorkspace.SectionHeading(section, !_sectionNavigator.IsFocused && _focus < fields.Count);
+        var content = Inset(new Rows(heading, fieldBody));
         var footerKey = _editing is not null ? "Form.EditFooter"
             : pages[_page].Open is not null ? "Form.OpenFooter"
             : _sectionNavigator.IsFocused ? "Form.SectionsFooter" : sectionNavigation ? "Form.NavigationFooter" : "Form.Footer";
+        var shortcuts = compact && !_sectionNavigator.IsFocused && _editing is null
+            ? FullscreenFooter.Shortcuts(text.Text("Settings.DetailKeys"))
+            : FullscreenFooter.Shortcuts(_sectionNavigator.IsFocused ? text.Text(footerKey, pages.Count) : text.Text(footerKey),
+                text.Text(footerKey + "Compact"), frame.Width - 5);
         var footer = FullscreenFooter.Create(
             new Text(SafeText(hint), Style.Parse(_error is null ? TerminalTheme.Muted : TerminalTheme.Error)),
             Actions(fields.Count),
-            FullscreenFooter.Shortcuts(_sectionNavigator.IsFocused ? text.Text(footerKey, pages.Count) : text.Text(footerKey),
-                text.Text(footerKey + "Compact"), frame.Width - 5),
+            shortcuts,
             _messageHeight);
 
-        console.Write(FullscreenWorkspace.Create(text.Text(titleKey), _options, frame.Width, content,
-            sectionNavigation ? SectionNavigation(pages) : null, footer, _messageHeight));
+        var sidebar = sectionNavigation && !compact ? SectionNavigation(pages) : null;
+        var body = sectionIndex ? SettingsIndex(pages, frame.Width) : content;
+        console.Write(FullscreenWorkspace.Create(text.Text(titleKey), _options, frame.Width, body, sidebar, footer, _messageHeight));
     }
+
+    /// <summary>Shows full section names beside a small ASCII mixer on compact settings screens.</summary>
+    private IRenderable SettingsIndex(IReadOnlyList<FormPage> pages, int width)
+    {
+        var sections = SectionNavigation(pages);
+        if (width < 72) return sections;
+
+        var accent = TerminalTheme.Accent;
+        var rails = TerminalTheme.Muted;
+        var (rail, knob) = console.Profile.Capabilities.Unicode ? ('─', '●') : ('-', 'o');
+        var segments = new[] { 2, 6, 4 }.Select(left => new Markup(
+            $"[{rails}]{new string(rail, left)}[/][bold {accent}]{knob}[/][{rails}]{new string(rail, 8 - left)}[/]"));
+        var art = new Rows(new Rows(segments), new Text(" "), SectionPosition(_page, pages.Count));
+        return new Layout("settings-index").SplitColumns(new Layout("sections", sections), new Layout("mixer", art).Size(20));
+    }
+
+    /// <summary>Marks the selected section and its ordinal on a high-contrast position rail.</summary>
+    private static Markup SectionPosition(int index, int count) =>
+        new($"[{TerminalTheme.AccentSecondary}]{new string('=', index)}[/][bold {TerminalTheme.Accent}]o[/]" +
+            $"[{TerminalTheme.Divider}]{new string('-', count - index - 1)}[/]  [{TerminalTheme.Muted}]{index + 1}/{count}[/]");
 
     /// <summary>Renders the current section through the shared dot-numbered sidebar component.</summary>
     private IRenderable SectionNavigation(IReadOnlyList<FormPage> pages)

@@ -50,6 +50,8 @@ public sealed record AppSettings(
 
     public string Theme { get; init; } = "cyan";
 
+    public bool UseNerdFontIcons { get; init; }
+
     public string PreferredName { get; init; } = string.Empty;
 
     public bool DirectModeEnabled { get; init; } = true;

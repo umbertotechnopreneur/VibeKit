@@ -17,7 +17,9 @@
  * VBWR E */
 
 
+using HelpMe.Models;
 using HelpMe.Services;
+using Spectre.Console;
 
 namespace HelpMe.Views;
 
@@ -27,7 +29,6 @@ internal sealed class TerminalPromptBar(
     ShellRuntimeStatus? status,
     bool showBorders = true,
     bool showStatus = true,
-    bool showBreakdown = true,
     TerminalSession? session = null)
 {
 
@@ -41,19 +42,46 @@ internal sealed class TerminalPromptBar(
 
         if (showBorders) rows.Add(ThemeSeparator.Markup(width));
 
-        if (showStatus) rows.AddRange(new TerminalSessionStrip(text, status, session).Rows(width, showBreakdown));
+        if (showStatus && status is { ActiveContextTokens: { } used, ContextBudgetTokens: > 0 }
+            && used >= status.ContextBudgetTokens * 0.8)
+        {
+            rows.AddRange(new TerminalSessionStrip(text, status, session).Rows(width, showBreakdown: false));
+        }
 
         rows.AddRange(TrialNotice.Rows(text, session?.License?.Invoke(), width));
 
         return rows;
     }
 
-    /// <summary>Returns an optional bottom separator without enclosing the conversation in a card.</summary>
-    internal IReadOnlyList<string> Footer(int width)
+    /// <summary>Shows the active interpreter and conversational goal at the bottom of the input.</summary>
+    internal IReadOnlyList<string> Footer(int width, bool unicode)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
 
-        return showBorders ? [ThemeSeparator.Markup(width)] : [];
+        if (status is null || session is null || !showStatus) return [];
+
+        var windows = OperatingSystem.IsWindows();
+        var platform = windows ? "Windows" : "Linux";
+        var logo = session.Options.NoEmoji || !unicode ? string.Empty : session.Options.NerdFont
+            ? (windows ? "\uf17a " : "\uf17c ") : (windows ? "🪟 " : "🐧 ");
+        var shell = text.Text("Shell." + status.ActiveShell);
+        var shellLogo = unicode && !session.Options.NoEmoji && session.Options.NerdFont
+            ? status.ActiveShell switch
+            {
+                CommandShell.Bash => "\ue760 ",
+                CommandShell.PowerShell => "\ue86c ",
+                CommandShell.Cmd => "\uf489 ",
+                _ => string.Empty
+            }
+            : string.Empty;
+        var identity = TerminalText.Clip(logo + platform + (unicode ? " · " : " / ") + shellLogo + shell, width);
+        var rows = new List<string> { $"[bold {TerminalTheme.Accent}]{Markup.Escape(identity)}[/]" };
+        if (status.Goal is { } goal)
+        {
+            var label = text.Text("Chat.Goal", TerminalText.Safe(goal).Replace('\n', ' '));
+            rows.Add($"[{TerminalTheme.Muted}]{Markup.Escape(TerminalText.Clip(label, width))}[/]");
+        }
+        return rows;
     }
 
     #endregion

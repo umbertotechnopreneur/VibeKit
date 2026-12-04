@@ -40,6 +40,9 @@ public interface IConsoleShellView
     /// <summary>Applies terminal compatibility preferences for the current invocation.</summary>
     void Configure(ConsoleRenderOptions options);
 
+    /// <summary>Applies the saved font preference to the current terminal session.</summary>
+    void ApplyNerdFontPreference(bool enabled);
+
     /// <summary>Draws a compact product and invocation header while preserving prior terminal output.</summary>
     void RenderHeader(string command, AppSettings? settings, bool hasApiKey);
 
@@ -116,7 +119,7 @@ public sealed class ConsoleShellView : IConsoleShellView
 
     #region Properties
 
-    public ConsoleRenderOptions Options { get; private set; } = new(false, false);
+    public ConsoleRenderOptions Options => TerminalSession.For(_console).Options;
 
     #endregion
 
@@ -125,8 +128,14 @@ public sealed class ConsoleShellView : IConsoleShellView
     /// <summary>Applies terminal compatibility preferences for the current invocation.</summary>
     public void Configure(ConsoleRenderOptions options)
     {
-        Options = options;
         TerminalSession.For(_console).Reset(options);
+    }
+
+    /// <summary>Applies the platform icons without interrupting the current conversation.</summary>
+    public void ApplyNerdFontPreference(bool enabled)
+    {
+        var session = TerminalSession.For(_console);
+        session.Options = session.Options with { NerdFont = enabled || Environment.GetEnvironmentVariable("HELPME_NERD_FONT") == "1" };
     }
 
     /// <summary>Draws a compact product and invocation header while preserving prior terminal output.</summary>
@@ -144,9 +153,10 @@ public sealed class ConsoleShellView : IConsoleShellView
     private void RenderOpeningBanner()
     {
         var icon = TerminalTheme.IconPrefix(Options, "✦", "*");
-        var title = $"{icon}[#F5F5F5]P R O M P T M E[/][white] U P[/]";
+        const string name = "HelpMe";
+        var title = $"{icon}[bold {TerminalTheme.Accent}]{name}[/]";
         var width = Math.Max(1, (int)Math.Floor(_console.Profile.Width * 0.8d));
-        var dividerWidth = Math.Max(1, width - (icon.Length + "P R O M P T M E U P".Length) - 1);
+        var dividerWidth = Math.Max(1, width - TerminalText.Width(icon + name) - 1);
 
         _console.WriteLine();
         _console.MarkupLine($"{title} {ThemeSeparator.Markup(dividerWidth)}");
@@ -201,9 +211,7 @@ public sealed class ConsoleShellView : IConsoleShellView
             metrics.Add(TerminalTheme.CompactMetric(_text.Text("Shell.SessionOutput"), FormatTokens(status.SessionOutputTokens), TerminalTheme.Info));
         }
 
-        var pairs = _console.Profile.Width >= 72 ? 2 : 1;
-        var labelWidth = metrics.Where((_, index) => index % pairs == 0)
-            .Select(metric => new Segment(metric.Label + ":").CellCount())
+        var labelWidth = metrics.Select(metric => new Segment(metric.Label + ":").CellCount())
             .Append(new Segment(_text.Text("Shell.ContextBudget") + ":").CellCount()).Max();
 
         RenderSessionSnapshot(

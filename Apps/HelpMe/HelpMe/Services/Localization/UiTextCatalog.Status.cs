@@ -126,7 +126,7 @@ internal static partial class UiTextCatalog
             Vietnamese: "Runtime"));
         entries.Add("Shell.Session", new(
             English: "Session snapshot",
-            Italian: "Specchietto sessione",
+            Italian: "Riepilogo sessione",
             French: "Aperçu de session",
             German: "Sitzungsübersicht",
             Spanish: "Resumen de sesión",

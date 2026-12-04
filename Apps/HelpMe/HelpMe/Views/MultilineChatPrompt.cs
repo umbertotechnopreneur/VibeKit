@@ -34,6 +34,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
     private int _paintedRows;
     private (int Width, int Height) _paintedSize;
+    private bool _isHomeRequest;
     private string _label = string.Empty;
     private ShellRuntimeStatus? _status;
 
@@ -46,9 +47,11 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     /// <param name="maximumCharacters">The maximum number of characters accepted in the draft.</param>
     /// <param name="status">The runtime status displayed above the input.</param>
     /// <param name="showHint">Whether to show the full editing guide.</param>
+    /// <param name="isHomeRequest">Whether this is a standalone script or diagnostic request.</param>
     /// <exception cref="ArgumentOutOfRangeException">The character limit is not positive.</exception>
     /// <exception cref="InvalidOperationException">The terminal does not support paste-aware input.</exception>
-    internal string Read(string label, int maximumCharacters, ShellRuntimeStatus? status = null, bool showHint = true)
+    internal string Read(string label, int maximumCharacters, ShellRuntimeStatus? status = null, bool showHint = true,
+        bool isHomeRequest = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCharacters);
         using var pasteMode = new TerminalPasteScope(console);
@@ -61,6 +64,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         var buffer = new ChatInputBuffer(maximumCharacters);
         var reader = new TerminalInputReader(console.Input, maximumCharacters, win32Encoding: OperatingSystem.IsWindows());
 
+        _isHomeRequest = isHomeRequest;
         _label = label;
         _status = status;
         var session = TerminalSession.For(console);
@@ -92,7 +96,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                 }
                 else if (input.Key is { } key)
                 {
-                    if (TerminalHistoryView.IsShortcut(key) && FullscreenViewport.CanUse(console))
+                    if (!_isHomeRequest && TerminalHistoryView.IsShortcut(key) && FullscreenViewport.CanUse(console))
                     {
                         EraseDraft();
                         TerminalHistoryView.Show(console, text, key, reader);
@@ -105,13 +109,15 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                     {
                         if (string.IsNullOrWhiteSpace(buffer.Text))
                         {
-                            continue;
+                            if (!_isHomeRequest) continue;
+                            EraseDraft();
+                            return string.Empty;
                         }
 
                         EraseDraft();
                         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
                         ConversationText.Write(console, new Text(SafeDisplay(buffer.Text), Style.Parse(TerminalTheme.Primary)));
-                        session.History.Add(TerminalTurnKind.User, text.Text("Terminal.Role.User"),
+                        if (!_isHomeRequest) session.History.Add(TerminalTurnKind.User, text.Text("Terminal.Role.User"),
                             new Text(TerminalText.Safe(buffer.Text), Style.Parse(TerminalTheme.Primary)), buffer.Text.Length);
 
                         return buffer.Text;
@@ -162,12 +168,12 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         var width = Math.Max(1, size.Width - 1 - TerminalSession.For(console).ChatIndent);
         var bar = new TerminalPromptBar(text, _status,
             showBorders: size.Height >= 8, showStatus: size.Height >= 4,
-            showBreakdown: size.Height >= 8, session: TerminalSession.For(console));
+            session: TerminalSession.For(console));
         var header = bar.Header(width).ToList();
 
         if (NavigationHint(width) is { } navigation) header.Add(navigation);
 
-        var footer = bar.Footer(width);
+        var footer = bar.Footer(width, console.Profile.Capabilities.Unicode);
 
         foreach (var row in header)
         {
@@ -220,11 +226,11 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     private int ReservedRows()
     {
         var height = console.Profile.Height;
-        var bar = new TerminalPromptBar(text, _status, height >= 8, height >= 4, height >= 8,
+        var bar = new TerminalPromptBar(text, _status, height >= 8, height >= 4,
             TerminalSession.For(console));
         var width = Math.Max(1, console.Profile.Width - 1 - TerminalSession.For(console).ChatIndent);
 
-        return bar.Header(width).Count + bar.Footer(width).Count + 1 + (NavigationHint(width) is null ? 0 : 1);
+        return bar.Header(width).Count + bar.Footer(width, console.Profile.Capabilities.Unicode).Count + 1 + (NavigationHint(width) is null ? 0 : 1);
     }
 
     /// <summary>Shows the retained turn position and discovery keys only when the viewer is usable.</summary>
@@ -232,7 +238,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     {
         var history = TerminalSession.For(console).History;
 
-        if (history.Turns.Count == 0 || !FullscreenViewport.CanUse(console)) return null;
+        if (_isHomeRequest || history.Turns.Count == 0 || !FullscreenViewport.CanUse(console)) return null;
 
         var index = history.SelectedIndex ?? history.Turns.Count - 1;
         var label = text.Text("Terminal.TurnPosition", history.Turns[index].Number, history.Turns[^1].Number)

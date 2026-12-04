@@ -36,7 +36,7 @@ internal sealed class TerminalSession
 
     #region Properties
 
-    internal ConsoleRenderOptions Options { get; private set; } = new(false, false);
+    internal ConsoleRenderOptions Options { get; set; } = new(false, false);
     internal TimeSpan Elapsed => _elapsed.Elapsed;
     internal string ModeKey { get; set; } = "Terminal.Mode.Chat";
     internal TerminalActivityState State { get; set; } = TerminalActivityState.Ready;

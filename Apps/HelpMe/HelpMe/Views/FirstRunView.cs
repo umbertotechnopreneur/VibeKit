@@ -56,7 +56,7 @@ public interface IFirstRunView
     void RenderReady(string name, string guidePath);
 
     /// <summary>Offers the installed PDF after setup, with finishing selected by default.</summary>
-    Task<bool> ChooseGuideAsync(CancellationToken ct);
+    Task<bool> ChooseGuideAsync(bool openHome, CancellationToken ct);
 
     #endregion
 }
@@ -71,7 +71,9 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     /// <summary>Introduces the product before asking for the first preference.</summary>
     public void RenderWelcome()
     {
-        WelcomeBanner.Render(console);
+        console.WriteLine();
+        console.Write(new WelcomeBanner(compact: console.Profile.Width < 52 || console.Profile.Height < 22));
+        console.WriteLine();
         console.MarkupLine($"[bold {TerminalTheme.Accent}]{Markup.Escape(Icon("✨", "*") + text.Text("Oobe.Welcome"))}[/]");
         Write("Benefit");
         Write("Journey", TerminalTheme.Muted);
@@ -85,16 +87,11 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
     #region Implementation
 
-    /// <summary>Shares the adaptive label-above-address layout across welcome terminal widths.</summary>
+    /// <summary>Keeps the privacy and terms links within reach before connecting OpenAI.</summary>
     private void RenderWelcomeLinks()
     {
-        console.Write(new TerminalLinkGrid(
-        [
-            new(Icon("🔒", ">") + text.Text("Oobe.Privacy"), "https://umbertogiacobbi.biz/privacy/"),
-            new(text.Text("Oobe.Terms"), "https://umbertogiacobbi.biz/terms/"),
-            new(Icon("🔗", ">") + "GitHub", "https://github.com/umbertotechnopreneur/PromptMeUp"),
-            new(Icon("❤️", "<3") + "Made with love by Umberto", "https://umbertogiacobbi.biz")
-        ]));
+        Link(text.Text("Oobe.Privacy"), "https://umbertogiacobbi.biz/privacy/", showAddress: false);
+        Link(text.Text("Oobe.Terms"), "https://umbertogiacobbi.biz/terms/", showAddress: false);
     }
 
     #endregion
@@ -111,16 +108,16 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     /// <summary>Offers the detected language first and displays its ASCII flag.</summary>
     public async Task<FirstRunInput<string>> ChooseLanguageAsync(string language, CancellationToken ct)
     {
-        Step(1, "Language", "Start");
-        RenderFlag(language);
+        Step(1, "Language");
+        if (console.Profile.Height >= 28 && console.Profile.Width >= 48) RenderFlag(language);
         var selected = SupportedLanguages.All.Single(item => item.Code == language);
 
         console.MarkupLine(Markup.Escape(text.Text("Oobe.Detected", selected.NativeName)));
         var choice = await ChooseAsync<LanguageChoice>(
         [
-            new(LanguageChoice.Keep, text.Text("Oobe.KeepLanguage", selected.NativeName), Tone: TerminalMenuTone.Positive),
+            new(LanguageChoice.Keep, text.Text("Oobe.KeepLanguage", selected.NativeName)),
             new(LanguageChoice.Change, text.Text("Oobe.ChangeLanguage")),
-            new(LanguageChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Caution)
+            new(LanguageChoice.Exit, text.Text("Oobe.Exit"))
         ], ct).ConfigureAwait(false);
 
         if (choice == LanguageChoice.Exit)
@@ -144,21 +141,30 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     /// <summary>Collects a fully masked key or selects the existing credential without revealing it.</summary>
     public async Task<FirstRunInput<string?>> ReadKeyAsync(bool configured, bool protectedStorage, CancellationToken ct)
     {
-        Step(2, "Connect", "KeyHelp");
-        RenderConnectionIntro(protectedStorage);
+        Step(2, "Connect");
+        if (configured)
+        {
+            Write("ExistingKey");
+            Write("Cost", TerminalTheme.Muted);
+        }
+        else
+        {
+            Write("KeyHelp");
+            RenderConnectionIntro(protectedStorage);
+        }
         TerminalMenuChoice<CredentialChoice>[] choices = configured
             ?
             [
-                new(CredentialChoice.VerifyExisting, text.Text("Oobe.VerifyExisting"), Tone: TerminalMenuTone.Positive),
+                new(CredentialChoice.VerifyExisting, text.Text("Oobe.VerifyExisting")),
                 new(CredentialChoice.EnterKey, text.Text("Oobe.ReplaceKey")),
                 new(CredentialChoice.Back, text.Text("Oobe.Back"), Tone: TerminalMenuTone.Muted),
-                new(CredentialChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Caution)
+                new(CredentialChoice.Exit, text.Text("Oobe.Exit"))
             ]
             :
             [
-                new(CredentialChoice.EnterKey, text.Text("Oobe.EnterKey"), Tone: TerminalMenuTone.Positive),
+                new(CredentialChoice.EnterKey, text.Text("Oobe.EnterKey")),
                 new(CredentialChoice.Back, text.Text("Oobe.Back"), Tone: TerminalMenuTone.Muted),
-                new(CredentialChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Caution)
+                new(CredentialChoice.Exit, text.Text("Oobe.Exit"))
             ];
         var choice = await ChooseAsync(choices, ct).ConfigureAwait(false);
 
@@ -167,6 +173,8 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
         if (choice == CredentialChoice.Back) { return new(FirstRunAction.Back, null); }
 
         if (choice == CredentialChoice.VerifyExisting) { return new(FirstRunAction.Next, null); }
+
+        if (configured) RenderConnectionIntro(protectedStorage);
 
         var key = await new TextPrompt<string>($"{Markup.Escape(text.Text("Oobe.KeyLabel").PadLeft(18))}  ")
             .Secret('•').AllowEmpty()
@@ -232,9 +240,9 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
         return await ChooseAsync<FirstRunAction>(
         [
-            new(FirstRunAction.Next, text.Text("Oobe.Retry"), Tone: TerminalMenuTone.Positive),
+            new(FirstRunAction.Next, text.Text("Oobe.Retry")),
             new(FirstRunAction.Back, text.Text("Oobe.ReplaceKey"), Tone: TerminalMenuTone.Muted),
-            new(FirstRunAction.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Caution)
+            new(FirstRunAction.Exit, text.Text("Oobe.Exit"))
         ], ct).ConfigureAwait(false);
     }
 
@@ -243,7 +251,7 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
         SettingsFeatureOverview overview, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(overview);
-        Step(3, "Personalize", "TwoLeft");
+        Step(3, "Personalize");
         Section("👋", "Name");
         Write("NameHelp");
         var prompt = new TextPrompt<string>($"{Markup.Escape(text.Text("Oobe.NameLabel").PadLeft(18))}  ")
@@ -303,7 +311,11 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
         Section("🛡", "CommandMode");
         Write("DirectNotice", TerminalTheme.Muted);
-        var confirmCommands = await YesNoAsync("ConfirmCommands", false, ct).ConfigureAwait(false);
+        var confirmCommands = await ChooseAsync<bool>(
+        [
+            new(false, text.Text("Oobe.AutoCommands")),
+            new(true, text.Text("Oobe.ManualCommands"))
+        ], ct).ConfigureAwait(false);
 
         return new(FirstRunAction.Next, new(name, enabled, capture, confirmCommands, selectedSkills));
     }
@@ -371,26 +383,19 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     public void RenderReady(string name, string guidePath)
     {
         console.WriteLine();
-        TerminalTheme.WriteRule(console, Icon("🎉", "*") + text.Text("Oobe.Ready"), TerminalTheme.Success);
+        RenderStepProgress(3);
+        TerminalTheme.WriteRule(console, text.Text("Oobe.Ready"), TerminalTheme.Success);
         console.MarkupLine($"[bold {TerminalTheme.Primary}]{Markup.Escape(string.IsNullOrEmpty(name)
             ? text.Text("Oobe.Thanks") : text.Text("Oobe.ThanksName", name))}[/]");
-        Write("StartUsing", TerminalTheme.Muted);
-        RenderStarterCommands();
-        console.WriteLine();
-        console.Write(new ThemeSeparator(Icon("📄", ">") + text.Text("Guide.Title"),
-            TerminalTheme.Accent, Math.Min(console.Profile.Width, 88)));
-        console.WriteLine();
         Link(text.Text("Guide.Title"), new Uri(guidePath).AbsoluteUri, showAddress: false);
-        console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Guide.Description"))}[/]");
-        console.WriteLine();
         Write("ChangeLater", TerminalTheme.Muted);
         console.WriteLine();
     }
 
     /// <summary>Offers the installed PDF after setup, with finishing selected by default.</summary>
-    public Task<bool> ChooseGuideAsync(CancellationToken ct) => ChooseAsync<bool>(
+    public Task<bool> ChooseGuideAsync(bool openHome, CancellationToken ct) => ChooseAsync<bool>(
     [
-        new(false, text.Text("Guide.Finish"), Tone: TerminalMenuTone.Positive),
+        new(false, text.Text(openHome ? "Oobe.OpenHome" : "Guide.Finish")),
         new(true, text.Text("Guide.Open"))
     ], ct);
 
@@ -398,40 +403,28 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
     #region Implementation
 
-    /// <summary>Shows three practical starting points in an open two-column command grid.</summary>
-    private void RenderStarterCommands()
+    /// <summary>Marks completed stages and highlights the active stage without clearing scrollback.</summary>
+    private void Step(int number, string title)
     {
         console.WriteLine();
-        console.Write(new ThemeSeparator(Icon("🚀", ">") + text.Text("Oobe.TryFirst"),
-            TerminalTheme.Accent, Math.Min(console.Profile.Width, 88)));
+        RenderStepProgress(number - 1);
+        console.MarkupLine($"[bold {TerminalTheme.Primary}]{Markup.Escape(text.Text("Oobe." + title))}[/] "
+            + $"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Oobe.Step", number))}[/]");
         console.WriteLine();
-        var grid = new Grid()
-            .AddColumn(new GridColumn().LeftAligned())
-            .AddColumn(new GridColumn());
-
-        foreach (var example in new (string Command, string Description)[]
-        {
-            ($"hm \"{text.Text("Oobe.TryAskCommand")}\"", "TryAsk"),
-            ("hm --chat", "TryChat"),
-            ("hm --diagnose", "TryDiagnose")
-        })
-        {
-            grid.AddRow(
-                new Markup($"[bold {TerminalTheme.Info}]{Markup.Escape(example.Command)}[/]"),
-                new Markup($"[{TerminalTheme.Primary}]{Markup.Escape(text.Text("Oobe." + example.Description))}[/]"));
-        }
-
-        console.Write(grid);
     }
 
-    /// <summary>Renders one numbered section beneath the completed steps without clearing scrollback.</summary>
-    private void Step(int number, string title, string hint)
+    /// <summary>Draws three progress segments with phase labels when the terminal has room.</summary>
+    private void RenderStepProgress(int completed)
     {
-        var icon = number switch { 1 => "🌍", 2 => "🔑", 3 => "👋", _ => "🧠" };
-
-        TerminalTheme.WriteRule(console,
-            Icon(icon, ">") + text.Text("Oobe.Step", number) + " · " + text.Text("Oobe." + title), TerminalTheme.Accent);
-        Write(hint, TerminalTheme.Muted);
+        string[] labels = [text.Text("Oobe.Language"), text.Text("Oobe.Connect"), text.Text("Oobe.Personalize")];
+        var showLabels = labels.Sum(TerminalText.Width) + 22 <= console.Profile.Width;
+        for (var index = 0; index < labels.Length; index++)
+        {
+            var (mark, color) = index < completed ? ("====", TerminalTheme.Success)
+                : index == completed ? ("===>", TerminalTheme.Accent) : ("....", TerminalTheme.Muted);
+            console.Write(new Text(mark + (showLabels ? " " + labels[index] : string.Empty), Style.Parse(color)));
+            if (index < labels.Length - 1) console.Write(new Text("   "));
+        }
         console.WriteLine();
     }
 
@@ -467,7 +460,7 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     {
         var selected = await TerminalChoiceMenu.SelectChoiceAsync(console, choices, ct).ConfigureAwait(false);
 
-        console.MarkupLine($"[{TerminalTheme.Success}]{Markup.Escape(Icon("✓", "v") + selected.Label)}[/]");
+        console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(selected.Label)}[/]");
 
         return selected.Value;
     }
@@ -477,10 +470,8 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     {
         Write(title, TerminalTheme.Accent);
         TerminalMenuChoice<bool>[] choices = initial
-            ? [new(true, text.Text("Common.Yes"), Tone: TerminalMenuTone.Positive),
-                new(false, text.Text("Common.No"), Tone: TerminalMenuTone.Caution)]
-            : [new(false, text.Text("Common.No"), Tone: TerminalMenuTone.Caution),
-                new(true, text.Text("Common.Yes"), Tone: TerminalMenuTone.Positive)];
+            ? [new(true, text.Text("Common.Yes")), new(false, text.Text("Common.No"))]
+            : [new(false, text.Text("Common.No")), new(true, text.Text("Common.Yes"))];
         var selected = await ChooseAsync(choices, ct).ConfigureAwait(false);
 
         console.WriteLine();

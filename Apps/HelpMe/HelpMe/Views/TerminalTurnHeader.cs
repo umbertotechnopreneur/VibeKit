@@ -38,18 +38,10 @@ internal static class TerminalTurnHeader
     /// <param name="title">An optional title after the role.</param>
     /// <param name="showSeparator">Whether to display a divider beside the heading.</param>
     internal static void Write(IAnsiConsole console, ILocalizationService text, TerminalTurnKind kind,
-        string? title = null, bool showSeparator = true)
+        string? title = null, bool showSeparator = false)
     {
-        var (icon, fallback, color) = kind switch
-        {
-            TerminalTurnKind.User => ("👤", ">", TerminalTheme.Accent),
-            TerminalTurnKind.Assistant => ("✦", "AI", TerminalTheme.Success),
-            TerminalTurnKind.Plan => ("🧭", "#", TerminalTheme.Accent),
-            TerminalTurnKind.Script => ("📝", "/", TerminalTheme.Info),
-            _ => ("⚡", ">", TerminalTheme.Warning)
-        };
-        var options = TerminalSession.For(console).Options;
-        var heading = TerminalTheme.IconPrefix(options, icon, fallback) + text.Text("Terminal.Role." + kind);
+        var color = kind == TerminalTurnKind.Assistant ? TerminalTheme.Accent : TerminalTheme.Primary;
+        var heading = text.Text("Terminal.Role." + kind);
 
         if (!string.IsNullOrWhiteSpace(title)) heading += " · " + TerminalText.Safe(title).Replace('\n', ' ');
 

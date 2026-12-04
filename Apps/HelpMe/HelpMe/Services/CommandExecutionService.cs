@@ -57,7 +57,7 @@ public sealed class CommandExecutionService : ICommandExecutionService
 
     #region Methods
 
-    /// <summary>Runs a recently authorized command in non-elevated PowerShell and captures bounded output.</summary>
+    /// <summary>Runs a recently authorized command in its approved shell and captures bounded output.</summary>
     /// <param name="command">The exact command authorized by the user.</param>
     /// <param name="timeout">Total deadline, or InfiniteTimeSpan for supervised foreground execution.</param>
     /// <param name="cancellationToken">Application cancellation.</param>
@@ -97,8 +97,18 @@ public sealed class CommandExecutionService : ICommandExecutionService
         var command = approved.Text;
         if (approved.Shell == CommandShell.Bash)
         {
-            if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Native Bash execution requires Unix.");
-            var bash = new ProcessStartInfo("bash") { WorkingDirectory = Environment.CurrentDirectory };
+            var executable = CommandShellResolver.BashExecutable
+                ?? throw new PlatformNotSupportedException("Native Git Bash is unavailable on this host.");
+            var bash = new ProcessStartInfo(executable) { WorkingDirectory = Environment.CurrentDirectory };
+            if (OperatingSystem.IsWindows())
+            {
+                // Without profile scripts, Git Bash needs its own native tools at the front of PATH.
+                var bin = Path.GetDirectoryName(executable)!;
+                var gitCmd = Path.GetFullPath(Path.Combine(bin, "..", "..", "cmd"));
+                var path = string.Join(Path.PathSeparator, bin, gitCmd);
+                bash.Environment["PATH"] = bash.Environment.TryGetValue("PATH", out var inherited) && !string.IsNullOrEmpty(inherited)
+                    ? path + Path.PathSeparator + inherited : path;
+            }
             bash.ArgumentList.Add("--noprofile");
             bash.ArgumentList.Add("--norc");
             // Privileged mode ignores imported shell functions, BASH_ENV and inherited shell options.

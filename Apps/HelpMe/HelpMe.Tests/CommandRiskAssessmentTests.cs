@@ -30,6 +30,8 @@ public sealed class CommandRiskAssessmentTests
 
     /// <summary>Verifies mutations, compound commands, redirects, and unknown Git arguments never inherit a diagnostic prefix's low score.</summary>
     [Theory]
+    [InlineData("format.com X:", 95)]
+    [InlineData("Get-Date -Format yyyy; format.com X:", 95)]
     [InlineData("git branch -D review-placeholder", 75)]
     [InlineData("git branch --delete review-placeholder", 75)]
     [InlineData("git branch new-branch", 35)]
@@ -57,6 +59,8 @@ public sealed class CommandRiskAssessmentTests
 
     /// <summary>Verifies complete known diagnostic forms retain useful low-risk guidance.</summary>
     [Theory]
+    [InlineData("Get-Date -Format yyyy-MM-dd")]
+    [InlineData("Get-Date -Format 'yyyy-MM-dd HH:mm'")]
     [InlineData("git status --short")]
     [InlineData("git branch --show-current")]
     [InlineData("Get-ChildItem -LiteralPath ./source")]

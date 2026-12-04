@@ -645,6 +645,9 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Stores rendering options for completeness.</summary>
         public void Configure(ConsoleRenderOptions options) => Options = options;
 
+        /// <summary>Updates the font preference without resetting the fixture.</summary>
+        public void ApplyNerdFontPreference(bool enabled) => Options = Options with { NerdFont = enabled };
+
         /// <summary>Rejects unexpected header rendering in this focused workflow fixture.</summary>
         public void RenderHeader(string command, AppSettings? settings, bool hasApiKey) =>
             throw new InvalidOperationException("Header rendering is outside this workflow.");

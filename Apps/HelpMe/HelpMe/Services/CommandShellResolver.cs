@@ -1,6 +1,8 @@
 ﻿// SPDX-License-Identifier: MIT
 using System.Globalization;
 using HelpMe.Models;
+using Microsoft.Win32;
+using System.Runtime.Versioning;
 
 namespace HelpMe.Services;
 
@@ -9,12 +11,33 @@ internal static class CommandShellResolver
 {
     private static readonly Lazy<string?> CallingShell = new(DetectCallingShellName);
 
+    private static readonly Lazy<string?> WindowsBash = new(() => OperatingSystem.IsWindows() ? FindGitBash() : null);
+
+    internal static string? BashExecutable => OperatingSystem.IsWindows() ? WindowsBash.Value
+        : OperatingSystem.IsLinux() ? "bash" : null;
+
+    internal static IReadOnlyList<CommandShell> Choices => OperatingSystem.IsWindows()
+        ? BashExecutable is null
+            ? [CommandShell.Auto, CommandShell.PowerShell, CommandShell.Cmd]
+            : [CommandShell.Auto, CommandShell.PowerShell, CommandShell.Bash, CommandShell.Cmd]
+        : [CommandShell.Auto, CommandShell.PowerShell, CommandShell.Bash];
+
+    internal static string ChatChoices => string.Join("|", Choices.Select(ToStorageValue));
+
+    /// <summary>Checks whether this session has a concrete dialect before composing a provider request.</summary>
+    internal static bool CanGenerate(CommandShell preference)
+    {
+        var shell = Resolve(preference);
+        return shell != CommandShell.Auto && Choices.Contains(shell);
+    }
+
     /// <summary>Parses the public shell names without accepting executable paths or arguments.</summary>
     internal static CommandShell Parse(string value) => value.Trim().ToLowerInvariant() switch
     {
         "auto" => CommandShell.Auto,
-        "pwsh" => CommandShell.PowerShell,
+        "pwsh" or "powershell" => CommandShell.PowerShell,
         "bash" => CommandShell.Bash,
+        "cmd" => CommandShell.Cmd,
         _ => throw new ArgumentException("Unsupported command shell.", nameof(value))
     };
 
@@ -24,6 +47,7 @@ internal static class CommandShellResolver
         CommandShell.Auto => "auto",
         CommandShell.PowerShell => "pwsh",
         CommandShell.Bash => "bash",
+        CommandShell.Cmd => "cmd",
         _ => throw new ArgumentOutOfRangeException(nameof(shell))
     };
 
@@ -46,11 +70,11 @@ internal static class CommandShellResolver
         } : preference;
     }
 
-    /// <summary>Requires a supported concrete shell before generation, review, or execution.</summary>
-    internal static CommandShell Require(CommandShell preference, string language)
+    /// <summary>Resolves the dialect for generated commands, including Windows CMD for copying.</summary>
+    internal static CommandShell ForGeneration(CommandShell preference, string language)
     {
         var shell = Resolve(preference);
-        if (shell == CommandShell.Auto || shell == CommandShell.Bash && OperatingSystem.IsWindows())
+        if (!CanGenerate(shell))
         {
             UiTextCatalog.TryGet("Shell.Choose", SupportedLanguages.Normalize(language), out var message);
             throw new InvalidOperationException(message);
@@ -58,13 +82,60 @@ internal static class CommandShellResolver
         return shell;
     }
 
+    /// <summary>Returns only a shell that can review and execute the exact generated command.</summary>
+    internal static CommandShell Require(CommandShell preference, string language)
+    {
+        var shell = ForGeneration(preference, language);
+        if (shell != CommandShell.Cmd) return shell;
+
+        UiTextCatalog.TryGet("Shell.CopyOnly", SupportedLanguages.Normalize(language), out var message);
+        throw new InvalidOperationException(message);
+    }
+
     /// <summary>Formats the interpreter contract shown to users and supplied to AI.</summary>
     internal static string Describe(CommandShell shell) => shell switch
     {
         CommandShell.PowerShell => "PowerShell 7 (pwsh -NoLogo -NoProfile -NonInteractive)",
+        CommandShell.Bash when OperatingSystem.IsWindows() => "Bash (Git for Windows, bash --noprofile --norc -p)",
         CommandShell.Bash => "Bash (bash --noprofile --norc -p)",
+        CommandShell.Cmd => "Windows Command Prompt (cmd.exe syntax for copying only; HelpMe cannot execute it)",
         _ => throw new InvalidOperationException("A concrete command shell is required.")
     };
+
+    /// <summary>Finds the native MSYS Bash inside a machine installation of Git for Windows.</summary>
+    [SupportedOSPlatform("windows")]
+    private static string? FindGitBash()
+    {
+        var roots = new List<string>();
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            var path = Environment.GetFolderPath(folder);
+            if (path.Length > 0) roots.Add(Path.Combine(path, "Git"));
+        }
+
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var git = machine.OpenSubKey(@"SOFTWARE\GitForWindows");
+                if (git?.GetValue("InstallPath") is string root && Path.IsPathFullyQualified(root)) roots.Add(root);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // The standard installation folders remain usable when the registry cannot be read.
+            }
+        }
+
+        foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var bin = Path.Combine(root, "usr", "bin");
+            var bash = Path.Combine(bin, "bash.exe");
+            if (File.Exists(bash) && File.Exists(Path.Combine(bin, "msys-2.0.dll"))
+                && File.Exists(Path.Combine(root, "cmd", "git.exe"))) return bash;
+        }
+        return null;
+    }
 
     /// <summary>Uses Linux executable identity, skipping only known launchers; other platforms retain PowerShell.</summary>
     internal static string? CallingShellName => CallingShell.Value;

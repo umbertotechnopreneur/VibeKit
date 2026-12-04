@@ -94,7 +94,7 @@ public sealed class ChatView : IChatView
         var icon = TerminalTheme.IconPrefix(_shell.Options, "💬", ">");
 
         TerminalTheme.WriteRule(_console, $"{icon}{_text.Text("Chat.Title")}", TerminalTheme.Accent);
-        var shortcuts = new[] { _text.Text("Chat.Command.RunSyntax"), "/status", "/exit", "/help" };
+        var shortcuts = new[] { "/goal", "/shell", _text.Text("Chat.Command.RunSyntax"), "/help" };
 
         _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.CommandsHeading"))}[/] " +
             string.Join($" [{TerminalTheme.Divider}]·[/] ", shortcuts.Select(shortcut =>
@@ -110,6 +110,9 @@ public sealed class ChatView : IChatView
         _console.WriteLine();
         RenderCommandHint("/help", "Chat.Command.Help");
         RenderCommandHint(_text.Text("Chat.Command.RunSyntax"), "Chat.Command.Run");
+        RenderCommandHint("/goal", "Chat.GoalHelp");
+        RenderCommandHint("/done", "Chat.DoneHelp");
+        RenderCommandHint($"/shell [{CommandShellResolver.ChatChoices}]", "Shell.ChatHelp");
         RenderCommandHint("/clear", "Chat.Command.Clear");
         RenderCommandHint("/costs", "Chat.Command.Costs");
         RenderCommandHint("/status", "Chat.Command.Status");
@@ -137,7 +140,7 @@ public sealed class ChatView : IChatView
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCharacters);
         var name = string.IsNullOrWhiteSpace(userName) ? _text.Text("Chat.You") : userName.Trim();
-        var label = $"{TerminalTheme.IconPrefix(_shell.Options, "👤", ">")}{name} >";
+        var label = $"{name} ›";
         var input = new MultilineChatPrompt(_console, _text).Read(label, maximumCharacters, status, showHint: !_inputHintShown);
 
         _inputHintShown = true;

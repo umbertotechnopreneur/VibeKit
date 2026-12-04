@@ -56,6 +56,45 @@ public sealed partial class AiConversationWorkflow
 
     #region Implementation
 
+    /// <summary>Applies a shell change to subsequent turns without overwriting the saved default.</summary>
+    private bool TrySelectChatShell(string input, AppSettings settings, out AppSettings next)
+    {
+        next = settings;
+        var parts = input.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+        var directive = parts.Length > 0 && parts[0].Equals("/shell", StringComparison.OrdinalIgnoreCase);
+        var name = directive && parts.Length == 2 ? parts[1] : null;
+
+        if (!directive)
+        {
+            // Only a whole, unquoted user instruction switches dialect. Free-form tasks stay in the conversation.
+            var request = input.TrimEnd('.', '!', ' ').ToLowerInvariant();
+            string[] prefixes = ["work in ", "let's work in ", "let’s work in ", "switch to ", "lavoriamo in ", "adesso lavoriamo in ",
+                "passa a ", "travaillons en ", "passons à ", "wechsle zu ", "trabajemos en ", "cambia a ", "chuyển sang "];
+            var prefix = prefixes.FirstOrDefault(value => request.StartsWith(value, StringComparison.Ordinal));
+            if (prefix is null) return false;
+            name = request[prefix.Length..].Trim();
+            if (name is not ("bash" or "powershell" or "pwsh" or "cmd" or "zsh" or "fish" or "sh" or "dash" or "nushell")) return false;
+        }
+
+        if (name is not null)
+        {
+            try
+            {
+                var preference = CommandShellResolver.Parse(name);
+                var selected = CommandShellResolver.ForGeneration(preference, _text.Language);
+                next = settings with { CommandShell = selected, CommandShellOverride = preference };
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                _shell.RenderWarning(_text.Text("Shell.Choose"));
+            }
+        }
+
+        var choices = CommandShellResolver.ChatChoices;
+        _shell.RenderNotice(_text.Text("Shell.Current", _text.Text("Shell." + next.CommandShell), choices));
+        return true;
+    }
+
     /// <summary>Keeps skill and proposal commands local to the app, outside provider context.</summary>
     /// <param name="input">Direct user input to check for a local command.</param>
     /// <param name="settings">Current application preferences.</param>

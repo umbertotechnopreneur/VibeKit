@@ -76,7 +76,7 @@ public sealed class FirstRunWorkflowTests
         });
         var workflow = CreateWorkflow(fixture, text, store, secrets, openAi, view, desktop, diagnostics);
 
-        Assert.Equal(0, await workflow.RunAsync(AppSettings.Default, default));
+        Assert.True(await workflow.RunAsync(AppSettings.Default, openHome: true, default));
 
         Assert.Equal(new[] { "temporary", "verified", "disposed", "stored" }, events);
         Assert.True(ready);
@@ -136,7 +136,7 @@ public sealed class FirstRunWorkflowTests
         });
         var workflow = CreateWorkflow(fixture, text, store, Secrets(events), openAi, view);
 
-        Assert.Equal(0, await workflow.RunAsync(AppSettings.Default, default));
+        Assert.False(await workflow.RunAsync(AppSettings.Default, openHome: true, default));
 
         Assert.Equal(1, pastes);
         Assert.Equal(new[] { expectedError, expectedError }, errors);

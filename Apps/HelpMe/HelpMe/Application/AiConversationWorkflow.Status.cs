@@ -18,6 +18,7 @@
 
 using Microsoft.Extensions.Logging;
 using HelpMe.Models;
+using HelpMe.Services;
 using HelpMe.Views;
 
 namespace HelpMe.Application;
@@ -65,6 +66,7 @@ public sealed partial class AiConversationWorkflow
             response.Usage.CachedInputTokens,
             response.Usage.CacheWriteTokens)
         {
+            ActiveShell = settings.CommandShell,
             ActiveContextTokens = response.ContextUsage.InputTokens,
             ContextBudgetTokens = response.ContextUsage.InputBudgetTokens,
             SystemInstructionTokens = response.ContextUsage.SystemInstructionTokens,
@@ -103,18 +105,36 @@ public sealed partial class AiConversationWorkflow
     private async Task<ShellRuntimeStatus> CreateSessionSnapshotAsync(
         string sessionId, ConversationState memory, AppSettings settings, CancellationToken cancellationToken)
     {
-        var context = await _openAi.EstimateContextAsync(
-            memory.PromptId, CombineMessages(memory.Envelope, memory.Memory.Snapshot().Messages), settings, _text.Language,
-            cancellationToken, memory.Guide).ConfigureAwait(false);
+        if (memory.SessionShell is { } shell) settings = settings with { CommandShell = shell };
         var accounting = await _database.GetSessionAccountingAsync(sessionId, cancellationToken).ConfigureAwait(false);
         var status = memory.LastResponse is null
             ? ShellRuntimeStatus.FromSettings(settings)
             : CreateTurnSnapshot(memory.LastResponse, settings, accounting.EstimatedCostUsd ?? 0m);
 
-        return status with
+        status = status with
         {
             RunningCostUsd = accounting.EstimatedCostUsd ?? 0m,
             SessionCostKnown = accounting.EstimatedCostUsd.HasValue,
+            MemoryTokens = memory.Envelope.Tokens,
+            MemoryCount = memory.Envelope.Count,
+            SessionInputTokens = accounting.Usage.InputTokens,
+            SessionOutputTokens = accounting.Usage.OutputTokens,
+            HasSessionUsage = true,
+            Goal = memory.Goal,
+            ConversationMode = memory.PromptId switch
+            {
+                "diagnose-system" => ConversationDisplayMode.Diagnose,
+                "explain-system" => ConversationDisplayMode.Explain,
+                _ => ConversationDisplayMode.Chat
+            }
+        };
+
+        if (!CommandShellResolver.CanGenerate(settings.CommandShell)) return status;
+        var context = await _openAi.EstimateContextAsync(
+            memory.PromptId, CombineMessages(memory.Envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
+            cancellationToken, memory.Guide).ConfigureAwait(false);
+        return status with
+        {
             ActiveContextTokens = context.InputTokens,
             ContextWindowTokens = context.ContextWindowTokens,
             ContextBudgetTokens = context.InputBudgetTokens,
@@ -123,18 +143,7 @@ public sealed partial class AiConversationWorkflow
             UserMessageTokens = context.UserMessageTokens,
             ToolOutputTokens = context.ToolOutputTokens,
             AssistantMessageTokens = context.AssistantMessageTokens,
-            HasContextBreakdown = true,
-            MemoryTokens = memory.Envelope.Tokens,
-            MemoryCount = memory.Envelope.Count,
-            SessionInputTokens = accounting.Usage.InputTokens,
-            SessionOutputTokens = accounting.Usage.OutputTokens,
-            HasSessionUsage = true,
-            ConversationMode = memory.PromptId switch
-            {
-                "diagnose-system" => ConversationDisplayMode.Diagnose,
-                "explain-system" => ConversationDisplayMode.Explain,
-                _ => ConversationDisplayMode.Chat
-            }
+            HasContextBreakdown = true
         };
     }
 

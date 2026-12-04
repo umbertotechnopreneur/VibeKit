@@ -24,7 +24,7 @@ internal static class SqliteSchema
     #region Fields
 
     /// <summary>Identifies the schema version supported by this application build.</summary>
-    internal const int Version = 9;
+    internal const int Version = 10;
 
     /// <summary>Enables the persistent write-ahead logging mode before schema creation starts.</summary>
     internal const string EnableWriteAheadLoggingSql = "PRAGMA journal_mode = WAL;";
@@ -36,6 +36,7 @@ internal static class SqliteSchema
             setup_completed INTEGER NOT NULL CHECK (setup_completed IN (0, 1)),
             language TEXT NOT NULL,
             theme TEXT NOT NULL DEFAULT 'cyan' CHECK (length(theme) BETWEEN 1 AND 32),
+            use_nerd_font_icons INTEGER NOT NULL DEFAULT 0 CHECK (use_nerd_font_icons IN (0, 1)),
             preferred_name TEXT NOT NULL DEFAULT '' CHECK (length(preferred_name) <= 80),
             ai_enabled INTEGER NOT NULL CHECK (ai_enabled IN (0, 1)),
             model TEXT NOT NULL,
@@ -47,7 +48,7 @@ internal static class SqliteSchema
             direct_mode_enabled INTEGER NOT NULL DEFAULT 1 CHECK (direct_mode_enabled IN (0, 1)),
             show_session_summary_during_work INTEGER NOT NULL DEFAULT 0 CHECK (show_session_summary_during_work IN (0, 1)),
             script_language TEXT NOT NULL DEFAULT 'powershell' CHECK (script_language IN ('powershell', 'batch', 'bash', 'python', 'javascript')),
-            command_shell TEXT NOT NULL DEFAULT 'auto' CHECK (command_shell IN ('auto', 'pwsh', 'bash')),
+            command_shell TEXT NOT NULL DEFAULT 'auto' CHECK (command_shell IN ('auto', 'pwsh', 'bash', 'cmd')),
             prompt_caching_enabled INTEGER NOT NULL CHECK (prompt_caching_enabled IN (0, 1)),
             max_conversation_turns INTEGER NOT NULL CHECK (max_conversation_turns BETWEEN 2 AND 50),
             max_message_characters INTEGER NOT NULL CHECK (max_message_characters BETWEEN 500 AND 100000),

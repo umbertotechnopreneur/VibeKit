@@ -178,7 +178,7 @@ public sealed class OpenAiRequestBuilderTests
         Assert.Contains("</user-configured-preamble>", result, StringComparison.Ordinal);
         Assert.Contains("Runtime context supplied by HelpMe", result, StringComparison.Ordinal);
         Assert.Contains("Operating system: Windows 11.0.22631", result, StringComparison.Ordinal);
-        Assert.Contains("Effective command shell for approved commands: PowerShell 7", result, StringComparison.Ordinal);
+        Assert.Contains("Shell for suggested commands: PowerShell 7", result, StringComparison.Ordinal);
         Assert.Contains("Preferred script interpreter: Python 3 (available locally)", result, StringComparison.Ordinal);
         Assert.Contains("Current working directory (sanitized): ~/workspace", result, StringComparison.Ordinal);
         Assert.DoesNotContain("GPU:", result, StringComparison.Ordinal);

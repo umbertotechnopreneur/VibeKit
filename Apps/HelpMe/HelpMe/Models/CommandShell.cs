@@ -6,5 +6,6 @@ public enum CommandShell
 {
     Auto,
     PowerShell,
-    Bash
+    Bash,
+    Cmd
 }

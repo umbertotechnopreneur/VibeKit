@@ -202,7 +202,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                    prompt_caching_enabled, max_conversation_turns, max_message_characters,
                    max_context_percent, max_command_output_characters, command_timeout_seconds,
                    endpoint, api_key_variable, admin_key_variable, updated_unix, context_token_budget, theme, preferred_name, direct_mode_enabled,
-                   show_session_summary_during_work, script_language, command_shell
+                   show_session_summary_during_work, script_language, command_shell, use_nerd_font_icons
             FROM app_settings
             WHERE id = 1;
             """;
@@ -239,7 +239,8 @@ public sealed class SqliteDatabaseService : IDatabaseService
             DirectModeEnabled = reader.GetInt32(22) == 1,
             ShowSessionSummaryDuringWork = reader.GetInt32(23) == 1,
             ScriptLanguage = ScriptLanguageCatalog.ParseStorageValue(reader.GetString(24)),
-            PreferredCommandShell = CommandShellResolver.Parse(reader.GetString(25))
+            PreferredCommandShell = CommandShellResolver.Parse(reader.GetString(25)),
+            UseNerdFontIcons = reader.GetInt32(26) == 1
         };
         var normalizedPreamble = _promptProtection.Protect(settings.CustomInstruction).SanitizedText;
         var safePreamble = _redactor.Redact(normalizedPreamble);
@@ -283,6 +284,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                     review_commands_with_ai = $reviewCommandsWithAi,
                     direct_mode_enabled = $directModeEnabled,
                     show_session_summary_during_work = $showSessionSummaryDuringWork,
+                    use_nerd_font_icons = $useNerdFontIcons,
                     script_language = $scriptLanguage,
                     command_shell = $commandShell,
                     prompt_caching_enabled = $promptCachingEnabled,
@@ -311,6 +313,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.Parameters.AddWithValue("$reviewCommandsWithAi", settings.ReviewCommandsWithAi ? 1 : 0);
             command.Parameters.AddWithValue("$directModeEnabled", settings.DirectModeEnabled ? 1 : 0);
             command.Parameters.AddWithValue("$showSessionSummaryDuringWork", settings.ShowSessionSummaryDuringWork ? 1 : 0);
+            command.Parameters.AddWithValue("$useNerdFontIcons", settings.UseNerdFontIcons ? 1 : 0);
             command.Parameters.AddWithValue("$scriptLanguage", ScriptLanguageCatalog.ToStorageValue(settings.ScriptLanguage));
             command.Parameters.AddWithValue("$commandShell", CommandShellResolver.ToStorageValue(settings.PreferredCommandShell));
             command.Parameters.AddWithValue("$promptCachingEnabled", settings.PromptCachingEnabled ? 1 : 0);
@@ -842,6 +845,14 @@ public sealed class SqliteDatabaseService : IDatabaseService
             {
                 await EnsureCommandShellColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             }
+            if (currentVersion < 10)
+            {
+                await EnsureNerdFontColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
+            if (currentVersion is > 0 and < 10)
+            {
+                await WidenCommandShellColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
             await EnsureLegacySkillsSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             await EnsureDefaultSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             if (currentVersion != SqliteSchema.Version)
@@ -978,6 +989,36 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.CommandText = "ALTER TABLE app_settings ADD COLUMN command_shell TEXT NOT NULL DEFAULT 'auto' CHECK (command_shell IN ('auto', 'pwsh', 'bash'));";
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Adds the opt-in font preference to settings created by earlier versions.</summary>
+    private static async Task EnsureNerdFontColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'use_nerd_font_icons';";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) == 0)
+        {
+            command.CommandText = "ALTER TABLE app_settings ADD COLUMN use_nerd_font_icons INTEGER NOT NULL DEFAULT 0 CHECK (use_nerd_font_icons IN (0, 1));";
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Retains the saved dialect while allowing CMD as a Windows copy-only choice.</summary>
+    private static async Task WidenCommandShellColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            ALTER TABLE app_settings RENAME COLUMN command_shell TO previous_command_shell;
+            ALTER TABLE app_settings ADD COLUMN command_shell TEXT NOT NULL DEFAULT 'auto'
+                CHECK (command_shell IN ('auto', 'pwsh', 'bash', 'cmd'));
+            UPDATE app_settings SET command_shell = previous_command_shell;
+            ALTER TABLE app_settings DROP COLUMN previous_command_shell;
+            """;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Migrates legacy project-scoped Skills settings into the single global scope used by the current application.</summary>

@@ -77,11 +77,9 @@ internal static class TerminalConversationPrompt
             if (console.Profile.Height >= 10)
             {
                 rows.Add(new ThemeSeparator(width: width));
-                rows.AddRange(new TerminalSessionStrip(text, session.LastStatus, session).Rows(width, showBreakdown: false)
-                    .Select(row => new Markup(row)));
             }
 
-            rows.Add(new Markup($"[bold {TerminalTheme.Info}]{Markup.Escape(TerminalText.Clip(title, width))}[/]"));
+            rows.Add(new Markup($"[bold {TerminalTheme.Primary}]{Markup.Escape(TerminalText.Clip(title, width))}[/]"));
             rows.Add(new Text(" "));
             var visible = Math.Clamp((console.Profile.Height - rows.Count - 3) / 2, 1, Math.Min(7, choices.Count));
             var first = Math.Clamp(selected - visible / 2, 0, choices.Count - visible);
@@ -99,18 +97,21 @@ internal static class TerminalConversationPrompt
                     ? $"{TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}"
                     : TerminalChoiceMenu.Color(choice.Tone);
 
-                rows.Add(new Markup($"[{style}]{Markup.Escape(TerminalText.Clip((index == selected ? "> " : "  ") + label, width))}[/]"));
+                rows.Add(new Markup($"[{style}]{Markup.Escape(TerminalText.Clip((index == selected ? (console.Profile.Capabilities.Unicode ? "› " : "> ") : "  ") + label, width))}[/]"));
             }
 
             rows.Add(new Text(" "));
             var hint = text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count);
 
-            rows.Add(new TerminalShortcutHint(hint, session.Options,
-                ["↕️", "✅", "❌"], [TerminalTheme.Info, TerminalTheme.Success, TerminalTheme.Warning], width));
+            rows.Add(new Text(TerminalText.Clip(hint, width), Style.Parse(TerminalTheme.Muted)));
 
             if (FullscreenViewport.CanUse(console) && session.History.Turns.Count > 0)
-                rows.Add(new TerminalShortcutHint(text.Text("Terminal.NavigationKeys"), session.Options,
-                    ["📖", "🔎"], [TerminalTheme.Info, TerminalTheme.Accent], width));
+                rows.Add(new Text(TerminalText.Clip(text.Text("Terminal.NavigationKeys"), width), Style.Parse(TerminalTheme.Muted)));
+            if (session.LastStatus is { } status && console.Profile.Height >= 14)
+            {
+                var bar = new TerminalPromptBar(text, status, session: session);
+                rows.AddRange(bar.Footer(width, console.Profile.Capabilities.Unicode).Select(row => new Markup(row)));
+            }
 
             return rows;
         }

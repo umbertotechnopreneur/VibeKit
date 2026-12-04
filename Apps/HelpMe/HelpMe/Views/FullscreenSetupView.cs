@@ -172,11 +172,7 @@ public sealed class FullscreenSetupView : ISetupView
         };
 
         ai.AddRange(CreateModelFields(draft));
-        ai.Add(Toggle("Direct.RequireConfirmation", () => !draft.Settings.DirectModeEnabled,
-            value => draft.Settings = draft.Settings with { DirectModeEnabled = !value }) with
-        { HelpKey = "Direct.RequireConfirmationHelp" });
-        ai.Add(Toggle("Setup.CommandReview", () => draft.Settings.ReviewCommandsWithAi,
-            value => draft.Settings = draft.Settings with { ReviewCommandsWithAi = value }));
+
         ai.Add(Toggle("Setup.PromptCaching", () => draft.Settings.PromptCachingEnabled,
             value => draft.Settings = draft.Settings with { PromptCachingEnabled = value }));
         ai.Add(Toggle("Settings.SessionSummary", () => draft.Settings.ShowSessionSummaryDuringWork,
@@ -226,13 +222,17 @@ public sealed class FullscreenSetupView : ISetupView
                 new("command-shell", "Shell.Setting", () => CommandShellResolver.ToStorageValue(draft.Settings.PreferredCommandShell),
                     value => draft.Settings = draft.Settings with { PreferredCommandShell = CommandShellResolver.Parse(value) })
                 {
-                    Choices = () => (OperatingSystem.IsWindows()
-                            ? new[] { CommandShell.Auto, CommandShell.PowerShell }
-                            : new[] { CommandShell.Auto, CommandShell.PowerShell, CommandShell.Bash })
+                    Choices = () => CommandShellResolver.Choices
                         .Select(shell => new FormChoice(CommandShellResolver.ToStorageValue(shell), _text.Text("Shell." + shell)))
                         .ToArray(),
                     HelpKey = "Shell.SettingHelp"
                 },
+                Toggle("Direct.RequireConfirmation", () => !draft.Settings.DirectModeEnabled,
+                    value => draft.Settings = draft.Settings with { DirectModeEnabled = !value }) with
+                { HelpKey = "Direct.RequireConfirmationHelp" },
+                Toggle("Setup.CommandReview", () => draft.Settings.ReviewCommandsWithAi,
+                    value => draft.Settings = draft.Settings with { ReviewCommandsWithAi = value }) with
+                { HelpKey = "Settings.CommandReviewHelp" },
                 new("script-language", "Setup.ScriptLanguage", () => _scriptLanguages.Get(draft.Settings.ScriptLanguage).StorageValue,
                     value => draft.Settings = draft.Settings with { ScriptLanguage = ScriptLanguageCatalog.ParseStorageValue(value) })
                 {
@@ -242,7 +242,8 @@ public sealed class FullscreenSetupView : ISetupView
                     HelpKey = "Setup.ScriptLanguageHelp"
                 },
                 Integer("Setup.CommandTimeout", () => draft.Settings.CommandTimeoutSeconds,
-                    value => draft.Settings = draft.Settings with { CommandTimeoutSeconds = value }, 5, 300),
+                    value => draft.Settings = draft.Settings with { CommandTimeoutSeconds = value }, 5, 300)
+                    with { Help = () => _text.Text("Setup.CommandTimeoutHelp", 5, 300) },
                 Integer("Setup.MaxCommandOutput", () => draft.Settings.MaxCommandOutputCharacters,
                     value => draft.Settings = draft.Settings with { MaxCommandOutputCharacters = value }, 1_000, 32_768)
             ]) { HelpKey = "Settings.CommandsHelp" },
@@ -273,6 +274,9 @@ public sealed class FullscreenSetupView : ISetupView
                     Choices = () => _themes.Themes.Select(theme => new FormChoice(theme.Id, ThemeName(theme))).ToArray(),
                     HelpKey = "Theme.Preview"
                 },
+                Toggle("Settings.NerdFont", () => draft.Settings.UseNerdFontIcons,
+                    value => draft.Settings = draft.Settings with { UseNerdFontIcons = value })
+                    with { GroupKey = "Settings.AppearanceGroup", HelpKey = "Settings.NerdFontHelp" },
                 new("theme-details", "Settings.ThemeDetails", () => showThemeDetails ? "shown" : "hidden",
                     value => showThemeDetails = value == "shown")
                 {

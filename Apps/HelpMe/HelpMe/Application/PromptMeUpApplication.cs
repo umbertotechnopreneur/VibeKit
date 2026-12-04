@@ -125,7 +125,6 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
         if (!parse.Succeeded)
         {
-            _shell.RenderHeader("?", null, false);
             _shell.RenderError(parse.Error ?? _text.Text("Cli.Invalid"));
             _helpView.RenderStatic();
 
@@ -173,6 +172,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
         var promptCount = (await _prompts.ListAsync(cancellationToken).ConfigureAwait(false)).Count;
         var settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
         settings = CommandShellResolver.ForInvocation(settings, options.Shell);
+        _shell.ApplyNerdFontPreference(settings.UseNerdFontIcons);
 
         if (_themes is not null)
         {
@@ -234,7 +234,12 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
                 CommandPreconditions.RequireInteractive(_text);
 
-                return await _firstRun.RunAsync(settings, cancellationToken).ConfigureAwait(false);
+                var openHome = options.Command == AppCommand.Main;
+                var completed = await _firstRun.RunAsync(settings, openHome, cancellationToken).ConfigureAwait(false);
+
+                return completed && openHome
+                    ? await RunHomeAsync(options, promptCount, cancellationToken).ConfigureAwait(false)
+                    : 0;
             }
 
             if (ShouldRefreshPricing(options.Command, settings))
@@ -279,13 +284,6 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
             return 1;
         }
-        finally
-        {
-            if (!settings.IsFirstRun)
-            {
-                await ResetDirectModeAfterInvocationAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-        }
     }
 
     #endregion
@@ -309,6 +307,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
             if (!await _license.CheckAsync(AppCommand.Main, cancellationToken).ConfigureAwait(false)) return 3;
 
             var current = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
+            _shell.ApplyNerdFontPreference(current.UseNerdFontIcons);
             _text.SetLanguage(options.Language ?? current.Language);
             current = CommandShellResolver.ForInvocation(current with { Language = _text.Language }, options.Shell);
 
@@ -374,43 +373,21 @@ public sealed class HelpMeApplication : IHelpMeApplication
         }
     }
 
-    /// <summary>Turns off persisted direct mode after the current application session ends.</summary>
-    private async Task ResetDirectModeAfterInvocationAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var persisted = await _database.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-
-            if (!persisted.DirectModeEnabled)
-            {
-                return;
-            }
-
-            await _settings.SaveAsync(persisted with
-            {
-                DirectModeEnabled = false,
-                UpdatedAt = DateTimeOffset.UtcNow
-            }, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _logger.LogWarning("Could not reset direct mode after the application session. ErrorType={ErrorType}", exception.GetType().Name);
-        }
-    }
-
     /// <summary>Refreshes official pricing and optional organization costs without blocking unrelated app work on failure.</summary>
     private async Task TryRefreshPricingAsync(AppSettings settings, bool force, CancellationToken cancellationToken)
     {
         _shell.WriteLine();
         try
         {
-            var result = await _shell.RunWithStatusAsync(
-                _text.Text("Costs.Refreshing"),
-                () => _pricing.RefreshDailyIfNeededAsync(settings, force, cancellationToken)).ConfigureAwait(false);
+            var result = force
+                ? await _shell.RunWithStatusAsync(_text.Text("Costs.Refreshing"),
+                    () => _pricing.RefreshDailyIfNeededAsync(settings, true, cancellationToken)).ConfigureAwait(false)
+                : await _pricing.RefreshDailyIfNeededAsync(settings, false, cancellationToken).ConfigureAwait(false);
 
             if (force)
             {
                 _shell.RenderSuccess(_text.Text("Costs.Refreshed"));
+                _shell.RenderMuted(_text.Text("Costs.DailySyncHint"));
             }
 
             if (force || result.PricesRefreshed || result.OrganizationCostRows > 0)
@@ -426,11 +403,6 @@ public sealed class HelpMeApplication : IHelpMeApplication
             {
                 _shell.RenderWarning(FormatErrorMessage(exception, _text, OperatingSystem.IsWindows()));
             }
-        }
-        finally
-        {
-            _shell.RenderMuted("  " + _text.Text("Costs.DailySyncHint"));
-            _shell.WriteLine();
         }
     }
 

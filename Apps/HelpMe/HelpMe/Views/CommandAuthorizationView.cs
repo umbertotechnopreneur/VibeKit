@@ -109,7 +109,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
         _console.WriteLine();
 
         _console.Write(new Text(_text.Text("Shell.Preview", CommandShellResolver.Describe(assessment.Shell)),
-            Style.Parse(TerminalTheme.Info)));
+            Style.Parse(TerminalTheme.Muted)));
         _console.WriteLine();
 
         foreach (var line in command.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
@@ -130,10 +130,10 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
 
         if (!string.IsNullOrWhiteSpace(assessment.Advisory))
         {
-            ConversationText.Write(_console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(assessment.Advisory)}[/]"));
+            ConversationText.Write(_console, new Markup($"[{TerminalTheme.Muted}]{Markup.Escape(assessment.Advisory)}[/]"));
         }
 
-        ConversationText.Write(_console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(_text.Text("Command.SendOutput"))}[/]"));
+        ConversationText.Write(_console, new Markup($"[{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Command.SendOutput"))}[/]"));
         _console.WriteLine();
     }
 
@@ -166,14 +166,10 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
     {
         var choice = _decisionOverride?.Invoke() ?? TerminalConversationPrompt.Select(_console, _text,
         [
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Cancel,
-                TerminalTheme.IconPrefix(_shell.Options, "❌", "-") + _text.Text("Common.No"), Tone: TerminalMenuTone.Muted),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Execute,
-                TerminalTheme.IconPrefix(_shell.Options, "✅", "+") + _text.Text("Common.Yes"), Tone: TerminalMenuTone.Caution),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Copy,
-                TerminalTheme.IconPrefix(_shell.Options, "📋", "+") + _text.Text("Command.Copy"), Tone: TerminalMenuTone.Positive),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.CopyAndExit,
-                TerminalTheme.IconPrefix(_shell.Options, "🚪", ">") + _text.Text("Command.CopyAndExit"), Tone: TerminalMenuTone.Positive)
+            new TerminalMenuChoice<CommandDecision>(CommandDecision.Cancel, _text.Text("Common.Cancel")),
+            new TerminalMenuChoice<CommandDecision>(CommandDecision.Execute, _text.Text("Command.Execute")),
+            new TerminalMenuChoice<CommandDecision>(CommandDecision.Copy, _text.Text("Command.Copy")),
+            new TerminalMenuChoice<CommandDecision>(CommandDecision.CopyAndExit, _text.Text("Command.CopyAndExit"))
         ], _text.Text("Command.Authorize"), echoSelection: false);
 
         if (choice is CommandDecision.Copy or CommandDecision.CopyAndExit)
@@ -262,7 +258,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
 
         _console.Write(new Rows(details));
         _console.WriteLine();
-        WriteOutputIssueLink();
+        if (!succeeded && !result.Cancelled) WriteOutputIssueLink();
     }
 
     #endregion

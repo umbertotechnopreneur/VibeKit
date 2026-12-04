@@ -42,8 +42,10 @@ internal sealed class TerminalFormRow(IRenderable label, Func<int, IRenderable> 
         }
 
         var gutter = Math.Min(2, Math.Max(0, width - 2));
-        var labelWidth = Math.Min(32, (width - gutter) * 2 / 5);
-        var valueWidth = width - labelWidth - gutter;
+        var usableWidth = width - gutter;
+        // Give labels the spare cells in a full-width pane while keeping room for values beside a sidebar.
+        var labelWidth = Math.Min(38, Math.Max(usableWidth * 2 / 5, usableWidth - 37));
+        var valueWidth = usableWidth - labelWidth;
         var labels = Segment.SplitLines(label.Render(options, labelWidth)).ToArray();
         var values = Segment.SplitLines(value(valueWidth).Render(options, valueWidth)).ToArray();
 

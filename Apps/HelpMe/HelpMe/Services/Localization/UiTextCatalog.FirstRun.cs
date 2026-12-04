@@ -26,6 +26,34 @@ internal static partial class UiTextCatalog
     /// <summary>Adds complete first-run instructions and explicit consent copy in all six supported languages.</summary>
     private static void AddFirstRunEntries(Dictionary<string, LocalizedText> entries)
     {
+        entries.Add("Oobe.ExistingKey", new(
+            English: "An OpenAI key is already configured. Verification uses it to authenticate with OpenAI.",
+            Italian: "Ho trovato una chiave OpenAI. La verifica la usa per autenticarti con OpenAI.",
+            French: "Une clé OpenAI est déjà configurée. La vérification l’utilise pour vous authentifier auprès d’OpenAI.",
+            German: "Ein OpenAI-Schlüssel ist eingerichtet. Er wird zur Prüfung an OpenAI gesendet.",
+            Spanish: "Ya hay una clave de OpenAI configurada. La verificación la usa para autenticarte con OpenAI.",
+            Vietnamese: "Đã có khóa OpenAI. Bước xác minh dùng khóa này để xác thực với OpenAI."));
+        entries.Add("Oobe.AutoCommands", new(
+            English: "Run eligible commands automatically",
+            Italian: "Esegui automaticamente i comandi idonei",
+            French: "Exécuter automatiquement les commandes autorisées",
+            German: "Zulässige Befehle automatisch ausführen",
+            Spanish: "Ejecutar automáticamente los comandos permitidos",
+            Vietnamese: "Tự động chạy lệnh đạt yêu cầu"));
+        entries.Add("Oobe.ManualCommands", new(
+            English: "Ask me before each command",
+            Italian: "Chiedimi conferma per ogni comando",
+            French: "Me demander avant chaque commande",
+            German: "Vor jedem Befehl nachfragen",
+            Spanish: "Preguntarme antes de cada comando",
+            Vietnamese: "Hỏi trước mỗi lệnh"));
+        entries.Add("Oobe.OpenHome", new(
+            English: "Open the main menu",
+            Italian: "Apri il menu principale",
+            French: "Ouvrir le menu principal",
+            German: "Hauptmenü öffnen",
+            Spanish: "Abrir el menú principal",
+            Vietnamese: "Mở menu chính"));
         entries.Add("Oobe.Privacy", new("Privacy", "Privacy", "Confidentialité", "Datenschutz", "Privacidad", "Quyền riêng tư"));
         entries.Add("Oobe.HistoryNotice", new(
             English: "This choice controls learning collection. The separate local request and activity history remains enabled.",
@@ -78,12 +106,12 @@ internal static partial class UiTextCatalog
             Spanish: "Paso {0} de 3",
             Vietnamese: "Bước {0} trên 3"));
         entries.Add("Oobe.Language", new(
-            English: "Let's speak your language",
-            Italian: "Parliamo la tua lingua",
-            French: "Parlons votre langue",
-            German: "Sprechen wir deine Sprache",
-            Spanish: "Hablemos tu idioma",
-            Vietnamese: "Chọn ngôn ngữ của bạn"));
+            English: "Language",
+            Italian: "Lingua",
+            French: "Langue",
+            German: "Sprache",
+            Spanish: "Idioma",
+            Vietnamese: "Ngôn ngữ"));
         entries.Add("Oobe.Start", new(
             English: "First, make yourself at home.",
             Italian: "Prima di tutto, mettiti a tuo agio.",
@@ -127,12 +155,12 @@ internal static partial class UiTextCatalog
             Spanish: "Atrás",
             Vietnamese: "Quay lại"));
         entries.Add("Oobe.Connect", new(
-            English: "Connect OpenAI",
-            Italian: "Colleghiamo OpenAI",
-            French: "Connectons OpenAI",
-            German: "OpenAI verbinden",
-            Spanish: "Conectemos OpenAI",
-            Vietnamese: "Kết nối OpenAI"));
+            English: "OpenAI",
+            Italian: "OpenAI",
+            French: "OpenAI",
+            German: "OpenAI",
+            Spanish: "OpenAI",
+            Vietnamese: "OpenAI"));
         entries.Add("Oobe.KeyHelp", new(
             English: "To talk with me, connect your OpenAI API key. This is separate from your ChatGPT password.",
             Italian: "Per parlare con me, collega la tua chiave API OpenAI. È diversa dalla password di ChatGPT.",
@@ -225,12 +253,12 @@ internal static partial class UiTextCatalog
             Spanish: "Verificando OpenAI… Puedes cancelar con Ctrl+C.",
             Vietnamese: "Đang kiểm tra OpenAI… Nhấn Ctrl+C để hủy."));
         entries.Add("Oobe.Connected", new(
-            English: "Connected! Two more steps and you are ready.",
-            Italian: "Connessione riuscita! Ancora due passaggi e ci siamo.",
-            French: "Connexion réussie ! Encore deux étapes et tout sera prêt.",
-            German: "Verbunden! Noch zwei Schritte, dann bist du bereit.",
-            Spanish: "¡Conexión correcta! Dos pasos más y estará listo.",
-            Vietnamese: "Kết nối thành công! Chỉ còn hai bước nữa."));
+            English: "Connected to OpenAI.",
+            Italian: "Connessione a OpenAI riuscita.",
+            French: "Connexion à OpenAI établie.",
+            German: "Verbindung zu OpenAI hergestellt.",
+            Spanish: "Conexión con OpenAI establecida.",
+            Vietnamese: "Đã kết nối với OpenAI."));
         entries.Add("Oobe.Retry", new(
             English: "Try again",
             Italian: "Riprova",
@@ -295,12 +323,12 @@ internal static partial class UiTextCatalog
             Spanish: "¿Cómo quieres que te llame?",
             Vietnamese: "Bạn muốn được gọi là gì?"));
         entries.Add("Oobe.Personalize", new(
-            English: "Let's make this yours",
-            Italian: "Facciamolo tuo",
-            French: "Personnalisons votre expérience",
-            German: "Machen wir es zu deinem Begleiter",
-            Spanish: "Hagámoslo tuyo",
-            Vietnamese: "Cá nhân hóa theo cách của bạn"));
+            English: "Preferences",
+            Italian: "Preferenze",
+            French: "Préférences",
+            German: "Einstellungen",
+            Spanish: "Preferencias",
+            Vietnamese: "Tùy chọn"));
         entries.Add("Oobe.TwoLeft", new(
             English: "The connection is ready. Tell me how you'd like to work together.",
             Italian: "La connessione è pronta. Dimmi come vuoi che lavoriamo insieme.",
@@ -435,12 +463,12 @@ internal static partial class UiTextCatalog
             Spanish: "¿Continuar y borrar esos datos de aprendizaje?",
             Vietnamese: "Tiếp tục và xóa dữ liệu học đó?"));
         entries.Add("Oobe.DirectNotice", new(
-            English: "Eligible commands can run after safety checks and a cancellable five-second countdown. Choose Yes if you'd rather confirm each one.",
-            Italian: "I comandi idonei possono partire dopo i controlli di sicurezza e cinque secondi annullabili. Scegli Sì se vuoi confermare ogni comando.",
-            French: "Les commandes admissibles peuvent démarrer après les contrôles et cinq secondes annulables. Choisissez Oui pour confirmer chaque commande.",
-            German: "Geeignete Befehle können nach Sicherheitsprüfungen und fünf abbrechbaren Sekunden starten. Wähle Ja, um jeden Befehl zu bestätigen.",
-            Spanish: "Los comandos aptos pueden iniciarse tras las comprobaciones y cinco segundos cancelables. Elige Sí para confirmar cada comando.",
-            Vietnamese: "Lệnh phù hợp có thể chạy sau khi kiểm tra và đếm ngược năm giây có thể hủy. Chọn Có nếu muốn xác nhận từng lệnh."));
+            English: "Automatic mode previews each eligible command after local and AI checks. It starts in 5 seconds. Press Esc to cancel.",
+            Italian: "In automatico vedi il comando dopo i controlli locali e AI. Parte dopo 5 secondi. Premi Esc per annullare.",
+            French: "En mode automatique, chaque commande autorisée s’affiche après les contrôles locaux et IA. Elle démarre après 5 secondes. Échap annule.",
+            German: "Im Automatikmodus siehst du zulässige Befehle nach der lokalen und der KI-Prüfung. Sie starten nach 5 Sekunden. Esc bricht ab.",
+            Spanish: "En modo automático verás cada comando permitido tras las comprobaciones locales y de IA. Se ejecuta en 5 segundos. Pulsa Esc para cancelar.",
+            Vietnamese: "Ở chế độ tự động, lệnh đạt yêu cầu sẽ hiện sau khi được kiểm tra cục bộ và bằng AI. Lệnh chạy sau 5 giây. Nhấn Esc để hủy."));
         entries.Add("Oobe.ConfirmCommands", new(
             English: "Require confirmation before running commands?",
             Italian: "Richiedere conferma prima di eseguire i comandi?",
@@ -449,12 +477,12 @@ internal static partial class UiTextCatalog
             Spanish: "¿Exigir confirmación antes de ejecutar comandos?",
             Vietnamese: "Yêu cầu xác nhận trước khi chạy lệnh?"));
         entries.Add("Oobe.Ready", new(
-            English: "We did it! Everything is ready.",
-            Italian: "Ce l’abbiamo fatta! Tutto pronto.",
-            French: "C’est fait ! Tout est prêt.",
-            German: "Geschafft! Alles ist bereit.",
-            Spanish: "¡Lo conseguimos! Todo listo.",
-            Vietnamese: "Xong rồi! Mọi thứ đã sẵn sàng."));
+            English: "Setup complete",
+            Italian: "Configurazione completata",
+            French: "Configuration terminée",
+            German: "Einrichtung abgeschlossen",
+            Spanish: "Configuración completada",
+            Vietnamese: "Đã thiết lập xong"));
         entries.Add("Oobe.Thanks", new(
             English: "You're all set. I'll be here whenever you need a hand.",
             Italian: "Ci siamo. Sono qui ogni volta che ti serve una mano.",

@@ -52,6 +52,11 @@ Release history will begin with the first explicitly authorized tagged public pr
 
 ### Fixed
 
+- The day/night map loads its images in unpackaged installations and reports image-loading failures without closing the app.
+- World clocks, the planner and astronomical views use bundled historical time-zone data, including Samoa's skipped day and Ireland's daylight-saving display.
+- City picker and planner controls expose their localized accessible names consistently.
+- The notification-area icon is included in unpackaged builds and publishes.
+
 - Committed settings refresh the launcher and every open widget, including weather changes made from another view.
 
 - Weather windows share the saved user key ahead of inherited process values and identify a configured key separately from unavailable observations.

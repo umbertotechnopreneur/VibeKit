@@ -38,7 +38,7 @@ internal static class AvailabilityPlannerService
             .Distinct()
             .OrderBy(instant => instant)
             .Select(instant => new AvailabilityDayBoundary(instant,
-                DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, referenceZone).DateTime)))
+                DateOnly.FromDateTime(TimeZoneRules.ConvertTime(instant, referenceZone).DateTime)))
             .ToArray();
         var calendar = CelestialCalendarCatalog.Current;
         var holidays = calendar.Holidays.GroupBy(h => (h.Country, h.Date)).ToDictionary(g => g.Key, g => g.ToArray());
@@ -62,15 +62,15 @@ internal static class AvailabilityPlannerService
             for (var index = 0; index < cities.Length; index++)
             {
                 var city = cities[index];
-                var local = TimeZoneInfo.ConvertTime(instant, zones[index]);
+                var local = TimeZoneRules.ConvertTime(instant, zones[index]);
                 var result = Evaluate(local, city.Schedule, city.Clock.CountryCode);
                 // A displayed slot is available only if its whole duration is available; rules use minute precision.
                 for (var sample = instant.AddMinutes(1); sample < end; sample = sample.AddMinutes(1))
                 {
-                    var candidate = Evaluate(TimeZoneInfo.ConvertTime(sample, zones[index]), city.Schedule, city.Clock.CountryCode);
+                    var candidate = Evaluate(TimeZoneRules.ConvertTime(sample, zones[index]), city.Schedule, city.Clock.CountryCode);
                     if (Rank(candidate.State) > Rank(result.State)) result = candidate;
                 }
-                cells[index] = new(local, TimeZoneInfo.ConvertTime(end, zones[index]), result.State, result.Key, result.Detail,
+                cells[index] = new(local, TimeZoneRules.ConvertTime(end, zones[index]), result.State, result.Key, result.Detail,
                     IsNonWorking(local, city.Schedule, city.Clock.CountryCode))
                 {
                     SolarPhase = locations.TryGetValue(city.Clock.CityId, out var location)
@@ -149,7 +149,7 @@ internal static class AvailabilityPlannerService
     private static AvailabilitySolarPhase SolarPhaseAt(DateTimeOffset instant, TimeZoneInfo zone, WorldClockMapCity location)
     {
         var events = LocalAstronomy.Calculate(location.Latitude, location.Longitude, zone, instant);
-        var local = TimeZoneInfo.ConvertTime(instant, zone);
+        var local = TimeZoneRules.ConvertTime(instant, zone);
         var daylight = events.SunAltitudeDegrees >= -0.833;
         var phase = WorldClockAtmosphereResolver.Resolve(local, events.Sunrise, events.Sunset, daylight).Phase;
         if (phase == "sunset") return AvailabilitySolarPhase.Sunset;
@@ -167,7 +167,7 @@ internal static class AvailabilityPlannerService
             .GroupBy(index =>
             {
                 var zone = TimeZoneInfo.FindSystemTimeZoneById(cities[index].Clock.TimeZoneId);
-                return string.Join(",", boundaries.Select(instant => zone.GetUtcOffset(instant).Ticks));
+                return string.Join(",", boundaries.Select(instant => TimeZoneRules.GetUtcOffset(instant, zone).Ticks));
             })
             .Select(group =>
             {
@@ -185,23 +185,5 @@ internal static class AvailabilityPlannerService
     { AvailabilityState.Unavailable => 3, AvailabilityState.Unknown => 2, AvailabilityState.Reserve => 1, _ => 0 };
 
     /// <summary>Resolves a civil boundary to its first real instant, including midnight DST transitions.</summary>
-    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone)
-    {
-        var local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
-        while (true)
-        {
-            if (zone.IsInvalidTime(local)) { local = local.AddMinutes(1); continue; }
-            var instant = zone.IsAmbiguousTime(local)
-                ? new DateTimeOffset(local, zone.GetAmbiguousTimeOffsets(local).Max()).ToUniversalTime()
-                : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone));
-            // Historical date-line changes can map a skipped civil date to the previous
-            // real date instead of reporting an invalid wall time. Never start before it.
-            if (TimeZoneInfo.ConvertTime(instant, zone).DateTime < local)
-            {
-                local = local.AddMinutes(1);
-                continue;
-            }
-            return instant;
-        }
-    }
+    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone) => TimeZoneRules.StartOfDay(date, zone);
 }

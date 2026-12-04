@@ -574,9 +574,9 @@ class App(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         try:
-            self.beta_deadline = int((ROOT / "beta-expiry").read_text(encoding="ascii").strip())
-        except FileNotFoundError:
-            self.beta_deadline = float("inf")
+            value = (ROOT / "beta-expiry").read_text(encoding="ascii").strip()
+            deadline = int(value) if value.isascii() and value.isdecimal() else 0
+            self.beta_deadline = deadline if deadline <= 9007199254740991 else 0
         except (OSError, ValueError):
             self.beta_deadline = 0
         self.beta_timer = GLib.timeout_add_seconds(15, self.check_beta)

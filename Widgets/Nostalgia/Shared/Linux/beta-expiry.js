@@ -10,8 +10,7 @@ export function betaDeadline(directory) {
         const [, data] = directory.get_child('beta-expiry').load_contents(null);
         const value = new TextDecoder().decode(data).trim();
         return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : 0;
-    } catch (error) {
-        if (error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) return Infinity;
+    } catch {
         return 0;
     }
 }
@@ -24,7 +23,6 @@ function expired(deadline) {
 export function watchBeta(directory, onExpired) {
     const deadline = betaDeadline(directory);
     if (expired(deadline)) return null;
-    if (deadline === Infinity) return () => {};
     let source = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
         if (!expired(deadline)) return GLib.SOURCE_CONTINUE;
         source = 0;

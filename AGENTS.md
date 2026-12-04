@@ -24,6 +24,7 @@
 
 ## Generated build output
 
+- Build Windows applications on Windows and Linux applications on Linux; do not use virtual machines for builds.
 - Put build and packaging output in each project's artifacts directory. A suite with a shared packager may use one artifacts directory with distinct product folders.
 - Keep the latest useful local deliverable for each product, platform, architecture and distribution channel, including different package formats. Keep Debug output in a reusable location instead of accumulating dated build folders.
 - Finish creating and validating a replacement before removing the prior deliverable in its scope. Preserve other channels and architectures, source files and user data. Remove disposable staging created by the current packaging run when it ends.

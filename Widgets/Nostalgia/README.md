@@ -44,6 +44,8 @@ Vignette uses the .NET Desktop Runtime 10 x64. The other four individual Windows
 
 ## Build from source
 
+Build each distribution on its native operating system: build Windows packages on Windows and Linux packages on Linux. Do not use virtual machines for Nostalgia builds.
+
 Run these commands from this directory. Windows requires the .NET 10 SDK, WinUI build tools, MSVC x64, the Windows SDK, Python and WiX 5.0.2. The local channel signs the executable and MSI with the registered VibeWare development certificate. Use `-Channel public` to produce the unsigned Windows distribution.
 
 ```powershell

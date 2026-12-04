@@ -4,7 +4,7 @@
            Version="$(var.ProductVersion)" UpgradeCode="{CE5423A2-5BD4-45D1-9FE6-B3901CA6E596}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Description="Repo Radar for Windows x64" Comments="Umberto Giacobbi | umbertogiacobbi.biz" />
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Repo Radar is installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Property Id="ARPCOMMENTS" Value="Git dashboard by Umberto Giacobbi. Requires Git and Microsoft .NET 10 Runtime (x64)." />
@@ -16,6 +16,7 @@
     <Property Id="RepoRadarManifesto" Value="https://umbertogiacobbi.biz/vibeware/manifesto/" />
     <Property Id="RepoRadarRuntimeVersion" Value="$(var.RuntimeVersion)" />
     <Property Id="RepoRadarRuntimeDownload" Value="https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime" />
+    <Property Id="RepoRadarSuccessMessage" Value="Repo Radar was installed successfully." />
     <Icon Id="RepoRadar.ico" SourceFile="$(var.InstallerIcon)" />
     <Binary Id="RepoRadarSetupIcon" SourceFile="$(var.SetupIcon)" />
     <Binary Id="RepoRadarRuntimeCheck" SourceFile="$(var.RuntimeCheck)" />
@@ -31,12 +32,21 @@
     <CustomAction Id="CheckRepoRadarRuntime" BinaryKey="RepoRadarRuntimeCheck" JScriptCall="CheckRepoRadarRuntime" Win64="yes" Return="ignore" />
     <CustomAction Id="RequireRepoRadarRuntime"
                   Error="Microsoft .NET Runtime [RepoRadarRuntimeVersion] or a later 10.0 patch (x64) is required. Download it at [RepoRadarRuntimeDownload], then run setup again." />
+    <CustomAction Id="SetAdminSuccessMessage" Property="RepoRadarSuccessMessage"
+                  Value="The administrative image was created successfully." />
     <Condition Message="Repo Radar requires 64-bit Windows.">Installed OR VersionNT64</Condition>
     <Condition Message="Repo Radar installs for the current user. Omit ALLUSERS when starting setup.">Installed OR NOT ALLUSERS</Condition>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="PerUserPrograms" Name="Programs">
-          <Directory Id="INSTALLFOLDER" Name="RepoRadar" />
+          <Directory Id="INSTALLFOLDER" Name="RepoRadar">
+            <Component Id="UserPath" Guid="*">
+              <Environment Id="AppendRepoRadarPath" Name="Path" Value="[INSTALLFOLDER]"
+                           Action="set" Part="last" System="no" Permanent="no" />
+              <RegistryValue Root="HKCU" Key="Software\RepoRadar\Installer" Name="UserPath"
+                             Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+          </Directory>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
@@ -54,6 +64,7 @@
     <Feature Id="App" Title="Repo Radar" Description="Full-screen repository dashboard" Level="1">
       <ComponentGroupRef Id="PublishedApp" />
       <ComponentRef Id="MenuEntry" />
+      <ComponentRef Id="UserPath" />
     </Feature>
     <UI>
       <TextStyle Id="Normal" FaceName="Segoe UI" Size="9" />
@@ -71,13 +82,14 @@
         <Control Id="Logo" Type="Icon" X="20" Y="24" Width="44" Height="44" Text="RepoRadarSetupIcon" />
         <Control Id="Heading" Type="Text" X="82" Y="24" Width="268" Height="23" NoPrefix="yes" Text="{\Title}[ProductName]" />
         <Control Id="Details" Type="Text" X="82" Y="49" Width="268" Height="14" NoPrefix="yes" Text="Version [ProductVersion] · Per-user installation" />
-        <Control Id="Result" Type="Text" X="82" Y="70" Width="268" Height="16" NoPrefix="yes" Text="Setup completed successfully for the current user." />
+        <Control Id="Result" Type="Text" X="82" Y="75" Width="268" Height="26" NoPrefix="yes"
+                 Text="{\WixUI_Font_Bigger}[RepoRadarSuccessMessage]" />
         <Control Id="ProductLink" Type="Hyperlink" X="82" Y="124" Width="268" Height="14"
                  Text="&lt;a href=&quot;[RepoRadarPublisherSite]&quot;&gt;Repo Radar home&lt;/a&gt; • &lt;a href=&quot;[RepoRadarManifesto]&quot;&gt;Member of VibeWare movement&lt;/a&gt;" />
         <Control Id="SupportLink" Type="Hyperlink" X="82" Y="142" Width="268" Height="14"
                  Text="Need help? &lt;a href=&quot;[ARPHELPLINK]&quot;&gt;Contact us&lt;/a&gt;" />
         <Control Id="Divider" Type="Line" X="0" Y="234" Width="370" Height="0" />
-        <Control Id="Close" Type="PushButton" X="294" Y="243" Width="56" Height="17" Text="Close" Default="yes" Cancel="yes">
+        <Control Id="Close" Type="PushButton" X="294" Y="243" Width="56" Height="17" Text="Finish" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Return">1</Publish>
         </Control>
       </Dialog>
@@ -131,9 +143,10 @@
         <Custom Action="CheckRepoRadarRuntime" After="AppSearch">UILevel = 5 AND NOT Installed</Custom>
         <Show Dialog="RepoMissingRuntime" Before="CostInitialize">UILevel = 5 AND NOT Installed AND NOT RepoRadarDotNetReady</Show>
         <Show Dialog="RepoProgress" Before="ExecuteAction">UILevel = 5</Show>
-        <Show Dialog="RepoComplete" OnExit="success">1</Show>
+        <Show Dialog="RepoComplete" OnExit="success">UILevel = 5 AND NOT Installed</Show>
       </InstallUISequence>
       <AdminUISequence>
+        <Custom Action="SetAdminSuccessMessage" Before="ExecuteAction">1</Custom>
         <Show Dialog="RepoComplete" OnExit="success">1</Show>
       </AdminUISequence>
     </UI>

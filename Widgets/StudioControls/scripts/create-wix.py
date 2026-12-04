@@ -130,6 +130,7 @@ def wix_source(payload, output):
         output=output,
         home_url="https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/StudioControls",
         logo=ROOT / "Windows/StudioControls.ico",
+        show_completion=True,
     )
     ET.indent(root)
     ET.ElementTree(root).write(output, encoding="utf-8", xml_declaration=True)

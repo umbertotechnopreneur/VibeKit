@@ -52,11 +52,11 @@ if args.app == 'helpme':
     component = ET.SubElement(install, ns + 'Component', Id='CommandPath',
         Guid=str(uuid.uuid5(namespace, 'path')), Bitness='always64')
     ET.SubElement(component, ns + 'Environment', Id='HelpMePath', Name='PATH', Action='set',
-        Part='last', Value='[INSTALLFOLDER]', System='no')
+        Part='first', Value='[INSTALLFOLDER]', System='no')
     ET.SubElement(component, ns + 'RegistryValue', Root='HKCU', Key='Software\\VibeWare\\HelpMe\\Installer',
         Name='Path', Type='integer', Value='1', KeyPath='yes')
     ET.SubElement(feature, ns + 'ComponentRef', Id='CommandPath')
 add_installer_ui(root, payload=args.payload, executable=executable, output=args.output,
-                 home_url=home_url, logo=ROOT / logo)
+                 home_url=home_url, logo=ROOT / logo, show_completion=True)
 ET.indent(root)
 tree.write(args.output, encoding='utf-8', xml_declaration=True)

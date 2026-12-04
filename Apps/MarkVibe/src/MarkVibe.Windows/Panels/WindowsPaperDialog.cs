@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI.ViewManagement;
 using static MarkVibe.Core.UiStrings;
 
@@ -34,7 +33,6 @@ internal static class WindowsPaperDialog
         {
             gallery.Items.Add(Sample(paper.Id, T(paper.Label)));
         }
-        gallery.SelectedItem = gallery.Items.Cast<GridViewItem>().First(item => (string)item.Tag == current);
         var host = (FrameworkElement)root.Content;
         var accessibility = new AccessibilitySettings();
         (bool Contrast, bool Dark)? displayedMode = null;
@@ -51,19 +49,31 @@ internal static class WindowsPaperDialog
         };
         AutomationProperties.SetAutomationId(dialog, "ReaderPaperDialog");
         WindowsDialogs.SetTitle(dialog, T("Paper"));
-        gallery.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled =
-            gallery.SelectedItem is GridViewItem selected && (string)selected.Tag != current;
+        gallery.SelectionChanged += (_, args) =>
+        {
+            foreach (var tile in args.RemovedItems.OfType<GridViewItem>().Select(item => item.Content).OfType<WindowsPaperSwatchTile>())
+            {
+                tile.SetSelected(false);
+            }
+            foreach (var tile in args.AddedItems.OfType<GridViewItem>().Select(item => item.Content).OfType<WindowsPaperSwatchTile>())
+            {
+                tile.SetSelected(true);
+            }
+            dialog.IsPrimaryButtonEnabled = gallery.SelectedItem is GridViewItem selected && (string)selected.Tag != current;
+        };
+        gallery.SelectedItem = gallery.Items.Cast<GridViewItem>().First(item => (string)item.Tag == current);
 
         /// <summary>Reflows equal-sized samples while leaving the dialog actions outside the scroll area.</summary>
-        void Arrange(XamlRoot sender, XamlRootChangedEventArgs? args)
+        void Arrange(XamlRoot sender)
         {
-            var width = Math.Clamp(sender.Size.Width - 32, 64, 936);
-            dialog.Resources["ContentDialogMinWidth"] = Math.Min(320, width);
-            dialog.Resources["ContentDialogMaxWidth"] = width;
-            gallery.Width = Math.Max(1, width - 48);
-            gallery.MaxHeight = Math.Clamp(sender.Size.Height - 184, 64, 650);
+            var viewport = WindowsDialogs.MeasureViewport(sender, maximumWidth: 520, minimumWidth: 64,
+                minimumHeight: 64, maximumHeight: 650);
+            dialog.Resources["ContentDialogMinWidth"] = viewport.StandardMinimumWidth;
+            dialog.Resources["ContentDialogMaxWidth"] = viewport.OuterWidth;
+            gallery.Width = Math.Max(1, viewport.ContentWidth);
+            gallery.MaxHeight = viewport.ContentHeight;
             var available = Math.Max(1, gallery.Width - 24);
-            var columns = Math.Clamp((int)(available / 178), 1, 4);
+            var columns = Math.Clamp((int)(available / 132), 1, 3);
             foreach (GridViewItem item in gallery.Items)
             {
                 item.Width = Math.Max(1, Math.Floor(available / columns) - 8);
@@ -71,45 +81,27 @@ internal static class WindowsPaperDialog
             Paint();
         }
 
-        /// <summary>Refreshes the actual samples and popup Acrylic when the owner's contrast mode or theme changes.</summary>
+        /// <summary>Refreshes the actual samples when the owner's contrast mode or theme changes.</summary>
         void Paint()
         {
             var contrast = accessibility.HighContrast;
             var dark = host.ActualTheme == ElementTheme.Dark;
             if (displayedMode == (contrast, dark)) { return; }
             displayedMode = (contrast, dark);
-            note.Text = T(contrast ? "Windows contrast themes use a solid reading surface." : "These reading choices are saved for this folder.");
-            if (contrast)
-            {
-                dialog.ClearValue(Control.BackgroundProperty);
-                if (dialog.Resources.ContainsKey("ContentDialogBackground"))
-                {
-                    dialog.Resources.Remove("ContentDialogBackground");
-                }
-            }
-            else
-            {
-                var tint = dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White;
-                var material = new AcrylicBrush { TintColor = tint, TintOpacity = .74, FallbackColor = dark
-                    ? global::Windows.UI.Color.FromArgb(255, 37, 39, 44) : global::Windows.UI.Color.FromArgb(255, 248, 249, 251) };
-                dialog.Background = material;
-                dialog.Resources["ContentDialogBackground"] = material;
-            }
-            var systemBackground = new UISettings().GetColorValue(UIColorType.Background);
+            note.Visibility = contrast ? Visibility.Visible : Visibility.Collapsed;
+            note.Text = contrast ? T("Windows contrast themes use a solid reading surface.") : "";
+            var systemColors = new UISettings();
+            var systemBackground = systemColors.GetColorValue(UIColorType.Background);
+            var markBackground = contrast ? new SolidColorBrush(systemColors.GetColorValue(UIColorType.Foreground))
+                : (Brush)Application.Current.Resources["FocusDialogActionBrush"];
+            var markForeground = contrast ? new SolidColorBrush(systemBackground)
+                : (Brush)Application.Current.Resources["FocusDialogActionTextBrush"];
             foreach (GridViewItem item in gallery.Items)
             {
-                var swatch = (Border)((StackPanel)item.Content).Children[0];
-                var id = (string)item.Tag;
-                if (contrast || id == ReaderPaper.ThemeBackground)
+                if (item.Content is WindowsPaperSwatchTile tile)
                 {
-                    swatch.Background = new SolidColorBrush(contrast ? systemBackground :
-                        dark ? global::Windows.UI.Color.FromArgb(255, 25, 29, 35) : Microsoft.UI.Colors.White);
-                }
-                else
-                {
-                    var mode = dark ? "dark" : "light";
-                    var tile = new Uri($"ms-appx:///app/images/paper-{id}-{mode}.png");
-                    swatch.Background = new ImageBrush { Stretch = Stretch.None, ImageSource = new BitmapImage(tile) };
+                    tile.ApplyAppearance(contrast, dark, systemBackground, markBackground, markForeground);
+                    tile.SetSelected(item.IsSelected);
                 }
             }
         }
@@ -120,8 +112,7 @@ internal static class WindowsPaperDialog
         /// <summary>Keeps the native gallery in the same light or dark mode as the reader.</summary>
         void ThemeChanged(FrameworkElement sender, object args) => Paint();
 
-        Arrange(root, null);
-        root.Changed += Arrange;
+        using var resize = WindowsDialogs.TrackResize(root, Arrange);
         host.ActualThemeChanged += ThemeChanged;
         var tracksContrast = false;
         try
@@ -141,7 +132,6 @@ internal static class WindowsPaperDialog
         }
         finally
         {
-            root.Changed -= Arrange;
             host.ActualThemeChanged -= ThemeChanged;
             if (tracksContrast) { accessibility.HighContrastChanged -= ContrastChanged; }
         }
@@ -150,12 +140,9 @@ internal static class WindowsPaperDialog
     /// <summary>Builds one keyboard-selectable item with the material's sample, accessible name and label.</summary>
     private static GridViewItem Sample(string id, string label)
     {
-        var content = new StackPanel { Spacing = 6 };
-        content.Children.Add(new Border { Height = 77, CornerRadius = new CornerRadius(2) });
-        content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
         var item = new GridViewItem
         {
-            Tag = id, Content = content, Padding = new Thickness(8), Margin = new Thickness(2),
+            Tag = id, Content = new WindowsPaperSwatchTile(id, label), Padding = new Thickness(8), Margin = new Thickness(2),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top
         };
         AutomationProperties.SetName(item, label);

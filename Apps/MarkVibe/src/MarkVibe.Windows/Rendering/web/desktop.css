@@ -6,24 +6,15 @@
  * VBWR E */
 :root {
   color-scheme: light;
-  --panel: #fff;
-  --text: #20283a;
-  --muted: #596579;
-  --line: #dde2ea;
-  --accent: #525ce8;
-  --accent-soft: #eceefe;
-  --code: #f3f5fa;
+  --panel: Canvas;
+  --text: CanvasText;
+  --muted: GrayText;
+  --line: ButtonBorder;
+  --accent: LinkText;
+  --accent-soft: ButtonFace;
+  --code: ButtonFace;
   background: transparent;
   color: var(--text);
-}
-:root[data-theme="dark"] {
-  --panel: #191d23;
-  --text: #edf0f5;
-  --muted: #afb5c1;
-  --line: #30353f;
-  --accent: #a894f9;
-  --accent-soft: #252333;
-  --code: #14171c;
 }
 html, body, #surface { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 #surface { display: grid; grid-template-columns: minmax(0, 1fr); }

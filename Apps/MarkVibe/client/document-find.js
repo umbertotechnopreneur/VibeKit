@@ -63,16 +63,20 @@ function clearSourceSelection(host, search) {
 /** Build a text index without inserting wrappers that would invalidate source mappings. */
 function indexDocument(host) {
   if (typeof host.source === "string") {
-    return { text: host.source, segments: [] };
+    return { text: host.source, segments: [], sections: [] };
   }
 
   const segments = [];
   const pieces = [];
+  const sections = [];
   let length = 0;
   let previousBlock;
   const walker = document.createTreeWalker(host.article, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === Node.ELEMENT_NODE) {
+      if (/^H[1-6]$/u.test(node.tagName)) {
+        sections.push({ start: length, title: node.textContent.trim().slice(0, 160) });
+      }
       if (node.tagName === "BR" && !node.closest("svg,button,[aria-hidden='true']")) {
         pieces.push("\n");
         length++;
@@ -80,7 +84,7 @@ function indexDocument(host) {
       continue;
     }
     const parent = node.parentElement;
-    if (!parent || parent.closest("svg,style,script,button,[aria-hidden='true']")) {
+    if (!parent || parent.closest("svg,style,script,button,[data-mv-viewer-control],[aria-hidden='true']")) {
       continue;
     }
     const block = parent.closest("p,h1,h2,h3,h4,h5,h6,li,td,th,pre,summary");
@@ -94,7 +98,7 @@ function indexDocument(host) {
     length += text.length;
     previousBlock = block;
   }
-  return { text: pieces.join(""), segments };
+  return { text: pieces.join(""), segments, sections };
 }
 
 /** Locate text without changing source offsets; reader whitespace follows rendered line wrapping. */
@@ -199,6 +203,24 @@ function showMatch(host, search, match) {
   showRange(host, search, range);
 }
 
+/** Read surrounding words up to the nearest block break and mark visibly clipped context. */
+function excerptContext(text, start, end) {
+  const beforeWindow = text.slice(Math.max(0, start - 55), start);
+  const beforeBreak = beforeWindow.lastIndexOf("\n");
+  const beforeBoundary = beforeWindow.search(/\s/u);
+  const beforeClipped = beforeBreak < 0 && start > beforeWindow.length;
+  const before = beforeBreak >= 0 ? beforeWindow.slice(beforeBreak + 1) : beforeWindow;
+  const afterWindow = text.slice(end, end + 65);
+  const afterBreak = afterWindow.indexOf("\n");
+  const afterBoundary = afterWindow.search(/\s\S*$/u);
+  const afterClipped = afterBreak < 0 && end + afterWindow.length < text.length;
+  const after = afterBreak >= 0 ? afterWindow.slice(0, afterBreak) : afterWindow;
+  return {
+    before: beforeClipped ? "…" + before.slice(beforeBoundary >= 0 ? beforeBoundary : 0) : before,
+    after: afterClipped ? after.slice(0, afterBoundary > 0 ? afterBoundary : undefined).trimEnd() + "…" : after
+  };
+}
+
 /** Search the requested visible document, returning one-based current result and the full match count. */
 export function findDocument(views, args) {
   const candidates = [...views].filter(host => host.workspaceId === args.workspaceId &&
@@ -259,12 +281,12 @@ export function findDocument(views, args) {
     for (let i = first; i < Math.min(first + 32, total); i++) {
       const start = search.matches[i * 2];
       const end = search.matches[i * 2 + 1];
-      const prefix = search.text.slice(Math.max(0, start - 32), start);
-      const nextBreak = search.text.slice(end, end + 52).indexOf("\n");
+      const context = excerptContext(search.text, start, end);
       result.excerpts.push({
-        index: i + 1, before: prefix.slice(prefix.lastIndexOf("\n") + 1),
+        index: i + 1,
+        ...context,
         match: search.text.slice(start, Math.min(end, start + 80)),
-        after: search.text.slice(end, end + (nextBreak < 0 ? 52 : nextBreak))
+        section: search.sections.findLast(section => section.start <= start)?.title ?? ""
       });
     }
   }

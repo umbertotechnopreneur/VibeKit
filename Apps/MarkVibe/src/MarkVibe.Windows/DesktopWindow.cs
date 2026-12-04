@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using MarkVibe.Core;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -32,56 +33,102 @@ public sealed partial class DesktopWindow : Window
     private bool _tracksContrastChanges;
     private readonly DesktopOptions _options;
     private readonly DesktopWorkspaceModel _model;
+    private readonly DesktopCommandService _commands;
+    private readonly DesktopDialogService _dialogs;
+    private readonly DesktopAlertService _alerts;
+    private readonly DesktopThemeService _theme;
+    private readonly DesktopNavigationService _navigation;
     private readonly DesktopDocumentFiles _documentFiles;
     private readonly CurrentDocumentWatcher _watcher;
-    private readonly WindowsFooter _footer;
-    private AiConnectionService? _connections;
-    private WindowsAiSession? _ai;
+    private readonly DesktopPageSearchService _pageSearch;
+    private readonly DesktopFindService _documentFind;
+    private readonly DocumentRendererEnvironment _documentEnvironment;
+    private readonly DocumentRendererRequests _rendererRequests;
+    private readonly WindowsMapModelFactory _mapModels;
+    private readonly MarkdownFileAssociations _associations;
+    private readonly WindowsFolderBreadcrumb _breadcrumbs;
+    private readonly WindowsViewerGlass _previewGlass;
+    private readonly AiConnectionService _connections;
+    private readonly WindowsAiSession _ai;
     private DocumentWebView? _reader;
     private DocumentWebView? _preview;
     private WindowsMapView? _map;
     private WindowsAiPanel? _assistantPanel;
     private DesktopWorkspace? _mapWorkspace;
-    private CancellationTokenSource? _navigation;
-    private CancellationTokenSource? _find;
     private CancellationTokenSource? _previewCancellation;
     private double? _dragWidth;
     private double? _dragSourceRatio;
     private bool _loaded;
     private bool _outline;
-    private bool _compactSidebar;
-    private bool _compactSidebarOpen;
+    private bool _navigatorOpen;
+    private bool _syncingNavigatorToggles;
+    private Control? _navigatorInvoker;
     private bool _changingWorkspace;
     private bool _syncingViewSelector;
     private bool _closing;
     private bool _closeApproved;
     private bool _disposed;
-    private bool _firstAiOpen;
-    private bool _showingDialog;
+    private RectInt32? _viewSelectorInputRegion;
 
     /// <summary>Shows native controls before creating a renderer or scanning an opened folder.</summary>
-    internal DesktopWindow(DesktopOptions options)
+    internal DesktopWindow(DesktopOptions options, DesktopWorkspaceModel model, DesktopCommandService commands,
+        DesktopDialogService dialogs, DesktopAlertService alerts, DesktopThemeService theme,
+        DesktopNavigationService navigation, DesktopDocumentFiles documentFiles, CurrentDocumentWatcher watcher,
+        DesktopPageSearchService pageSearch, DesktopFindService documentFind, AiConnectionService connections, WindowsAiSession assistant,
+        DocumentRendererEnvironment documentEnvironment, DocumentRendererRequests rendererRequests,
+        WindowsMapModelFactory mapModels, MarkdownFileAssociations associations)
     {
         _options = options;
-        _model = new DesktopWorkspaceModel(options.DataDirectory);
+        _model = model;
+        _commands = commands;
+        _dialogs = dialogs;
+        _alerts = alerts;
+        _theme = theme;
+        _navigation = navigation;
+        _documentFiles = documentFiles;
+        _watcher = watcher;
+        _pageSearch = pageSearch;
+        _documentFind = documentFind;
+        _connections = connections;
+        _ai = assistant;
+        _documentEnvironment = documentEnvironment;
+        _rendererRequests = rendererRequests;
+        _mapModels = mapModels;
+        _associations = associations;
         var language = CultureInfo.CurrentUICulture.Name;
         SetLanguage(_model.Preferences.Language, language);
         InitializeComponent();
+        WireAlerts();
+        WindowsThemeResources.ApplyAliases(WorkArea, "WorkspaceToggleResourceAliases");
+        WindowsThemeResources.ApplyAliases(FindResults, "FindResultsSelectionResourceAliases");
+        ConfigurePaneResizing();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MarkVibe.ico"));
         ApplyShellMenuIcons();
-        WindowsPaperSurface.Attach(ToolbarLayout);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(FocusTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         WindowsPaperSurface.AttachFlyout(ShellMenu);
         WindowsPaperSurface.AttachFlyout(FolderCommandsMenu);
         SystemBackdrop = WindowsWorkspaceBackdrop.Create();
+        _previewGlass = WindowsViewerGlass.Attach(PreviewOverlay, MapSlot, ReaderViewport);
         Viewport.SizeChanged += (_, _) => QueuePreviewPlacement();
         ResizeForDisplay();
-        _documentFiles = new DesktopDocumentFiles(options, _model.Files, WindowNative.GetWindowHandle(this));
-        _watcher = new CurrentDocumentWatcher(_model.Files, DispatcherQueue, HandleDiskChange);
+        _watcher.Changed += HandleDiskChange;
+        _pageSearch.ProgressChanged += UpdatePageSearchStatus;
+        _pageSearch.Completed += UpdateTree;
+        _documentFind.ResultsChanged += DisplayFindMatches;
+        _ai.Changed += SyncMapReferencePaths;
         _model.CatalogChanged += CatalogChanged;
 
-        _footer = new WindowsFooter();
-        _footer.AboutRequested += () => _ = RunAsync(AboutAsync);
-        FooterSlot.Children.Add(_footer);
+        var footer = new WindowsFooter();
+        footer.AboutRequested += () => _ = RunAsync(AboutAsync);
+        FooterSlot.Children.Add(footer);
+        _breadcrumbs = new WindowsFolderBreadcrumb();
+        _breadcrumbs.NavigateRequested += NavigateFromBreadcrumb;
+        _breadcrumbs.ExploreRequested += RevealFromBreadcrumb;
+        BreadcrumbSlot.Children.Add(_breadcrumbs);
+        _model.CurrentDocumentChanged += UpdateBreadcrumb;
+        _theme.Changed += ApplyThemeState;
         ApplyPresentation();
         SyncControls();
         InstallShortcuts();
@@ -130,6 +177,7 @@ public sealed partial class DesktopWindow : Window
         if (_model.Layout.AiOpen)
         {
             EnsureAssistantPanel();
+            _ = RunAsync(_ => _ai.ActivateAsync());
         }
         if (_options.Document is { } requested)
         {
@@ -142,7 +190,7 @@ public sealed partial class DesktopWindow : Window
         }
         if (!_disposed)
         {
-            await RunAsync(_ => MarkdownFileAssociations.OfferAsync(_options, Shell.XamlRoot));
+            await RunAsync(token => _associations.OfferAsync(Shell.XamlRoot, token));
         }
     }
 
@@ -152,27 +200,28 @@ public sealed partial class DesktopWindow : Window
         AddShortcut(VirtualKey.O, VirtualKeyModifiers.Control, () => _ = RunAsync(PickFileAsync));
         AddShortcut(VirtualKey.O, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = RunAsync(PickFolderAsync));
         AddShortcut(VirtualKey.F, VirtualKeyModifiers.Control, () => ShowFind());
-        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.None, () => _ = RunAsync(token => SearchAsync("next", token)));
-        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.Shift, () => _ = RunAsync(token => SearchAsync("previous", token)));
+        AddShortcut((VirtualKey)0xBC, VirtualKeyModifiers.Control, () => _ = RunAsync(SettingsAsync));
+        AddShortcut(VirtualKey.I, VirtualKeyModifiers.Control, () => _ = RunAsync(token => SetAssistantOpenAsync(!_model.Layout.AiOpen, token)));
+        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.None, () => _ = RunAsync(token => MoveFindAsync(1, token)));
+        AddShortcut(VirtualKey.F3, VirtualKeyModifiers.Shift, () => _ = RunAsync(token => MoveFindAsync(-1, token)));
         AddShortcut(VirtualKey.Left, VirtualKeyModifiers.Menu, () =>
             _ = RunAsync(HasMapPreviewFocus() ? BackMapPreviewAsync : token => GoHistoryAsync(-1, token)));
         AddShortcut(VirtualKey.Right, VirtualKeyModifiers.Menu, () => _ = RunAsync(token => GoHistoryAsync(1, token)));
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
         escape.Invoked += (accelerator, args) =>
         {
-            if (CloseCompactSidebar())
+            if (_model.Find.IsOpen)
             {
-                SidebarToggle.Focus(FocusState.Programmatic);
+                _ = RunAsync(_ => CloseFindAsync(restoreFocus: _findPaneOpen));
+                args.Handled = true;
+            }
+            else if (CloseNavigator(restoreFocus: true))
+            {
                 args.Handled = true;
             }
             else if (PreviewOverlay.Visibility == Visibility.Visible)
             {
                 DismissPreview();
-                args.Handled = true;
-            }
-            else if (_model.Find.IsOpen)
-            {
-                _ = RunAsync(_ => CloseFindAsync());
                 args.Handled = true;
             }
         };
@@ -207,7 +256,7 @@ public sealed partial class DesktopWindow : Window
             DesktopLog.Error("desktop.command-failed", error);
             if (!_disposed)
             {
-                SetStatus(error.Message);
+                _alerts.ShowToast(error.Message, DesktopAlertSeverity.Error);
             }
         }
     }
@@ -223,20 +272,31 @@ public sealed partial class DesktopWindow : Window
             _ => ElementTheme.Default
         };
         ApplyWindowColors();
-        _map?.SetAppearance(IsDark, preferences.Acrylic, preferences.GraphPalette, preferences.GraphFont);
-        if (WindowsUiFont.Select(preferences.UiFont))
-        {
-            WindowsUiFont.ApplyTo(Shell);
-        }
+        _theme.Update(IsDark, _accessibility.HighContrast);
         ApplyGeometry();
         UpdateLabels();
     }
 
-    /// <summary>Matches the Windows caption to the shell's current theme.</summary>
+    /// <summary>Applies the model's shared theme to the native shell and any realized map.</summary>
+    private void ApplyThemeState(DesktopThemeState state)
+    {
+        var preferences = state.Preferences;
+        _map?.SetAppearance(state.Dark, preferences.Acrylic, preferences.GraphPalette, preferences.GraphFont);
+        if (WindowsUiFont.Select(preferences.UiFont))
+        {
+            WindowsUiFont.ApplyTo(Shell);
+        }
+    }
+
+    /// <summary>Matches the native caption to the shell material and keeps system colors in Contrast themes.</summary>
     private void ApplyWindowColors()
     {
         var dark = Shell.ActualTheme == ElementTheme.Dark;
-        AppWindow.TitleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        var titleBar = AppWindow.TitleBar;
+        titleBar.PreferredTheme = dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        global::Windows.UI.Color? captionBackground = _accessibility.HighContrast ? null : Microsoft.UI.Colors.Transparent;
+        titleBar.ButtonBackgroundColor = captionBackground;
+        titleBar.ButtonInactiveBackgroundColor = captionBackground;
     }
 
     /// <summary>Updates the shell on its UI thread when Windows changes the contrast setting.</summary>
@@ -246,141 +306,214 @@ public sealed partial class DesktopWindow : Window
             if (!_disposed)
             {
                 ApplyWindowColors();
-                var preferences = _model.Preferences;
-                _map?.SetAppearance(IsDark, preferences.Acrylic, preferences.GraphPalette, preferences.GraphFont);
+                _ = RunAsync(RefreshRendererAppearanceAsync);
             }
         });
 
-    /// <summary>Fits the docked panes or gives an active compact pane the full work area.</summary>
+    /// <summary>Fits the native title bar, transient navigation and assistant to the window.</summary>
     private void ApplyGeometry()
     {
         var layout = _model.Layout;
         var width = Shell.ActualWidth;
-        var wrapToolbar = width > 0 && width < 800;
-        Grid.SetRow(DocumentToolbar, wrapToolbar ? 1 : 0);
-        Grid.SetColumn(DocumentToolbar, wrapToolbar ? 0 : 1);
-        Grid.SetColumnSpan(DocumentToolbar, wrapToolbar ? 3 : 1);
-        Grid.SetColumn(Header, wrapToolbar ? 1 : 2);
-        Grid.SetColumnSpan(Header, wrapToolbar ? 2 : 1);
-        Header.DefaultLabelPosition = width >= 1000 ? CommandBarDefaultLabelPosition.Right : CommandBarDefaultLabelPosition.Collapsed;
-        var showNavigation = !ShowsWelcome;
-        var compact = width > 0 && width < CompactSidebarBreakpoint;
-        if (compact != _compactSidebar || !showNavigation)
+        var compact = IsCompactWorkspace;
+        PlaceViewSelector();
+        if (_model.Workspace == null)
         {
-            _compactSidebar = compact;
-            _compactSidebarOpen = false;
+            _navigatorOpen = false;
+            _navigatorInvoker = null;
         }
-        SidebarToggle.Visibility = showNavigation ? Visibility.Visible : Visibility.Collapsed;
-        var sidebar = showNavigation && !compact && layout.SidebarOpen ? Math.Min(layout.SidebarWidth, SidebarWidthLimit) : 0;
-        var overlay = compact && _compactSidebarOpen;
-        var assistantOverlay = compact && layout.AiOpen && !overlay;
+        Sidebar.Visibility = _navigatorOpen ? Visibility.Visible : Visibility.Collapsed;
+        FindPane.Visibility = _findPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        var panelOpen = _navigatorOpen || _findPaneOpen;
+        NavigationColumn.Width = new GridLength(panelOpen && !compact ? 328 : 0);
+        Grid.SetColumn(Sidebar, compact ? 2 : 1);
+        Grid.SetColumnSpan(Sidebar, compact ? 2 : 1);
+        Grid.SetColumn(FindPane, compact ? 2 : 1);
+        Grid.SetColumnSpan(FindPane, compact ? 2 : 1);
+        SyncNavigatorToggles();
+
+        var assistantOverlay = compact && layout.AiOpen && !_navigatorOpen && !_findPaneOpen;
         var dockedAssistant = !compact && layout.AiOpen;
-        var assistantWidth = dockedAssistant ? Math.Min(layout.AiWidth, width > 0 ? Math.Min(AssistantWidthLimit, width * .47) : 600) : 0;
-        Grid.SetColumnSpan(Sidebar, overlay ? WorkArea.ColumnDefinitions.Count : 1);
-        SidebarColumn.Width = new GridLength(sidebar);
-        SidebarGrip.Visibility = sidebar > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var sidebarVisible = sidebar > 0 || overlay;
-        Sidebar.Visibility = sidebarVisible ? Visibility.Visible : Visibility.Collapsed;
-        DocumentArea.Visibility = overlay || assistantOverlay ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetColumn(AiSlot, assistantOverlay ? 0 : WorkArea.ColumnDefinitions.Count - 1);
-        Grid.SetColumnSpan(AiSlot, assistantOverlay ? WorkArea.ColumnDefinitions.Count : 1);
+        var assistantWidth = dockedAssistant ? Math.Min(layout.AiWidth, AssistantWidthLimit) : 0;
+        var documentVisible = !compact || (!panelOpen && !assistantOverlay);
+        DocumentArea.Visibility = documentVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (_reader is { } reader)
+        {
+            reader.Control.IsTabStop = documentVisible && _model.View != "map";
+        }
+        Grid.SetColumn(AiSlot, assistantOverlay ? 2 : 3);
+        Grid.SetColumnSpan(AiSlot, assistantOverlay ? 2 : 1);
         AiColumn.Width = new GridLength(assistantWidth);
         AiGrip.Visibility = dockedAssistant ? Visibility.Visible : Visibility.Collapsed;
         AiSlot.Visibility = assistantOverlay || dockedAssistant ? Visibility.Visible : Visibility.Collapsed;
         AiButton.Text = T(layout.AiOpen ? "Close assistant" : "Open assistant");
         Hint(AiButton, layout.AiOpen ? "Close assistant" : "Open assistant");
         SetSplitGeometry(_dragSourceRatio ?? layout.SourceRatio);
-        // Allow room for the footer padding and a status caption on the shared wide row.
-        var footerWidth = width > 0 ? Math.Max(0, width - 24 - (compact ? 0 : 128)) : double.PositiveInfinity;
-        FooterSlot.MaxWidth = footerWidth;
-        _footer.FitWidth(footerWidth);
-        Grid.SetColumnSpan(Status, compact ? 2 : 1);
-        Grid.SetRow(FooterSlot, compact ? 1 : 0);
-        Grid.SetColumn(FooterSlot, compact ? 0 : 1);
-        Grid.SetColumnSpan(FooterSlot, compact ? 2 : 1);
-        if (_loaded && sidebarVisible && _navigationRefreshPending)
+        if (_loaded && _navigatorOpen && _navigationRefreshPending)
         {
             UpdateTree();
+        }
+    }
+
+    /// <summary>Centers the single mode selector, moving it below the native caption at compact widths.</summary>
+    private void PlaceViewSelector()
+    {
+        var width = Shell.ActualWidth;
+        var scale = Shell.XamlRoot?.RasterizationScale ?? 1;
+        var captionGutter = Math.Max(AppWindow.TitleBar.LeftInset, AppWindow.TitleBar.RightInset) / scale;
+        var centerWidth = width - 2 * Math.Max(148, captionGutter + 12);
+        var inline = width >= CompactSidebarBreakpoint && ViewSelection.DesiredSize.Width <= centerWidth;
+        var row = inline ? 0 : 1;
+        if (Grid.GetRow(ViewSelection) != row)
+        {
+            Grid.SetRow(ViewSelection, row);
+        }
+    }
+
+    /// <summary>Passes pointer input through the caption only where the mode selector sits.</summary>
+    private void ViewSelectionLayoutUpdated(object sender, object args)
+    {
+        if (_disposed || ViewSelection.XamlRoot is not { } root)
+        {
+            return;
+        }
+        PlaceViewSelector();
+        var active = Grid.GetRow(ViewSelection) == 0 && ViewSelection.Visibility == Visibility.Visible &&
+            ViewSelection.ActualWidth > 0;
+        RectInt32? region = null;
+        if (active)
+        {
+            var bounds = ViewSelection.TransformToVisual(Shell).TransformBounds(
+                new global::Windows.Foundation.Rect(0, 0, ViewSelection.ActualWidth, ViewSelection.ActualHeight));
+            var scale = root.RasterizationScale;
+            var left = (int)Math.Floor(bounds.Left * scale);
+            var top = (int)Math.Floor(bounds.Top * scale);
+            region = new RectInt32(left, top, (int)Math.Ceiling(bounds.Right * scale) - left,
+                (int)Math.Ceiling(bounds.Bottom * scale) - top);
+        }
+        if (Nullable.Equals(region, _viewSelectorInputRegion))
+        {
+            return;
+        }
+        _viewSelectorInputRegion = region;
+        var input = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        if (region is { } boundsInPixels)
+        {
+            input.SetRegionRects(NonClientRegionKind.Passthrough, [boundsInPixels]);
+        }
+        else
+        {
+            input.ClearRegionRects(NonClientRegionKind.Passthrough);
         }
     }
 
     /// <summary>Indicates that the open-file and open-folder actions occupy the document area.</summary>
     private bool ShowsWelcome => _model.Document == null && _model.View != "map";
 
-    /// <summary>Bounds the sidebar consistently while dragging, restoring or resizing by keyboard.</summary>
-    private double SidebarWidthLimit => Shell.ActualWidth > 0 ? Math.Clamp(Shell.ActualWidth * .42, 180, 520) : 520;
+    /// <summary>Uses a full-width navigator or assistant when adjacent content would be too narrow.</summary>
+    private bool IsCompactWorkspace => Shell.ActualWidth > 0 && Shell.ActualWidth < CompactSidebarBreakpoint;
 
     /// <summary>Bounds the preferred assistant width, which can be displayed narrower in compact windows.</summary>
     private double AssistantWidthLimit => Shell.ActualWidth > 0 ? Math.Clamp(Shell.ActualWidth * .47, 300, 600) : 600;
 
-    /// <summary>Closes the transient navigator after activation or Escape while leaving the docked preference intact.</summary>
-    private bool CloseCompactSidebar()
+    /// <summary>Mirrors the selected navigator tab without treating projected checks as user input.</summary>
+    private void SyncNavigatorToggles()
     {
-        if (!_compactSidebarOpen)
+        _syncingNavigatorToggles = true;
+        try
+        {
+            RailPagesButton.IsChecked = _navigatorOpen && !_outline;
+            RailOutlineButton.IsChecked = _navigatorOpen && _outline;
+            FindButton.IsChecked = _findPaneOpen;
+        }
+        finally
+        {
+            _syncingNavigatorToggles = false;
+        }
+    }
+
+    /// <summary>Closes the transient navigator and optionally restores keyboard focus to the command that opened it.</summary>
+    private bool CloseNavigator(bool restoreFocus = false)
+    {
+        if (!_navigatorOpen)
         {
             return false;
         }
-        _compactSidebarOpen = false;
+        var invoker = _navigatorInvoker;
+        _navigatorOpen = false;
+        _navigatorInvoker = null;
         ApplyGeometry();
+        if (restoreFocus)
+        {
+            invoker?.Focus(FocusState.Programmatic);
+        }
         return true;
     }
 
     /// <summary>Updates localized shell labels after a preference change.</summary>
     private void UpdateLabels()
     {
-        OpenFileButton.Label = T("Open file");
-        OpenFolderButton.Label = T("Open folder");
+        OpenFileButton.Text = T("Open file");
+        OpenFolderButton.Text = T("Open folder");
+        SetIconLabel(SettingsButton, "Settings");
+        WindowsUiFont.ApplyTo(OpenMenu);
+        SetIconLabel(OpenMenuButton, "Open");
+        SetIconLabel(RailOutlineButton, "Outline");
+        SetIconLabel(RailPagesButton, "Pages");
+        SetIconLabel(FindButton, "Find in document");
+        SetIconLabel(ShellMenuButton, "More commands");
         RecentButton.Text = T("Recent");
-        SettingsButton.Label = T("Settings");
-        AboutButton.Text = T("About MarkVibe");
+        SetIconLabel(AboutButton, "About MarkVibe");
         ReadButton.Text = T("Read");
         SourceButton.Text = T("Source");
         SplitButton.Text = T("Split");
+        SplitSourceLabel.Text = T("Source pane");
+        SplitPreviewLabel.Text = T("Preview");
         MapButton.Text = T("Map");
-        FindButton.Label = T("Find in document");
         ExportButton.Text = T("Export");
         PagesButton.Text = T("Pages");
         UpdatePageSearchLabels();
         OutlineButton.Text = T("Outline");
+        Hint(OpenMenuButton, "Open");
+        Hint(RailOutlineButton, "Outline");
+        Hint(RailPagesButton, "Pages");
+        PlaceViewSelector();
         WorkspaceNamesWarning.Text = T("Some files or folders were skipped because of unsupported or ambiguous names. Rename them and reopen the workspace.");
         AutomationProperties.SetName(FolderCommandsButton, T("Folder commands"));
         GoUpFolderMenuItem.Text = T("Go up one folder");
         RefreshFolderMenuItem.Text = T("Refresh folder");
         WindowsUiFont.ApplyTo(FolderCommandsMenu);
-        FindQuery.PlaceholderText = T("Find in document");
-        OutlineFindQuery.PlaceholderText = T("Find in document");
-        AutomationProperties.SetName(OutlineFindQuery, T("Find in document"));
-        AutomationProperties.SetName(OutlineFindResults, T("Search results"));
-        AutomationProperties.SetName(OutlinePrevious, T("Previous match"));
-        AutomationProperties.SetName(OutlineNext, T("Next match"));
-        Hint(OutlinePrevious, "Previous match", "Shift+F3");
-        Hint(OutlineNext, "Next match", "F3");
-        WelcomeTitle.Text = T("Your Markdown workspace");
+        FindTitle.Text = T("Find in document");
+        SetIconLabel(FindQuery, "Find in document");
+        SetIconLabel(FindPreviousButton, "Previous match");
+        SetIconLabel(FindNextButton, "Next match");
+        SetIconLabel(FindCloseButton, "Close");
+        AutomationProperties.SetName(FindResults, T("Search results"));
+        FindEmpty.Text = T("Enter a term to start searching.");
         WelcomeFileLabel.Text = T("Open file");
-        WelcomeFolderLabel.Text = T("Browse folder");
-        WelcomeFolderDetail.Text = T("Explore documents and subfolders");
+        WelcomeFolderLabel.Text = T("Open folder");
         AutomationProperties.SetName(WelcomeOpenFile, WelcomeFileLabel.Text);
         AutomationProperties.SetName(WelcomeOpenFolder, WelcomeFolderLabel.Text);
         Hint(WelcomeOpenFile, "Open file", "Ctrl+O");
-        Hint(WelcomeOpenFolder, "Browse folder", "Ctrl+Shift+O");
+        Hint(WelcomeOpenFolder, "Open folder", "Ctrl+Shift+O");
         ResumeButton.Content = T("Reopen last workspace");
-        PreviewCloseButton.Label = T("Close");
-        PreviewOpenButton.Label = T("Open document");
-        PreviewBackButton.Label = T("Back");
+        SetIconLabel(PreviewCloseButton, "Close");
+        SetIconLabel(PreviewOpenButton, "Open document");
+        SetIconLabel(PreviewBackButton, "Back");
         AiButton.Text = T(_model.Layout.AiOpen ? "Close assistant" : "Open assistant");
-        ShellMenuButton.Label = T("More commands");
         Hint(ShellMenuButton, "More commands");
         WindowsUiFont.ApplyTo(ShellMenu);
-        Hint(SidebarToggle, "Toggle sidebar");
+        BackButton.Text = T("Back");
+        ForwardButton.Text = T("Forward");
         Hint(BackButton, "Back", "Alt+←");
         Hint(ForwardButton, "Forward", "Alt+→");
         Hint(OpenFileButton, "Open file", "Ctrl+O");
         Hint(OpenFolderButton, "Open folder", "Ctrl+Shift+O");
         Hint(FindButton, "Find in document", "Ctrl+F");
-        Hint(SettingsButton, "Settings");
+        Hint(SettingsButton, "Settings", "Ctrl+,");
         Hint(RecentButton, "Recent");
         Hint(ExportButton, "Export");
-        Hint(AiButton, _model.Layout.AiOpen ? "Close assistant" : "Open assistant");
+        Hint(AiButton, _model.Layout.AiOpen ? "Close assistant" : "Open assistant", "Ctrl+I");
         Hint(AboutButton, "About MarkVibe");
         Hint(ReadButton, "Read Markdown");
         Hint(SourceButton, "Show Markdown source");
@@ -404,9 +537,11 @@ public sealed partial class DesktopWindow : Window
     private static void Hint(FrameworkElement control, string label, string? shortcut = null)
     {
         var description = shortcut == null ? T(label) : $"{T(label)} ({shortcut})";
-        ToolTipService.SetToolTip(control, description);
-        AutomationProperties.SetHelpText(control, description);
+        WindowsControlHints.SetDescription(control, description);
     }
+
+    /// <summary>Gives an icon-only command its localized accessible label.</summary>
+    private static void SetIconLabel(Control command, string label) => AutomationProperties.SetName(command, T(label));
 
     /// <summary>Mirrors only capabilities, labels and selection from the authoritative model.</summary>
     private void SyncControls()
@@ -415,7 +550,6 @@ public sealed partial class DesktopWindow : Window
         var document = workspace?.Document;
         var view = _model.View;
         var hasDocument = document != null;
-        RefreshOutlineSearch();
         WorkspaceName.Text = workspace?.Info.Name ?? string.Empty;
         ToolTipService.SetToolTip(WorkspaceName, WorkspaceName.Text);
         WorkspaceNamesWarning.Visibility = workspace?.Info.SkippedNames == true ? Visibility.Visible : Visibility.Collapsed;
@@ -427,7 +561,9 @@ public sealed partial class DesktopWindow : Window
         SourceButton.IsEnabled = hasDocument;
         SplitButton.IsEnabled = hasDocument && (Shell.ActualWidth == 0 || Shell.ActualWidth >= 1050);
         MapButton.IsEnabled = workspace is { InventoryReady: true } && workspace.Catalog.DocumentCount > 0;
-        FindButton.IsEnabled = hasDocument && view != "map";
+        FindButton.IsEnabled = hasDocument;
+        RailPagesButton.IsEnabled = workspace != null;
+        RailOutlineButton.IsEnabled = hasDocument;
         ExportButton.IsEnabled = hasDocument;
         _syncingViewSelector = true;
         DocumentToolbar.SelectedItem = view switch
@@ -438,18 +574,19 @@ public sealed partial class DesktopWindow : Window
             _ => ReadButton
         };
         _syncingViewSelector = false;
-        DocumentToolbar.Visibility = hasDocument || MapButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        BackButton.IsEnabled = _model.History.CanBack || (_model.History.Current != null && !hasDocument);
-        ForwardButton.IsEnabled = _model.History.CanForward;
-        ReaderSlot.Visibility = hasDocument || _reader != null ? Visibility.Visible : Visibility.Collapsed;
-        ReaderSlot.Opacity = view == "map" ? 0 : 1;
-        ReaderSlot.IsHitTestVisible = view != "map";
+        ViewSelection.Visibility = hasDocument || MapButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        BackButton.IsEnabled = _model.CanGoBack;
+        ForwardButton.IsEnabled = _model.CanGoForward;
+        ReaderViewport.Visibility = hasDocument || _reader != null ? Visibility.Visible : Visibility.Collapsed;
+        ReaderViewport.Opacity = view == "map" ? 0 : 1;
+        ReaderViewport.IsHitTestVisible = view != "map";
         if (_reader is { } reader)
         {
             // Keep the renderer available for exports while the map owns keyboard input.
-            reader.Control.IsTabStop = view != "map";
+            reader.Control.IsTabStop = DocumentArea.Visibility == Visibility.Visible && view != "map";
         }
-        SplitChrome.Visibility = hasDocument && view == "split" ? Visibility.Visible : Visibility.Collapsed;
+        SplitLabels.Visibility = SplitChrome.Visibility =
+            hasDocument && view == "split" ? Visibility.Visible : Visibility.Collapsed;
         MapSlot.Visibility = view == "map" ? Visibility.Visible : Visibility.Collapsed;
         PreviewBackButton.IsEnabled = _model.CanPreviewBack;
         if (view != "map")
@@ -497,36 +634,8 @@ public sealed partial class DesktopWindow : Window
         SyncControls();
     }
 
-    /// <summary>Runs a dialog without attempting to stack multiple ContentDialogs on the window.</summary>
-    private async Task ShowDialogAsync(Func<Task> show)
-    {
-        if (_showingDialog || _disposed)
-        {
-            return;
-        }
-        _showingDialog = true;
-        try { await show(); }
-        finally { _showingDialog = false; }
-    }
-
-    /// <summary>Returns affirmative consent for a one-off native confirmation.</summary>
-    private async Task<bool> ConfirmAsync(string title, string message, string action)
-    {
-        var result = false;
-        await ShowDialogAsync(async () =>
-        {
-            var dialog = new ContentDialog
-            {
-                XamlRoot = Shell.XamlRoot, Title = T(title), Content = new TextBlock { Text = T(message), TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = T(action), CloseButtonText = T("Cancel"), DefaultButton = ContentDialogButton.Close
-            };
-            result = await WindowsDialogs.ShowAsync(dialog) == ContentDialogResult.Primary;
-        });
-        return result;
-    }
-
-    /// <summary>Reports a short native status without changing document data.</summary>
-    private void SetStatus(string message) => Status.Text = T(message);
+    /// <summary>Reports a short status without disturbing the folder breadcrumb.</summary>
+    private void SetStatus(string message) => _alerts.ShowToast(message);
 
     /// <summary>Flushes the active session after confirming any outstanding workspace draft or map change.</summary>
     private async void Closing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -543,6 +652,7 @@ public sealed partial class DesktopWindow : Window
         _closing = true;
         await RunAsync(async token =>
         {
+            await _dialogs.DismissActiveAsync();
             if (await ConfirmLeaveWorkspaceAsync(token))
             {
                 await CapturePositionAsync(token);
@@ -558,22 +668,23 @@ public sealed partial class DesktopWindow : Window
     private void ClosedWindow(object sender, WindowEventArgs args)
     {
         _disposed = true;
+        UnwireAlerts();
+        _theme.Changed -= ApplyThemeState;
         if (_tracksContrastChanges)
         {
             _accessibility.HighContrastChanged -= OnHighContrastChanged;
         }
+        _ai.Changed -= SyncMapReferencePaths;
+        _watcher.Changed -= HandleDiskChange;
+        _pageSearch.ProgressChanged -= UpdatePageSearchStatus;
+        _pageSearch.Completed -= UpdateTree;
+        _documentFind.ResultsChanged -= DisplayFindMatches;
         _lifetime.Cancel();
-        if (_ai is { } assistant)
-        {
-            assistant.Changed -= SyncMapReferencePaths;
-            assistant.Cancel();
-        }
-        _watcher.Dispose();
         _reader?.Dispose();
         _preview?.Dispose();
         _map?.Dispose();
+        _model.CurrentDocumentChanged -= UpdateBreadcrumb;
         _model.CatalogChanged -= CatalogChanged;
-        _model.Dispose();
         _lifetime.Dispose();
     }
 }

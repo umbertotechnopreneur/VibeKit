@@ -17,7 +17,6 @@ public sealed partial class DesktopWindow
         RecentButton.Icon = MenuIcon("recent");
         ExportButton.Icon = MenuIcon("Export");
         AiButton.Icon = MenuIcon("assistant");
-        AboutButton.Icon = MenuIcon("about");
         GoUpFolderMenuItem.Icon = MenuIcon("up");
         RefreshFolderMenuItem.Icon = MenuIcon("refresh");
     }
@@ -30,7 +29,6 @@ public sealed partial class DesktopWindow
             "recent" => '\uE823',
             "Export" => '\uE72D',
             "assistant" => '\uE8BD',
-            "about" => '\uE946',
             "up" => '\uE74A',
             "refresh" => '\uE72C',
             "copySelection" => '\uE8C8',
@@ -51,7 +49,8 @@ public sealed partial class DesktopWindow
         };
         return new FontIcon
         {
-            Glyph = glyph.ToString(), FontSize = 16, Style = (Style)Application.Current.Resources["CommandMenuIconStyle"],
+            Glyph = glyph.ToString(), FontSize = WindowsThemeResources.Size("UiIconSize16"),
+            Style = (Style)Application.Current.Resources["CommandMenuIconStyle"],
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
     }

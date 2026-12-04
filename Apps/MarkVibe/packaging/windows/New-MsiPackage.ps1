@@ -10,6 +10,7 @@
 # Created with AI: OpenAI Codex; native Windows Installer packaging; 2026-10-16
 # Modified with AI: OpenAI Codex; branded MSI progress and shared .NET runtime prerequisite; 2026-11-22
 # Modified with AI: OpenAI Codex; compact MSI progress and prerequisite dialogs; 2026-12-02
+# Modified with AI: OpenAI Codex; native MSI success confirmation; 2026-12-04
 # Human guidance: Umberto Giacobbi; real MSI, simple installer interface and portable Windows distribution
 # Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
 #
@@ -226,6 +227,16 @@ function Set-InstallerSummaryProperty($Summary, [int]$PropertyId, $Value) {
 
 <#
 .SYNOPSIS
+Add the product name, version and scope shared by the setup dialogs.
+#>
+function Add-SetupBranding($Tables, [string]$Name) {
+    Add-InstallerRow $Tables.Control @($Name, 'Logo', 'Icon', 16, 14, 36, 36, 1, $null, 'MarkVibeSetupIcon', $null, 'MarkVibe logo|')
+    Add-InstallerRow $Tables.Control @($Name, 'Heading', 'Text', 64, 13, 240, 23, 3, $null, '{\InstallerHeading}[MarkVibeSetupName]', $null, $null)
+    Add-InstallerRow $Tables.Control @($Name, 'Version', 'Text', 64, 36, 240, 14, 3, $null, 'Version [MarkVibeDisplayVersion] · Per-user installation', $null, $null)
+}
+
+<#
+.SYNOPSIS
 Define the standard per-user setup window and its progress or prerequisite content.
 #>
 function Add-SetupDialog($Tables, [string]$Name, [bool]$IsPrerequisite) {
@@ -238,9 +249,7 @@ function Add-SetupDialog($Tables, [string]$Name, [bool]$IsPrerequisite) {
     $nextControl = if ($IsPrerequisite) { 'Download' } else { $null }
 
     Add-InstallerRow $Tables.Dialog @($Name, 50, 50, 320, $height, $dialogStyle, '[MarkVibeSetupName] Setup', $button, $defaultButton, $button)
-    Add-InstallerRow $Tables.Control @($Name, 'Logo', 'Icon', 16, 14, 36, 36, 1, $null, 'MarkVibeSetupIcon', $null, 'MarkVibe logo|')
-    Add-InstallerRow $Tables.Control @($Name, 'Heading', 'Text', 64, 13, 240, 23, 3, $null, '{\InstallerHeading}[MarkVibeSetupName]', $null, $null)
-    Add-InstallerRow $Tables.Control @($Name, 'Version', 'Text', 64, 36, 240, 14, 3, $null, 'Version [MarkVibeDisplayVersion] · Per-user installation', $null, $null)
+    Add-SetupBranding $Tables $Name
     Add-InstallerRow $Tables.Control @($Name, $button, 'PushButton', 248, ($height - 28), 56, 17, 3, $null, $button, $nextControl, $null)
     Add-InstallerRow $Tables.ControlEvent @($Name, $button, $buttonEvent, $buttonArgument, '1', 1)
 
@@ -253,6 +262,24 @@ function Add-SetupDialog($Tables, [string]$Name, [bool]$IsPrerequisite) {
         Add-InstallerRow $Tables.Control @($Name, 'Meter', 'ProgressBar', 16, 65, 288, 10, 1, $null, 'Installation progress', $null, $null)
         Add-InstallerRow $Tables.EventMapping @($Name, 'Meter', 'SetProgress', 'Progress')
     }
+}
+
+<#
+.SYNOPSIS
+Confirm a committed full-UI installation and acknowledge it with the installer success status.
+#>
+function Add-SetupCompletionDialog($Tables) {
+    $name = 'MarkVibeInstallComplete'
+    # Finish is the only focusable control. The title bar close button, Enter and Escape all acknowledge success.
+    Add-InstallerRow $Tables.Dialog @($name, 50, 50, 320, 115, 3, '[MarkVibeSetupName] Setup', 'Finish', 'Finish', 'Finish')
+    Add-SetupBranding $Tables $name
+    Add-InstallerRow $Tables.Control @($name, 'Message', 'Text', 16, 60, 288, 18, 3, $null,
+        'Installation completed successfully.', $null, $null)
+    Add-InstallerRow $Tables.Control @($name, 'Finish', 'PushButton', 248, 87, 56, 17, 3, $null, '&Finish', $null, $null)
+    Add-InstallerRow $Tables.ControlEvent @($name, 'Finish', 'EndDialog', 'Return', '1', 1)
+
+    # The success exit sequence runs after the execute transaction. A major upgrade has a new ProductCode.
+    Add-InstallerRow $Tables.InstallUISequence @($name, 'UILevel = 5 AND NOT Installed AND NOT (REMOVE = "ALL")', -1)
 }
 
 <#
@@ -552,6 +579,7 @@ Add-InstallerRow $tables.TextStyle @('InstallerBody', 'Segoe UI', 9, $null, 0)
 Add-InstallerRow $tables.TextStyle @('InstallerHeading', 'Segoe UI', 16, $null, 1)
 Add-SetupDialog $tables 'MarkVibeProgress' $false
 Add-SetupDialog $tables 'MarkVibeRuntimeRequired' $true
+Add-SetupCompletionDialog $tables
 Add-SetupErrorDialog $tables
 
 Add-InstallerRow $tables.Dialog @('MarkVibeConfirmCancel', 50, 50, 260, 77, 3, '[MarkVibeSetupName] Setup', 'No', 'No', 'No')

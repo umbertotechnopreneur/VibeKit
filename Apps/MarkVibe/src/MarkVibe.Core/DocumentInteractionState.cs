@@ -80,7 +80,7 @@ public sealed class ReaderPresentationState
 public sealed record DocumentFindResult(int Current, int Total, DocumentFindExcerpt[]? Excerpts = null);
 
 /// <summary>A bounded excerpt around one match, indexed from one in the displayed document.</summary>
-public sealed record DocumentFindExcerpt(int Index, string Before, string Match, string After);
+public sealed record DocumentFindExcerpt(int Index, string Before, string Match, string After, string Section);
 
 /// <summary>Reports folder appearance and whether its persistence operation succeeded.</summary>
 public sealed record ReaderAppearanceResult(ReaderAppearance? Appearance, bool Persisted);

@@ -54,6 +54,7 @@ VBWR E -->
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="[1.8.260921001]" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="[10.0.26100.9457]" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="[1.4.0]" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
     <ProjectReference Include="../MarkVibe.Native/MarkVibe.Native.csproj" />
     <Content Update="Assets/MarkVibe.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Rendering/web/icons.svg" LogicalName="MarkVibe.Windows.MapIcons.svg" />

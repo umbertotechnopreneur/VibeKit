@@ -1,66 +1,159 @@
 <!-- VBWR B
   Project: MarkVibe | Creator: Umberto Giacobbi
   Created with AI: OpenAI Codex; WinUI 3 desktop workspace shell
-  Human guidance: migrate the application in place with a separate data model
+  Modified with AI: OpenAI Codex; align the native shell with the Focus rendering
+  Human guidance: retain the original application controls and use rendering 3 for the Focus layout
   Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
 VBWR E -->
 <Window
     x:Class="MarkVibe.Windows.DesktopWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:MarkVibe.Windows"
     Title="MarkVibe">
-    <Grid x:Name="Shell" Background="{ThemeResource WorkspaceGlassOverlayBrush}"
-          RowDefinitions="Auto,*,Auto" Loaded="ShellLoaded" SizeChanged="ShellSizeChanged">
-        <Border Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" IsHitTestVisible="False" />
-        <Grid x:Name="ToolbarLayout" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto"
-              Padding="8,0" ColumnSpacing="8" Background="{ThemeResource WorkspaceToolbarTintBrush}">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="SidebarToggle" Style="{StaticResource SubtleButtonStyle}" Click="ToggleSidebar" Visibility="Collapsed"
-                        AutomationProperties.Name="Toggle document sidebar" ToolTipService.ToolTip="Toggle sidebar">
-                    <SymbolIcon Symbol="GlobalNavigationButton" />
-                </Button>
-                <Button x:Name="BackButton" Style="{StaticResource SubtleButtonStyle}" Click="Back" IsEnabled="False"
-                        AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
-                    <SymbolIcon Symbol="Back" />
-                </Button>
-                <Button x:Name="ForwardButton" Style="{StaticResource SubtleButtonStyle}" Click="Forward" IsEnabled="False"
-                        AutomationProperties.Name="Forward" ToolTipService.ToolTip="Forward">
-                    <SymbolIcon Symbol="Forward" />
-                </Button>
+    <Grid x:Name="Shell" Background="{ThemeResource FocusShellBrush}"
+          RowDefinitions="Auto,Auto,*,Auto" Loaded="ShellLoaded" SizeChanged="ShellSizeChanged">
+        <Grid x:Name="FocusTitleBar" Height="48" Background="{ThemeResource FocusShellBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="9" Margin="20,0,0,0"
+                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Image Width="24" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                    <Image.Source>
+                        <SvgImageSource UriSource="ms-appx:///app/favicon.svg" />
+                    </Image.Source>
+                </Image>
+                <TextBlock Text="MarkVibe" FontFamily="{StaticResource ShellTitleFontFamily}" FontSize="{StaticResource UiTextSize18}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
             </StackPanel>
-            <SelectorBar x:Name="DocumentToolbar" Grid.Column="1" HorizontalAlignment="Left"
-                         VerticalAlignment="Center" SelectionChanged="SelectView">
-                <SelectorBarItem x:Name="ReadButton" Text="Read" Tag="read" />
-                <SelectorBarItem x:Name="SourceButton" Text="Source" Tag="source" />
-                <SelectorBarItem x:Name="SplitButton" Text="Split" Tag="split" />
-                <SelectorBarItem x:Name="MapButton" Text="Map" Tag="map" />
-            </SelectorBar>
-            <CommandBar x:Name="Header" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
-                        DefaultLabelPosition="Right" OverflowButtonVisibility="Auto" Background="Transparent">
-                <AppBarButton x:Name="OpenFileButton" Label="Open file" Icon="OpenFile" Click="OpenFile" />
-                <AppBarButton x:Name="OpenFolderButton" Label="Open folder" Icon="Folder" Click="OpenFolder" />
-                <AppBarButton x:Name="FindButton" Label="Find" Icon="Find" Click="OpenFind" LabelPosition="Collapsed" />
-                <AppBarButton x:Name="SettingsButton" Label="Settings" Icon="Setting" Click="ShowSettings" LabelPosition="Collapsed" />
-                <AppBarButton x:Name="ShellMenuButton" Label="More commands" Icon="More" LabelPosition="Collapsed">
-                    <AppBarButton.Flyout>
-                        <MenuFlyout x:Name="ShellMenu" Placement="BottomEdgeAlignedRight">
-                            <MenuFlyoutItem x:Name="RecentButton" Text="Recent" Click="ShowRecent" />
-                            <MenuFlyoutItem x:Name="ExportButton" Text="Export" Click="ShowExport" />
-                            <MenuFlyoutItem x:Name="AiButton" Text="Open assistant" Click="ToggleAi" />
-                            <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="AboutButton" Text="About MarkVibe" Click="ShowAbout" />
-                        </MenuFlyout>
-                    </AppBarButton.Flyout>
-                </AppBarButton>
-            </CommandBar>
         </Grid>
-        <Grid x:Name="WorkArea" Grid.Row="1">
+        <local:WindowsSegmentedSelector x:Name="ViewSelection" Grid.Row="1" Canvas.ZIndex="1"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Margin="2,4" LayoutUpdated="ViewSelectionLayoutUpdated">
+            <local:WindowsSegmentedSelector.Selector>
+                <SelectorBar x:Name="DocumentToolbar" SelectionChanged="SelectView">
+                    <SelectorBarItem x:Name="ReadButton" Text="Read" Tag="read" FontSize="{StaticResource UiTextSize16}" />
+                    <SelectorBarItem x:Name="SourceButton" Text="Source" Tag="source" FontSize="{StaticResource UiTextSize16}" />
+                    <SelectorBarItem x:Name="SplitButton" Text="Split" Tag="split" FontSize="{StaticResource UiTextSize16}" />
+                    <SelectorBarItem x:Name="MapButton" Text="Map" Tag="map" FontSize="{StaticResource UiTextSize16}" />
+                </SelectorBar>
+            </local:WindowsSegmentedSelector.Selector>
+        </local:WindowsSegmentedSelector>
+        <Grid x:Name="WorkArea" Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SidebarColumn" Width="0" />
+                <ColumnDefinition Width="56" />
+                <ColumnDefinition x:Name="NavigationColumn" Width="0" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="AiColumn" Width="0" />
             </Grid.ColumnDefinitions>
-            <Border x:Name="Sidebar" Background="Transparent" Visibility="Collapsed">
+            <Border Background="{ThemeResource FocusRailBackgroundBrush}"
+                    BorderThickness="0,0,1,0" BorderBrush="{ThemeResource FocusDividerBrush}">
+                <Grid RowDefinitions="*,Auto" Padding="4,8">
+                    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollMode="Auto" VerticalScrollBarVisibility="Hidden" IsTabStop="False">
+                        <StackPanel Spacing="4">
+                            <Button x:Name="OpenMenuButton" Style="{StaticResource RailButtonStyle}">
+                                <SymbolIcon Symbol="Folder" />
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="OpenMenu" Placement="RightEdgeAlignedTop">
+                                        <MenuFlyoutItem x:Name="OpenFileButton" Text="Open file" Click="OpenFile">
+                                            <MenuFlyoutItem.Icon><SymbolIcon Symbol="OpenFile" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="OpenFolderButton" Text="Open folder" Click="OpenFolder">
+                                            <MenuFlyoutItem.Icon><SymbolIcon Symbol="Folder" /></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                            <ToggleButton x:Name="RailPagesButton" Style="{StaticResource RailToggleButtonStyle}" Checked="TogglePages" Unchecked="TogglePages">
+                                <FontIcon Glyph="&#xE8A5;" FontSize="{StaticResource UiIconSize16}" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="RailOutlineButton" Style="{StaticResource RailToggleButtonStyle}" Checked="ToggleOutline" Unchecked="ToggleOutline">
+                                <FontIcon Glyph="&#xE8FD;" FontSize="{StaticResource UiIconSize16}" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="FindButton" Style="{StaticResource RailToggleButtonStyle}"
+                                          Checked="ToggleFind" Unchecked="ToggleFind">
+                                <SymbolIcon Symbol="Find" />
+                            </ToggleButton>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="1" Spacing="4">
+                        <Button x:Name="ShellMenuButton" Style="{StaticResource RailButtonStyle}">
+                            <SymbolIcon Symbol="More" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="ShellMenu" Placement="Right" Opening="PopulateShellMenu">
+                                    <MenuFlyoutItem x:Name="BackButton" Text="Back" Click="Back" IsEnabled="False">
+                                        <MenuFlyoutItem.Icon><SymbolIcon Symbol="Back" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem x:Name="ForwardButton" Text="Forward" Click="Forward" IsEnabled="False">
+                                        <MenuFlyoutItem.Icon><SymbolIcon Symbol="Forward" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutSubItem x:Name="RecentButton" Text="Recent" />
+                                    <MenuFlyoutSubItem x:Name="ExportButton" Text="Export" />
+                                    <MenuFlyoutItem x:Name="AiButton" Text="Open assistant" Click="ToggleAi" KeyboardAcceleratorTextOverride="Ctrl+I" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button x:Name="SettingsButton" Style="{StaticResource RailButtonStyle}" Click="ShowSettings"
+                                AutomationProperties.AutomationId="RailSettings">
+                            <SymbolIcon Symbol="Setting" />
+                        </Button>
+                        <Button x:Name="AboutButton" Style="{StaticResource RailButtonStyle}" Click="ShowAbout"
+                                AutomationProperties.AutomationId="RailAbout">
+                            <FontIcon Glyph="&#xE946;" FontSize="{StaticResource UiIconSize20}" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border x:Name="FindPane" Grid.Column="1"
+                    Background="{ThemeResource FocusRailBackgroundBrush}"
+                    BorderThickness="0,0,1,0" BorderBrush="{ThemeResource FocusDividerBrush}"
+                    Visibility="Collapsed">
+                <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="12,10,12,8" RowSpacing="8">
+                    <local:WindowsPanelHeader ColumnGap="6">
+                        <local:WindowsPanelHeader.Heading>
+                            <TextBlock x:Name="FindTitle" Text="Find in document" FontSize="{StaticResource UiTextSize16}" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                        </local:WindowsPanelHeader.Heading>
+                        <local:WindowsPanelHeader.DismissButton>
+                            <Button x:Name="FindCloseButton" Style="{StaticResource FocusHeaderButtonStyle}" Click="CloseFind">
+                                <FontIcon Glyph="&#xE711;" FontSize="{StaticResource UiIconSize12}" />
+                            </Button>
+                        </local:WindowsPanelHeader.DismissButton>
+                    </local:WindowsPanelHeader>
+                    <local:WindowsSearchField Grid.Row="1">
+                        <local:WindowsSearchField.Editor>
+                            <TextBox x:Name="FindQuery" MaxLength="256" Padding="30,5,8,5" TextChanged="FindQueryChanged"
+                                     KeyDown="FindKeyDown" AutomationProperties.AutomationId="FindQuery" />
+                        </local:WindowsSearchField.Editor>
+                    </local:WindowsSearchField>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="2">
+                        <TextBlock x:Name="FindCount" VerticalAlignment="Center" FontSize="{StaticResource UiTextSize14}"
+                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="FindPreviousButton" Grid.Column="1" Click="FindPrevious"
+                                Style="{StaticResource SubtleButtonStyle}" Padding="6" Width="34" Height="32"
+                                BorderBrush="{ThemeResource FocusDividerBrush}" BorderThickness="1" IsEnabled="False">
+                            <FontIcon Glyph="&#xE70E;" FontSize="{StaticResource UiIconSize12}" />
+                        </Button>
+                        <Button x:Name="FindNextButton" Grid.Column="2" Click="FindNext"
+                                Style="{StaticResource SubtleButtonStyle}" Padding="6" Width="34" Height="32"
+                                BorderBrush="{ThemeResource FocusDividerBrush}" BorderThickness="1" IsEnabled="False">
+                            <FontIcon Glyph="&#xE70D;" FontSize="{StaticResource UiIconSize12}" />
+                        </Button>
+                    </Grid>
+                    <ListView x:Name="FindResults" Grid.Row="3" SelectionMode="Single"
+                              SelectionChanged="FindMatchSelected" IsItemClickEnabled="True" ItemClick="FindMatchClicked"
+                              HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                    <TextBlock x:Name="FindEmpty" Grid.Row="3" Margin="16,0" FontSize="{StaticResource UiTextSize14}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </Border>
+            <Border x:Name="Sidebar" Grid.Column="1"
+                    Background="{ThemeResource FocusRailBackgroundBrush}"
+                    BorderThickness="0,0,1,0" BorderBrush="{ThemeResource FocusDividerBrush}"
+                    Visibility="Collapsed">
                 <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="10" RowSpacing="8">
                     <StackPanel>
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
@@ -68,7 +161,7 @@ VBWR E -->
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             <Button x:Name="FolderCommandsButton" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}"
                                     Width="32" Height="32" Padding="4" AutomationProperties.Name="Folder commands" IsEnabled="False">
-                                <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource UiIconSize14}" />
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="FolderCommandsMenu" Placement="BottomEdgeAlignedRight">
                                         <MenuFlyoutItem x:Name="GoUpFolderMenuItem" Text="Go up one folder" Click="OpenParent" />
@@ -80,157 +173,142 @@ VBWR E -->
                         <TextBlock x:Name="WorkspaceNamesWarning" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                                    AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
-                    <SelectorBar x:Name="SidebarTabs" Grid.Row="1" HorizontalAlignment="Left"
-                                 SelectionChanged="SelectNavigationMode">
-                        <SelectorBarItem x:Name="PagesButton" Text="Pages" Tag="pages" IsSelected="True" />
-                        <SelectorBarItem x:Name="OutlineButton" Text="Outline" Tag="outline" />
-                    </SelectorBar>
+                    <local:WindowsSegmentedSelector x:Name="NavigationSelection" Grid.Row="1"
+                                                    HorizontalAlignment="Stretch" EqualSegments="True">
+                        <local:WindowsSegmentedSelector.Selector>
+                            <SelectorBar x:Name="SidebarTabs" SelectionChanged="SelectNavigationMode">
+                                <SelectorBarItem x:Name="PagesButton" Text="Pages" Tag="pages" IsSelected="True" />
+                                <SelectorBarItem x:Name="OutlineButton" Text="Outline" Tag="outline" />
+                            </SelectorBar>
+                        </local:WindowsSegmentedSelector.Selector>
+                    </local:WindowsSegmentedSelector>
                     <StackPanel x:Name="PagesSearchPanel" Grid.Row="2" Spacing="4">
-                        <Grid>
-                            <TextBox x:Name="PagesSearchBox" IsEnabled="False" TextChanged="PagesSearchChanged"
-                                     GotFocus="PagesSearchFocusChanged" LostFocus="PagesSearchFocusChanged"
-                                     AutomationProperties.AutomationId="PagesSearchBox" AutomationProperties.Name="Search document contents" />
-                            <FontIcon x:Name="PagesSearchWatermark" Glyph="&#xE721;" FontSize="14" Margin="12,0"
-                                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False"
-                                      AutomationProperties.AccessibilityView="Raw" />
-                        </Grid>
+                        <local:WindowsSearchField LensInset="12" LensSize="14" ShowLensOnlyWhenIdle="True">
+                            <local:WindowsSearchField.Editor>
+                                <TextBox x:Name="PagesSearchBox" IsEnabled="False" TextChanged="PagesSearchChanged"
+                                         AutomationProperties.AutomationId="PagesSearchBox" AutomationProperties.Name="Search document contents" />
+                            </local:WindowsSearchField.Editor>
+                        </local:WindowsSearchField>
                         <ProgressBar x:Name="PagesSearchProgress" Visibility="Collapsed"
                                      AutomationProperties.AutomationId="PagesSearchProgress" AutomationProperties.Name="Search progress" />
                         <TextBlock x:Name="PagesSearchStatus" Visibility="Collapsed" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="PagesSearchStatus" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
-                    <StackPanel x:Name="OutlineFindPanel" Grid.Row="2" Visibility="Collapsed" Spacing="4">
-                        <TextBox x:Name="OutlineFindQuery" PlaceholderText="Find in document" MaxLength="256"
-                                 TextChanged="OutlineFindQueryChanged" KeyDown="FindKeyDown" />
-                        <Grid x:Name="OutlineFindActions" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto">
-                            <TextBlock x:Name="OutlineFindCount" VerticalAlignment="Center" Margin="4,0"
-                                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-                            <Button x:Name="OutlinePrevious" Grid.Column="1" Click="FindPrevious" Style="{StaticResource SubtleButtonStyle}">
-                                <FontIcon Glyph="&#xE70E;" FontSize="14" />
-                            </Button>
-                            <Button x:Name="OutlineNext" Grid.Column="2" Click="FindNext" Style="{StaticResource SubtleButtonStyle}">
-                                <FontIcon Glyph="&#xE70D;" FontSize="14" />
-                            </Button>
-                        </Grid>
-                    </StackPanel>
-                    <ListView x:Name="OutlineFindResults" Grid.Row="3" Visibility="Collapsed"
-                              SelectionChanged="OutlineMatchSelected" IsItemClickEnabled="True" ItemClick="OutlineMatchClicked"
-                              HorizontalContentAlignment="Stretch"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                     <TreeView x:Name="NavigationTree" Grid.Row="3" ItemInvoked="ActivateTreeItem"
                               ContextRequested="TreeContextRequested" SelectionMode="Single"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Workspace documents">
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Workspace documents"
+                              ItemContainerStyle="{StaticResource WorkspaceTreeItemStyle}">
                         <TreeView.ItemTemplate>
                             <DataTemplate x:DataType="TreeViewNode">
                                 <ContentPresenter Content="{x:Bind Content}" HorizontalContentAlignment="Stretch"
                                                   Loaded="NavigationPresenterLoaded" DataContextChanged="NavigationPresenterContextChanged" />
                             </DataTemplate>
                         </TreeView.ItemTemplate>
-                        <TreeView.ItemContainerStyle>
-                            <Style TargetType="TreeViewItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            </Style>
-                        </TreeView.ItemContainerStyle>
                     </TreeView>
                 </Grid>
             </Border>
-            <Grid x:Name="DocumentArea" Grid.Column="1" RowDefinitions="Auto,*">
-                <Border x:Name="FindBar" Grid.Row="0" Padding="8" Visibility="Collapsed" Background="{ThemeResource LayerFillColorDefaultBrush}">
-                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
-                        <TextBox x:Name="FindQuery" PlaceholderText="Find in document" TextChanged="FindQueryChanged" KeyDown="FindKeyDown" AutomationProperties.Name="Find in document" />
-                        <TextBlock x:Name="FindCount" Grid.Column="1" VerticalAlignment="Center" />
-                        <Button x:Name="FindPreviousButton" Grid.Column="2" Content="↑" Click="FindPrevious" AutomationProperties.Name="Previous match" />
-                        <Button x:Name="FindNextButton" Grid.Column="3" Content="↓" Click="FindNext" AutomationProperties.Name="Next match" />
-                        <Button x:Name="FindCloseButton" Grid.Column="4" Content="×" Click="CloseFind" AutomationProperties.Name="Close find" />
-                    </Grid>
-                </Border>
+            <Grid x:Name="DocumentArea" Grid.Column="2" RowDefinitions="Auto,*">
+                <Grid x:Name="SplitLabels" Visibility="Collapsed" Height="32"
+                      Background="{ThemeResource FocusRailBackgroundBrush}"
+                      BorderBrush="{ThemeResource FocusDividerBrush}" BorderThickness="0,0,0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="SplitSourceLabelColumn" Width="1*" />
+                        <ColumnDefinition x:Name="SplitReaderLabelColumn" Width="1*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SplitSourceLabel" Margin="16,0" FontSize="{StaticResource UiTextSize13}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                    <Border Grid.Column="1" BorderBrush="{ThemeResource FocusDividerBrush}" BorderThickness="1,0,0,0">
+                        <TextBlock x:Name="SplitPreviewLabel" Margin="16,0" FontSize="{StaticResource UiTextSize13}" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                    </Border>
+                </Grid>
                 <Grid x:Name="Viewport" Grid.Row="1">
-                    <Grid x:Name="ReaderSlot" />
+                    <Grid x:Name="ReaderViewport" />
                     <Grid x:Name="SplitChrome" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition x:Name="SplitSourceColumn" Width="1*" />
                             <ColumnDefinition x:Name="SplitReaderColumn" Width="1*" />
                         </Grid.ColumnDefinitions>
                         <Thumb x:Name="SplitGrip" Grid.Column="1" Style="{StaticResource PaneResizeGripStyle}" HorizontalAlignment="Left" Margin="-3,0,0,0"
-                               DragDelta="DragSplit" DragCompleted="FinishSplitDrag"
-                               KeyDown="ResizePaneByKey" AutomationProperties.Name="Resize source and reader" />
+                               AutomationProperties.Name="Resize source and reader" />
                     </Grid>
                     <Grid x:Name="MapSlot" Visibility="Collapsed" />
                     <ScrollViewer x:Name="Welcome" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
                                   VerticalContentAlignment="Stretch" IsTabStop="False">
                         <Grid Padding="20,24">
-                            <StackPanel MaxWidth="360" VerticalAlignment="Center" Spacing="20">
-                                <StackPanel Spacing="4">
-                                    <Image Width="112" Height="112" AutomationProperties.AccessibilityView="Raw"
-                                           IsHitTestVisible="False">
-                                        <Image.Source>
-                                            <SvgImageSource UriSource="ms-appx:///app/favicon.svg" />
-                                        </Image.Source>
-                                    </Image>
-                                    <TextBlock x:Name="WelcomeTitle" Text="Your Markdown workspace"
-                                               Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
-                                               TextAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
-                                </StackPanel>
-                                <StackPanel Spacing="8">
-                                    <Button x:Name="WelcomeOpenFile" Click="OpenFile" Style="{StaticResource AccentButtonStyle}"
-                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                            Padding="16,12" AutomationProperties.AutomationId="WelcomeOpenFile">
-                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                            <SymbolIcon Symbol="OpenFile" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock x:Name="WelcomeFileLabel" Text="Open file" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                                <TextBlock Text=".md, .markdown, .mdown" FontSize="12" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
-                                        </Grid>
-                                    </Button>
-                                    <Button x:Name="WelcomeOpenFolder" Click="OpenFolder"
-                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                            Padding="16,12" AutomationProperties.AutomationId="WelcomeOpenFolder">
-                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                            <SymbolIcon Symbol="Folder" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock x:Name="WelcomeFolderLabel" Text="Browse folder" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                                <TextBlock x:Name="WelcomeFolderDetail" Text="Explore documents and subfolders"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
-                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" />
-                                        </Grid>
-                                    </Button>
-                                </StackPanel>
+                            <StackPanel MaxWidth="466" VerticalAlignment="Center" Spacing="16">
+                                <Button x:Name="WelcomeOpenFile" Click="OpenFile" Style="{StaticResource WelcomePrimaryActionStyle}"
+                                        AutomationProperties.AutomationId="WelcomeOpenFile">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
+                                        <FontIcon Glyph="&#xE8E5;" FontSize="{StaticResource UiIconSize30}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock x:Name="WelcomeFileLabel" Text="Open file" FontSize="{StaticResource UiTextSize24}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text=".md, .markdown, .mdown" FontSize="{StaticResource UiTextSize16}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="WelcomeOpenFolder" Click="OpenFolder" Style="{StaticResource WelcomeActionStyle}"
+                                        AutomationProperties.AutomationId="WelcomeOpenFolder">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
+                                        <FontIcon Glyph="&#xE8B7;" FontSize="{StaticResource UiIconSize30}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock x:Name="WelcomeFolderLabel" Grid.Column="1" Text="Open folder"
+                                                   VerticalAlignment="Center" FontSize="{StaticResource UiTextSize24}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Button>
                                 <HyperlinkButton x:Name="ResumeButton" Content="Reopen last workspace" Click="ResumeWorkspace"
                                                  HorizontalAlignment="Center" Visibility="Collapsed" />
                             </StackPanel>
                         </Grid>
                     </ScrollViewer>
-                    <Border x:Name="PreviewOverlay" Visibility="Collapsed" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderThickness="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                        <Grid RowDefinitions="Auto,*">
-                            <CommandBar DefaultLabelPosition="Right">
-                                <CommandBar.Content>
-                                    <TextBlock x:Name="PreviewTitle" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                </CommandBar.Content>
-                                <AppBarButton x:Name="PreviewBackButton" Label="Back" Icon="Back" Click="PreviewBack" />
-                                <AppBarButton x:Name="PreviewOpenButton" Label="Open document" Icon="OpenFile" Click="OpenPreviewDocument" />
-                                <AppBarButton x:Name="PreviewCloseButton" Label="Close" Icon="Cancel" Click="ClosePreview" />
-                            </CommandBar>
-                            <Grid x:Name="PreviewSlot" Grid.Row="1" />
-                        </Grid>
+                    <Border x:Name="PreviewOverlay" Visibility="Collapsed">
+                        <local:WindowsDocumentPreviewFrame>
+                            <local:WindowsDocumentPreviewFrame.Header>
+                                <local:WindowsPanelHeader ColumnGap="4" HeaderPadding="10,4,6,4">
+                                    <local:WindowsPanelHeader.Heading>
+                                        <TextBlock x:Name="PreviewTitle" FontSize="{StaticResource UiTextSize13}" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </local:WindowsPanelHeader.Heading>
+                                    <local:WindowsPanelHeader.Actions>
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Button x:Name="PreviewBackButton" Click="PreviewBack"
+                                                    Style="{StaticResource FocusHeaderButtonStyle}">
+                                                <FontIcon Glyph="&#xE72B;" FontSize="{StaticResource UiIconSize13}" />
+                                            </Button>
+                                            <Button x:Name="PreviewOpenButton" Click="OpenPreviewDocument"
+                                                    Style="{StaticResource FocusHeaderButtonStyle}">
+                                                <FontIcon Glyph="&#xE8E5;" FontSize="{StaticResource UiIconSize14}" />
+                                            </Button>
+                                        </StackPanel>
+                                    </local:WindowsPanelHeader.Actions>
+                                    <local:WindowsPanelHeader.DismissButton>
+                                        <Button x:Name="PreviewCloseButton" Click="ClosePreview"
+                                                Style="{StaticResource FocusHeaderButtonStyle}">
+                                            <FontIcon Glyph="&#xE711;" FontSize="{StaticResource UiIconSize13}" />
+                                        </Button>
+                                    </local:WindowsPanelHeader.DismissButton>
+                                </local:WindowsPanelHeader>
+                            </local:WindowsDocumentPreviewFrame.Header>
+                            <local:WindowsDocumentPreviewFrame.Body>
+                                <Grid x:Name="PreviewViewport" />
+                            </local:WindowsDocumentPreviewFrame.Body>
+                        </local:WindowsDocumentPreviewFrame>
                     </Border>
                 </Grid>
             </Grid>
-            <Grid x:Name="AiSlot" Grid.Column="2" Visibility="Collapsed" />
-            <Thumb x:Name="SidebarGrip" Grid.Column="0" Style="{StaticResource PaneResizeGripStyle}" HorizontalAlignment="Right" Margin="0,0,-3,0" Visibility="Collapsed"
-                   DragDelta="DragSidebar" DragCompleted="FinishSidebarDrag" KeyDown="ResizePaneByKey" AutomationProperties.Name="Resize sidebar" />
-            <Thumb x:Name="AiGrip" Grid.Column="2" Style="{StaticResource PaneResizeGripStyle}" HorizontalAlignment="Left" Margin="-3,0,0,0"
-                   DragDelta="DragAi" DragCompleted="FinishAiDrag" KeyDown="ResizePaneByKey" AutomationProperties.Name="Resize assistant" />
+            <Grid x:Name="AiSlot" Grid.Column="3" Visibility="Collapsed" Background="{ThemeResource AssistantPaneBackgroundBrush}" />
+            <Line Grid.Column="3" Y2="1" Style="{StaticResource AssistantPaneBoundaryStyle}"
+                  Visibility="{Binding Visibility, ElementName=AiGrip}" AutomationProperties.AccessibilityView="Raw" />
+            <Thumb x:Name="AiGrip" Grid.Column="3" Style="{StaticResource PaneResizeGripStyle}" HorizontalAlignment="Left" Margin="-3,0,0,0"
+                   Visibility="Collapsed" AutomationProperties.Name="Resize assistant" />
         </Grid>
-        <Grid x:Name="StatusBar" Grid.Row="2" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="12,3"
-              Background="Transparent">
-            <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-            <Grid x:Name="FooterSlot" Grid.Column="1" />
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="12,3"
+              Background="{ThemeResource TransparentSurfaceBrush}" BorderBrush="{ThemeResource FocusDividerBrush}" BorderThickness="0,1,0,0">
+            <Grid x:Name="BreadcrumbSlot" />
+            <Grid x:Name="FooterSlot" Grid.Column="1" VerticalAlignment="Center" />
         </Grid>
+        <InfoBar x:Name="WindowToast" Grid.Row="2" Canvas.ZIndex="20" Margin="16" MaxWidth="520"
+                 HorizontalAlignment="Center" VerticalAlignment="Bottom" IsClosable="True"
+                 AutomationProperties.AutomationId="DesktopToast" AutomationProperties.LiveSetting="Polite" />
     </Grid>
 </Window>

@@ -25,16 +25,25 @@ using MarkVibe.Core;
 namespace MarkVibe.Windows;
 
 /// <summary>Tests desktop credentials with a bounded OpenAI reply and persists them in the Windows user environment.</summary>
-internal static class OpenAiKeySettings
+internal sealed class OpenAiKeySettings(HttpClient transport)
 {
     private const string EnvironmentVariableName = "OPENAI_API_KEY";
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
-    {
-        Timeout = Timeout.InfiniteTimeSpan
-    };
 
-    /// <summary>Reports whether a user environment key exists without exposing its value to the WebView.</summary>
-    public static OpenAiKeyStatus Status()
+    /// <summary>Returns the configured OpenAI key only to a native request.</summary>
+    internal string RequireSavedKey()
+    {
+        try
+        {
+            return OpenAiKeyRules.Normalize(ReadKey());
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            throw new WorkspaceException("openai-storage", "The OpenAI key could not be read. Open Settings and validate it again.");
+        }
+    }
+
+    /// <summary>Reports whether OpenAI has an environment key without exposing its value to the WebView.</summary>
+    public OpenAiKeyStatus Status()
     {
         try
         {
@@ -47,7 +56,7 @@ internal static class OpenAiKeySettings
     }
 
     /// <summary>Validates and saves an explicitly supplied candidate through the diagnostic Responses request.</summary>
-    public static async Task<OpenAiKeyStatus> ValidateAndSaveAsync(string apiKey, CancellationToken cancellationToken)
+    public async Task<OpenAiKeyStatus> ValidateAndSaveAsync(string apiKey, CancellationToken cancellationToken)
     {
         var candidate = OpenAiKeyRules.Normalize(apiKey);
         await ProbeAsync(candidate, OpenAiKeyRules.DiagnosticPrompt, cancellationToken);
@@ -55,8 +64,8 @@ internal static class OpenAiKeySettings
     }
 
     /// <summary>Returns one real assistant reply. A successful check with a saved key performs no write.</summary>
-    public static Task<string> ProbeAsync(string? candidate, string prompt, CancellationToken cancellationToken) =>
-        ProbeAsync(Client, candidate, prompt, ReadKey, SaveKey, cancellationToken);
+    public Task<string> ProbeAsync(string? candidate, string prompt, CancellationToken cancellationToken) =>
+        ProbeAsync(transport, candidate, prompt, ReadKey, SaveKey, cancellationToken);
 
     /// <summary>Runs the same diagnostic using an injected transport and credential store for synthetic checks.</summary>
     internal static async Task<string> ProbeAsync(HttpClient client, string? candidate, string prompt,
@@ -156,8 +165,28 @@ internal static class OpenAiKeySettings
         return length <= limit ? JsonDocument.Parse(buffer.AsMemory(0, length), new() { MaxDepth = 24 }) : null;
     }
 
-    /// <summary>Reads the user-scoped key without exposing it to the web renderer.</summary>
-    private static string? ReadKey() => Environment.GetEnvironmentVariable(EnvironmentVariableName, EnvironmentVariableTarget.User);
+    /// <summary>Prefers the user's persisted key, then the launch environment and finally the Windows machine setting.</summary>
+    private static string? ReadKey()
+    {
+        var inherited = Environment.GetEnvironmentVariable(EnvironmentVariableName);
+        try
+        {
+            var userKey = Environment.GetEnvironmentVariable(EnvironmentVariableName, EnvironmentVariableTarget.User);
+            if (!string.IsNullOrWhiteSpace(userKey))
+            {
+                return userKey;
+            }
+        }
+        catch (Exception error) when (!string.IsNullOrWhiteSpace(inherited) &&
+            error is System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            // An inherited key remains usable when Windows denies access to the user's stored environment.
+            return inherited;
+        }
+
+        return !string.IsNullOrWhiteSpace(inherited) ? inherited
+            : Environment.GetEnvironmentVariable(EnvironmentVariableName, EnvironmentVariableTarget.Machine);
+    }
 
     /// <summary>Replaces the credential in the Windows user environment without copying it to the process environment.</summary>
     private static void SaveKey(string key) => Environment.SetEnvironmentVariable(EnvironmentVariableName, key, EnvironmentVariableTarget.User);

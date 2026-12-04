@@ -4,8 +4,8 @@
 
 # MarkVibe visual assets
 
-The chosen sidebar is [proposal 2: segmented tabs](sidebar/02-segmented-tabs.png).
-The four proposals are design references, not screenshots of a running build.
+Use the [Focus UI reference](focus/README.md) for current screens, dialogs and viewer controls.
+The [segmented sidebar proposal](sidebar/02-segmented-tabs.png) records the earlier navigation study.
 
 Thirteen standalone transparent app-bar icons and the About hero were created
 with the built-in `image_gen.imagegen` tool. Exact prompts and reference roles

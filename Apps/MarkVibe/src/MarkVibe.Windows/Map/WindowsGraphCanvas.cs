@@ -33,7 +33,7 @@ using static MarkVibe.Core.UiStrings;
 
 namespace MarkVibe.Windows;
 
-/// <summary>Draws the visible map on a single Win2D surface and owns pointer previews and camera geometry.</summary>
+/// <summary>Draws the native graph and its overview and owns their shared input and camera geometry.</summary>
 internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
 {
     private readonly MapPerformanceProbe? _performance = MapPerformanceProbe.Create();
@@ -54,40 +54,75 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     private static readonly Vector2 CoordinateLimit = new((float)MapLayoutCodec.MaximumCoordinate);
     private static readonly Vector2 MinimumCard = new(MapLayoutCodec.MinimumCardWidth, MapLayoutCodec.MinimumCardHeight);
     private static readonly Vector2 MaximumCard = new(MapLayoutCodec.MaximumCardWidth, MapLayoutCodec.MaximumCardHeight);
+    private static readonly Vector2 MinimapSize = new(154, 94);
+    private const float MinimapMargin = 18;
     private readonly CanvasControl _surface = new() { ClearColor = Microsoft.UI.Colors.Transparent };
     private readonly Border _canvasWash = new() { IsHitTestVisible = false };
-    private readonly Button _readHere = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
+    private readonly CanvasControl _minimapInk = new() { ClearColor = Microsoft.UI.Colors.Transparent };
+    private readonly Border _minimapFrame = new()
+    {
+        Width = MinimapSize.X, Height = MinimapSize.Y, Margin = new Thickness(0, 0, MinimapMargin, MinimapMargin),
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        Visibility = Visibility.Collapsed, IsHitTestVisible = false
+    };
+    private readonly WindowsViewerGlass _minimapGlass;
+    private (Bounds Graph, Bounds Visible, bool AllVisible) _minimapView;
+    private Color _minimapText;
+    private Color _minimapAccent;
+    private readonly Button _readHere = new() { Style = (Style)Application.Current.Resources["SubtleButtonStyle"] };
+    private readonly Border _readHereFrame = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed
+    };
     private readonly TranslateTransform _readHerePosition = new();
     private readonly TextBlock _linkDetails = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TranslateTransform _linkTipPosition = new();
     private readonly Border _linkTip = new()
     {
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed,
-        IsHitTestVisible = false, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1),
+        IsHitTestVisible = false, Padding = new Thickness(10, 7, 10, 7)
     };
     private readonly CanvasTextFormat _titleFormat = new()
     {
-        FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.Light, WordWrapping = CanvasWordWrapping.Wrap,
+        FontFamily = WindowsThemeResources.Family("SharedTextFontFamily"),
+        FontSize = (float)WindowsThemeResources.Size("UiTextSize16"), FontWeight = Microsoft.UI.Text.FontWeights.Light, WordWrapping = CanvasWordWrapping.Wrap,
+        Options = CanvasDrawTextOptions.Clip
+    };
+    private readonly CanvasTextFormat _focusTitleFormat = new()
+    {
+        FontSize = (float)WindowsThemeResources.Size("UiTextSize19"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        VerticalAlignment = CanvasVerticalAlignment.Center, WordWrapping = CanvasWordWrapping.NoWrap,
+        TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis,
         Options = CanvasDrawTextOptions.Clip
     };
     private readonly CanvasTextFormat _detailFormat = new()
     {
-        FontSize = 12.5f, WordWrapping = CanvasWordWrapping.Wrap, Options = CanvasDrawTextOptions.Clip,
+        FontSize = (float)WindowsThemeResources.Size("MapDetailTextSize"), WordWrapping = CanvasWordWrapping.Wrap, Options = CanvasDrawTextOptions.Clip,
         TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis
     };
     private readonly CanvasTextFormat _statsFormat = new()
     {
-        FontFamily = "Cascadia Mono", FontSize = 11, Options = CanvasDrawTextOptions.Clip,
+        FontFamily = WindowsThemeResources.Family("SharedMonospaceFontFamily"),
+        FontSize = (float)WindowsThemeResources.Size("UiTextSize11"), Options = CanvasDrawTextOptions.Clip,
         WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character,
         TrimmingSign = CanvasTrimmingSign.Ellipsis
     };
     private readonly CanvasTextFormat _labelFormat = new()
     {
-        FontSize = 11, Options = CanvasDrawTextOptions.Clip, WordWrapping = CanvasWordWrapping.NoWrap,
+        FontSize = (float)WindowsThemeResources.Size("UiTextSize11"),
+        Options = CanvasDrawTextOptions.Clip, WordWrapping = CanvasWordWrapping.NoWrap,
         TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis
     };
-    private readonly CanvasTextFormat _folderCountFormat = new() { FontSize = 12, HorizontalAlignment = CanvasHorizontalAlignment.Right, Options = CanvasDrawTextOptions.Clip };
-    private readonly CanvasTextFormat _iconFormat = new() { FontSize = 14, FontFamily = "Segoe Fluent Icons" };
+    private readonly CanvasTextFormat _folderCountFormat = new()
+    {
+        FontSize = (float)WindowsThemeResources.Size("UiTextSize12"),
+        HorizontalAlignment = CanvasHorizontalAlignment.Right, Options = CanvasDrawTextOptions.Clip
+    };
+    private readonly CanvasTextFormat _iconFormat = new()
+    {
+        FontSize = (float)WindowsThemeResources.Size("UiIconSize14"),
+        FontFamily = WindowsThemeResources.Family("SharedIconFontFamily")
+    };
     private readonly string _defaultGraphFont;
     private readonly CanvasStrokeStyle _dashed = new() { DashStyle = CanvasDashStyle.Dash };
     private readonly CanvasStrokeStyle _dotted = new() { DashStyle = CanvasDashStyle.Dot };
@@ -116,6 +151,8 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     private readonly Dictionary<(string Icon, Color Color), RenderedIcon> _icons = [];
     private readonly Dictionary<Color, CanvasRadialGradientBrush> _lights = [];
     private CanvasLinearGradientBrush? _cardSheen;
+    private CanvasRenderTarget? _focusDotTile;
+    private CanvasImageBrush? _focusDots;
     private bool _highContrast;
     private readonly DispatcherQueueTimer _effectTimer;
     private readonly DispatcherQueueTimer _pointerTipTimer;
@@ -127,13 +164,17 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     private IReadOnlyList<(string Path, Rect Box)> _labels = [];
     private IReadOnlyList<(string Path, Rect Box)> _folderLabels = [];
     private Vector2 _translation;
+    private const float MinimumZoom = .001f;
+    private const float MaximumZoom = 1.8f;
+    private const float ZoomStep = 1.25f;
     private float _scale = 1;
     private float _toolbarInset;
     private Bounds? _toolbarOcclusion;
+    private Bounds? _zoomBarOcclusion;
     private int _focusDepth;
     private bool _depth;
     private bool _advanced;
-    private bool _fitPending;
+    private FitExtent? _pendingFit;
     private bool _disposed;
     private MapCamera? _pendingCamera;
     private CameraTransition? _cameraTransition;
@@ -185,7 +226,19 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     public event Action<string, Point>? ContextMenu;
     public event Action? ViewportDrawn;
 
-    /// <summary>Attaches one draw surface and listens only for viewport changes and native input.</summary>
+    /// <summary>Reports the zoom ratio as a percentage of the logical canvas.</summary>
+    public double ZoomPercentage => _scale * 100d;
+
+    /// <summary>Indicates when the camera can scale in response to the zoom bar.</summary>
+    public bool CanAdjustZoom => _map != null && !IsArranging && Viewport.X > 60 && UsableHeight > 60;
+
+    /// <summary>Indicates that the current graph can zoom farther out.</summary>
+    public bool CanZoomOut => CanAdjustZoom && _scale > MinimumZoom;
+
+    /// <summary>Indicates that the current graph can zoom farther in.</summary>
+    public bool CanZoomIn => CanAdjustZoom && _scale < MaximumZoom;
+
+    /// <summary>Layers the overview ink over its acrylic backing while routing gestures through the graph.</summary>
     public WindowsGraphCanvas()
     {
         _defaultGraphFont = _titleFormat.FontFamily;
@@ -194,17 +247,25 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         AutomationProperties.SetHelpText(this, T("Use Tab and Shift+Tab to focus map items. Page Up and Page Down focus documents. Add Shift for connections or Control for folders. Space selects, and Enter opens. R focuses the resize grip and M focuses the minimap."));
         Children.Add(_canvasWash);
         Children.Add(_surface);
+        _minimapFrame.Child = _minimapInk;
+        AutomationProperties.SetAccessibilityView(_minimapFrame, AccessibilityView.Raw);
+        _minimapGlass = WindowsViewerGlass.Attach(_minimapFrame, _surface);
+        _minimapInk.Draw += DrawMinimap;
+        Children.Add(_minimapFrame);
         _readHere.Content = T("Read here");
         ToolTipService.SetToolTip(_readHere, T("Read here"));
-        _readHere.RenderTransform = _readHerePosition;
+        _readHereFrame.RenderTransform = _readHerePosition;
+        _readHereFrame.Child = _readHere;
+        WindowsViewerGlass.Attach(_readHereFrame, _surface);
         _readHere.Click += (_, _) => OpenSelectedPreview();
-        _readHere.SizeChanged += (_, _) => _surface.Invalidate();
-        Children.Add(_readHere);
+        _readHereFrame.SizeChanged += (_, _) => _surface.Invalidate();
+        Children.Add(_readHereFrame);
 
         _linkTip.Child = _linkDetails;
         _linkTip.RenderTransform = _linkTipPosition;
         _linkTip.SizeChanged += (_, _) => _surface.Invalidate();
         AutomationProperties.SetAccessibilityView(_linkTip, AccessibilityView.Raw);
+        WindowsViewerGlass.Attach(_linkTip, _surface);
         Children.Add(_linkTip);
         _surface.Draw += Draw;
         _surface.CreateResources += (_, _) => ReleaseDrawingResources();
@@ -244,10 +305,13 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         _palette = palette;
         Background = background;
         _highContrast = new AccessibilitySettings().HighContrast;
+        _minimapText = _highContrast ? new UISettings().GetColorValue(UIColorType.Foreground) : palette.DetailText;
+        _minimapAccent = _highContrast ? _minimapText : palette.Accent;
         _cardSheen?.Dispose();
         _cardSheen = null;
         // XAML composites this stationary wash below Win2D, including when the base material is acrylic.
-        _canvasWash.Background = _highContrast ? null : new LinearGradientBrush
+        ReleaseFocusDots();
+        _canvasWash.Background = _highContrast || palette.IsFocus ? null : new LinearGradientBrush
         {
             StartPoint = new Point(0, 0), EndPoint = new Point(1, .86),
             GradientStops =
@@ -257,9 +321,6 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
                 new GradientStop { Offset = 1, Color = Alpha(palette.Accent, .18f) }
             }
         };
-        _linkTip.Background = new SolidColorBrush(palette.Panel);
-        _linkTip.BorderBrush = new SolidColorBrush(palette.Accent);
-        _linkDetails.Foreground = new SolidColorBrush(palette.CardText);
         if (previousAccent != palette.Accent && _lights.Remove(previousAccent, out var brush))
         {
             brush.Dispose();
@@ -273,10 +334,11 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         var system = family == "system";
         var display = system ? _defaultGraphFont : family;
         _titleFormat.FontFamily = display;
+        _focusTitleFormat.FontFamily = display;
         _detailFormat.FontFamily = display;
         _labelFormat.FontFamily = display;
         _folderCountFormat.FontFamily = display;
-        _statsFormat.FontFamily = system ? "Cascadia Mono" : family;
+        _statsFormat.FontFamily = system ? WindowsThemeResources.Family("SharedMonospaceFontFamily") : family;
         if (system)
         {
             _linkDetails.ClearValue(TextBlock.FontFamilyProperty);
@@ -437,6 +499,22 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         _surface.Invalidate();
     }
 
+    /// <summary>Records the floating zoom bar footprint for fitting, pointer handling and accessibility.</summary>
+    public void SetZoomBarArea(Rect covered)
+    {
+        var occlusion = covered.Width > 0 && covered.Height > 0 ? Bounds.From(covered) : (Bounds?)null;
+        if (_zoomBarOcclusion == occlusion)
+        {
+            return;
+        }
+        _zoomBarOcclusion = occlusion;
+        if (_pointer == null && IsOverToolbar(_pointerCurrent))
+        {
+            ClearPointerHover();
+        }
+        _surface.Invalidate();
+    }
+
     /// <summary>Detaches the displayed map and releases its text and gesture resources.</summary>
     public void Clear()
     {
@@ -461,6 +539,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         _relatedFocus = null;
         _depthLevels.Clear();
         Minimap = null;
+        _minimapFrame.Visibility = Visibility.Collapsed;
         _labels = [];
         _folderLabels = [];
         SetHover(null, null);
@@ -503,16 +582,16 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Stops hidden graph effects, clears pending clicks and discards transient geometry.</summary>
     public void SuspendInteractions()
     {
-        var fitWhenVisible = _fitPending;
+        var fitWhenVisible = _pendingFit;
         var savedCamera = _pendingCamera;
         CancelCamera();
-        _fitPending = fitWhenVisible;
+        _pendingFit = fitWhenVisible;
         _pendingCamera = savedCamera;
         CancelGesture();
         ClearPointerHover();
         SetKeyboardFocus(FocusTarget.Viewport);
         StopEffects();
-        _readHere.Visibility = Visibility.Collapsed;
+        _readHereFrame.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>Determines whether this native desktop prefers reduced motion.</summary>
@@ -590,13 +669,38 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         }
     }
 
-    /// <summary>Fits the graph after the native canvas has a measured viewport.</summary>
-    public void Fit()
+    /// <summary>Fits the whole graph after the native canvas has a measured viewport.</summary>
+    public void Fit() => RequestFit(FitExtent.All);
+
+    /// <summary>Fits the graph to the available width.</summary>
+    public void FitHorizontal() => RequestFit(FitExtent.Horizontal);
+
+    /// <summary>Fits the graph to the available height between the floating controls.</summary>
+    public void FitVertical() => RequestFit(FitExtent.Vertical);
+
+    /// <summary>Queues one fit for the next frame so it uses the current viewport and graph bounds.</summary>
+    private void RequestFit(FitExtent extent)
     {
         CancelRectangleForCamera();
         CancelCamera();
         ClearPointerHover();
-        _fitPending = true;
+        _pendingFit = extent;
+        _surface.Invalidate();
+    }
+
+    /// <summary>Changes zoom around the exposed viewport center without changing the graph layout.</summary>
+    public void StepZoom(bool zoomIn)
+    {
+        if (zoomIn ? !CanZoomIn : !CanZoomOut)
+        {
+            return;
+        }
+        CancelRectangleForCamera();
+        CancelCamera();
+        ClearPointerHover();
+        var anchor = Viewport / 2 + new Vector2(0, (ToolbarInset - ZoomBarInset) / 2);
+        var target = _scale * (zoomIn ? ZoomStep : 1 / ZoomStep);
+        ApplyWheelScale(anchor, World(anchor), Math.Clamp(target, MinimumZoom, MaximumZoom));
         _surface.Invalidate();
     }
 
@@ -628,7 +732,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
 
         const float gutter = 14;
         var min = new Vector2(gutter, ToolbarInset + gutter);
-        var max = new Vector2((float)current.Width - gutter, (float)current.Height - 36);
+        var max = new Vector2((float)current.Width - gutter, (float)current.Height - Math.Max(36, ZoomBarInset + gutter));
         var half = box.Size / 2;
         var center = (min + max) / 2;
         var target = Vector2.Clamp(box.Center, Vector2.Min(min + half, center), Vector2.Max(max - half, center));
@@ -639,7 +743,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Captures the logical center and bounded zoom in the current viewport.</summary>
     public MapCamera CaptureCamera()
     {
-        if (_fitPending || _pendingCamera != null)
+        if (_pendingFit != null || _pendingCamera != null)
         {
             ApplyDeferredCamera(GraphBounds(), Viewport);
         }
@@ -660,16 +764,23 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Applies a saved camera or fits the canvas only after it has a usable viewport.</summary>
     private void ApplyDeferredCamera(Bounds bounds, Vector2 viewport)
     {
-        var usableHeight = viewport.Y - ToolbarInset;
+        var usableHeight = UsableHeight;
         if (viewport.X <= 60 || usableHeight <= 60)
         {
             return;
         }
-        if (_fitPending)
+        if (_pendingFit is { } extent)
         {
-            _fitPending = false;
-            var fitScale = Math.Clamp(Math.Min((viewport.X - 60) / bounds.Size.X, (usableHeight - 60) / bounds.Size.Y), .001f, 1);
-            var center = ShiftCenterBelowToolbar(bounds.Center, fitScale);
+            _pendingFit = null;
+            var horizontal = (viewport.X - 60) / bounds.Size.X;
+            var vertical = (usableHeight - 60) / bounds.Size.Y;
+            var fitScale = extent switch
+            {
+                FitExtent.Horizontal => Math.Clamp(horizontal, MinimumZoom, MaximumZoom),
+                FitExtent.Vertical => Math.Clamp(vertical, MinimumZoom, MaximumZoom),
+                _ => Math.Clamp(Math.Min(horizontal, vertical), MinimumZoom, 1)
+            };
+            var center = CenterBetweenOverlays(bounds.Center, fitScale);
             if (_arrangementStarted.HasValue)
             {
                 _cameraTransition = new(World(viewport / 2), center, _scale, fitScale, Stopwatch.GetTimestamp());
@@ -692,7 +803,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             {
                 var size = card.Logical.Size * (_depth && path == _selected ? 1.28f : 1);
                 var target = Math.Clamp(Math.Min((viewport.X - 80) / size.X, (usableHeight - 80) / size.Y), .05f, 1.15f);
-                var center = ShiftCenterBelowToolbar(card.Logical.Center, target);
+                var center = CenterBetweenOverlays(card.Logical.Center, target);
                 if (!AnimationsEnabled())
                 {
                     ApplyCamera(center, target);
@@ -760,12 +871,13 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Preserves the requested logical center at the supplied zoom.</summary>
     private void ApplyCamera(Vector2 center, float scale)
     {
-        _scale = Math.Clamp(scale, .001f, 1.8f);
+        _scale = Math.Clamp(scale, MinimumZoom, MaximumZoom);
         _translation = Viewport / 2 - center * _scale;
     }
 
-    /// <summary>Offsets fitted or centered content below the floating toolbar in screen space.</summary>
-    private Vector2 ShiftCenterBelowToolbar(Vector2 center, float zoom) => center - new Vector2(0, ToolbarInset / (2 * zoom));
+    /// <summary>Offsets the logical center to the screen-space midpoint between floating controls.</summary>
+    private Vector2 CenterBetweenOverlays(Vector2 center, float zoom) =>
+        center - new Vector2(0, (ToolbarInset - ZoomBarInset) / (2 * zoom));
 
     /// <summary>Discards a rectangle if a separate action is about to move the coordinate space it captured.</summary>
     private void CancelRectangleForCamera()
@@ -779,7 +891,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Lets new input continue from the current interpolated camera rather than an obsolete endpoint.</summary>
     private void CancelCamera()
     {
-        _fitPending = false;
+        _pendingFit = null;
         _pendingCamera = null;
         _pendingCenter = null;
         _cameraTransition = null;
@@ -789,11 +901,14 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
 
     private Vector2 Viewport => new((float)ActualWidth, (float)ActualHeight);
     private float ToolbarInset => Math.Min(_toolbarInset, Viewport.Y * .5f);
+    private float ZoomBarInset => _zoomBarOcclusion is { } bar ? Math.Clamp(Viewport.Y - bar.Origin.Y, 0, Viewport.Y * .5f) : 0;
+    private float UsableHeight => Viewport.Y - ToolbarInset - ZoomBarInset;
     private bool IsArranging => _arrangementStarted.HasValue;
     private bool IsDense => _edges.Count >= DenseGraphEdgeCount || _cards.Count >= DenseGraphEdgeCount;
 
     /// <summary>Checks whether the floating toolbar physically covers a viewport point.</summary>
-    private bool IsOverToolbar(Vector2 point) => _toolbarOcclusion is { } toolbar && toolbar.Contains(point);
+    private bool IsOverToolbar(Vector2 point) =>
+        _toolbarOcclusion?.Contains(point) == true || _zoomBarOcclusion?.Contains(point) == true;
 
     /// <summary>Admits input anywhere inside the viewport that is exposed by the floating controls.</summary>
     private bool IsCanvasPoint(Vector2 point) => new Bounds(Vector2.Zero, Viewport).Contains(point) && !IsOverToolbar(point);
@@ -807,12 +922,19 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         {
             return null;
         }
-        var clipped = new Bounds(near, far - near);
-        if (_toolbarOcclusion is not { } toolbar || !toolbar.Overlaps(clipped))
+        var clipped = ClipAroundOverlay(new Bounds(near, far - near), _toolbarOcclusion);
+        return clipped is { } visible ? ClipAroundOverlay(visible, _zoomBarOcclusion) : null;
+    }
+
+    /// <summary>Removes each floating overlay from the rectangle exposed to pointer and UI Automation.</summary>
+    private static Bounds? ClipAroundOverlay(Bounds clipped, Bounds? occlusion)
+    {
+        if (occlusion is not { } toolbar || !toolbar.Overlaps(clipped))
         {
             return clipped;
         }
-
+        var near = clipped.Origin;
+        var far = clipped.End;
         Bounds? largest = null;
         var area = 0f;
         Consider(near, new Vector2(toolbar.Origin.X, far.Y));
@@ -844,7 +966,9 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         }
 
         var position = Vector2.Clamp(preferred, minimum, maximum);
-        if (_toolbarOcclusion is not { } toolbar || !toolbar.Overlaps(new Bounds(position, size)))
+        var box = new Bounds(position, size);
+        var overlapping = _toolbarOcclusion?.Overlaps(box) == true ? _toolbarOcclusion : _zoomBarOcclusion;
+        if (overlapping is not { } toolbar || !toolbar.Overlaps(box))
         {
             return position;
         }
@@ -861,6 +985,11 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         foreach (var choice in choices)
         {
             if (choice.X < minimum.X || choice.Y < minimum.Y || choice.X > maximum.X || choice.Y > maximum.Y)
+            {
+                continue;
+            }
+            var candidate = new Bounds(choice, size);
+            if (_toolbarOcclusion?.Overlaps(candidate) == true || _zoomBarOcclusion?.Overlaps(candidate) == true)
             {
                 continue;
             }
@@ -888,6 +1017,10 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         ApplyDeferredCamera(bounds, viewport);
 
         var drawing = args.DrawingSession;
+        if (_palette.IsFocus && !_highContrast)
+        {
+            DrawFocusDots(drawing, viewport);
+        }
         var visible = new Bounds(World(Vector2.Zero), viewport / _scale);
         var relationFocus = RelationFocus;
         UpdateRelations(relationFocus);
@@ -966,12 +1099,14 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         UpdateReadHere(viewport);
         UpdateLinkDetails(viewport);
         DrawLabels(drawing, viewport);
-        DrawMinimap(drawing, minimapBounds, visible, allVisible);
-        if (_focusTarget == FocusTarget.Minimap && Minimap is { } focusedMinimap)
+        _minimapFrame.Visibility = Minimap.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (Minimap.HasValue)
         {
-            drawing.DrawRectangle(focusedMinimap.Rect, _palette.Accent, 2);
+            _minimapView = (minimapBounds, visible, allVisible);
+            _minimapGlass.SetHostEmphasis(_pointerTip.Kind == TooltipKind.Minimap ||
+                _gesture == Gesture.Minimap || _focusTarget == FocusTarget.Minimap);
+            _minimapInk.Invalidate();
         }
-        DrawZoomCaption(drawing, viewport);
         if (_gesture == Gesture.Select)
         {
             var selection = Bounds.Between(_pointerStart, _pointerCurrent).Rect;
@@ -981,6 +1116,36 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         ViewportDrawn?.Invoke();
         _performance?.Record(_gesture == Gesture.Pan ? "pan" : _wheelGestureAt != 0 ? "zoom" : "other",
             measuredAt, allocatedBefore, _cards.Count, _edges.Count, _scale, _translation);
+    }
+
+    /// <summary>Paints a stationary dot texture in one draw call regardless of the graph's zoom or pan.</summary>
+    private void DrawFocusDots(CanvasDrawingSession drawing, Vector2 viewport)
+    {
+        if (_focusDots == null)
+        {
+            const float spacing = 17;
+            _focusDotTile = new CanvasRenderTarget(_surface, spacing, spacing, 96);
+            using (var tile = _focusDotTile.CreateDrawingSession())
+            {
+                tile.Clear(Microsoft.UI.Colors.Transparent);
+                tile.FillCircle(new Vector2(spacing / 2), .65f, Alpha(_palette.Accent, .26f));
+            }
+            _focusDots = new CanvasImageBrush(_surface, _focusDotTile)
+            {
+                ExtendX = CanvasEdgeBehavior.Wrap,
+                ExtendY = CanvasEdgeBehavior.Wrap
+            };
+        }
+        drawing.FillRectangle(new Rect(0, 0, viewport.X, viewport.Y), _focusDots);
+    }
+
+    /// <summary>Releases the device-local texture when graph colors or graphics resources change.</summary>
+    private void ReleaseFocusDots()
+    {
+        _focusDots?.Dispose();
+        _focusDots = null;
+        _focusDotTile?.Dispose();
+        _focusDotTile = null;
     }
 
     /// <summary>Represents a distant document as a point; the active document stays visible among its neighbors.</summary>
@@ -1218,6 +1383,18 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         var regularBorder = route ? _palette.RouteColor : matchesAttention ? _palette.AttentionColor : Mix(_palette.Border, card.Color, .10f);
         var border = Mix(regularBorder, _palette.Accent, strongBorder);
         DrawCardSurface(drawing, shape, card.Color, border, selected, hoverEmphasis, strongBorder, surfaceOpacity, entry);
+        if (UsesFocusLabel(card))
+        {
+            var centerY = shape.Center.Y;
+            DrawIcon(drawing, card, new Vector2(origin.X + 19, centerY - 11), 22, titleOpacity);
+            var insetStart = 52;
+            var markerInset = DrawAttentionBadge(drawing, shape, attention, (size.Y - 16) / 2, titleOpacity);
+            drawing.DrawText(card.Document.Title, new Rect(origin.X + insetStart, origin.Y,
+                Math.Max(0, size.X - insetStart - 18 - markerInset), size.Y), Alpha(_palette.CardText, titleOpacity), _focusTitleFormat);
+            DrawCardGrip(drawing, shape, focused);
+            DrawCardMarkers(drawing, path, shape, picked, titleOpacity);
+            return;
+        }
 
         const float inset = 16;
         var textWidth = size.X - 2 * inset;
@@ -1265,22 +1442,32 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             drawing.DrawLine(left, bodyBottom + 3, right, bodyBottom + 3, rule, .7f);
             DrawStatistics(drawing, card.Document.Statistics, shape, detailOpacity);
         }
-        if (focused)
-        {
-            var grip = origin + size - new Vector2(6);
-            var gripColor = Alpha(_palette.DetailText, _focusTarget == FocusTarget.Resize ? 1 : .52f);
-            drawing.DrawLine(grip - new Vector2(6, 0), grip - new Vector2(0, 6), gripColor, .9f / _scale);
-            drawing.DrawLine(grip - new Vector2(3, 0), grip - new Vector2(0, 3), gripColor, .9f / _scale);
-        }
+        DrawCardGrip(drawing, shape, focused);
         DrawCardMarkers(drawing, path, shape, picked, titleOpacity);
+    }
+
+    /// <summary>Uses a single readable label on compact Focus nodes; larger cards and Advanced view keep their detail.</summary>
+    private bool UsesFocusLabel(Card card) => _palette.IsFocus && !_advanced && card.Logical.Size.Y <= 132;
+
+    /// <summary>Marks the same native resize target in both compact and expanded cards.</summary>
+    private void DrawCardGrip(CanvasDrawingSession drawing, Bounds shape, bool focused)
+    {
+        if (!focused)
+        {
+            return;
+        }
+        var grip = shape.End - new Vector2(6);
+        var gripColor = Alpha(_palette.DetailText, _focusTarget == FocusTarget.Resize ? 1 : .52f);
+        drawing.DrawLine(grip - new Vector2(6, 0), grip - new Vector2(0, 6), gripColor, .9f / _scale);
+        drawing.DrawLine(grip - new Vector2(3, 0), grip - new Vector2(0, 3), gripColor, .9f / _scale);
     }
 
     /// <summary>Paints a restrained document surface with a single crisp edge and a raised selected state.</summary>
     private void DrawCardSurface(CanvasDrawingSession drawing, Bounds shape, Color tint, Color border, bool selected,
         float hover, float emphasis, float opacity, float entry)
     {
-        const float radius = 2;
-        if (!_highContrast && _depth && !IsDirectCameraGesture && (!IsDense || selected))
+        var radius = _palette.IsFocus ? 8f : 2f;
+        if (!_highContrast && (_palette.IsFocus || _depth) && !IsDirectCameraGesture && (!IsDense || selected))
         {
             var shadow = new Bounds(shape.Origin + new Vector2(.5f, selected ? 2 : 1.2f), shape.Size);
             drawing.FillRoundedRectangle(shadow.Rect, radius, radius, Alpha(Black, opacity * (selected ? .15f : .09f)));
@@ -1288,7 +1475,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         // Unrelated links pass behind the paper. Fading toward the canvas color keeps its surface opaque at rest.
         var paper = Mix(_palette.Canvas, _palette.CardFill(tint, selected, hover), opacity);
         drawing.FillRoundedRectangle(shape.Rect, radius, radius, Alpha(paper, entry));
-        if (!_highContrast && (!IsDense || !IsDirectCameraGesture || selected))
+        if (!_highContrast && !_palette.IsFocus && (!IsDense || !IsDirectCameraGesture || selected))
         {
             // Lighten paper and deepen charcoal away from the text, leaving the icon's contrast intact.
             var lightTheme = _palette.CardBackground.R > _palette.CardText.R;
@@ -1448,7 +1635,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             var width = Math.Clamp(caption.Length * 6.6f + 14, 40, Math.Min(180, viewport.X - 12));
             var left = Math.Clamp(point.X - width / 2, 6, viewport.X - width - 6);
             var label = new Bounds(new Vector2(left, point.Y - 31), new Vector2(width, 21));
-            if (_toolbarOcclusion is { } toolbar && toolbar.Overlaps(label) ||
+            if (_toolbarOcclusion?.Overlaps(label) == true || _zoomBarOcclusion?.Overlaps(label) == true ||
                 occupied.Any(previous => previous.Expand(3).Overlaps(label)) || Minimap is { } mini && mini.Overlaps(label))
             {
                 return null;
@@ -1458,19 +1645,6 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             occupied.Add(label);
             return label.Rect;
         }
-    }
-
-    /// <summary>Shows the current zoom and detail level in the lower corner of the viewport.</summary>
-    private void DrawZoomCaption(CanvasDrawingSession drawing, Vector2 viewport)
-    {
-        if (viewport.X < 165 || viewport.Y < 72)
-        {
-            return;
-        }
-        var mode = UiStrings.T(_scale < .4f ? "Overview" : _scale >= 1.05f ? "Detail" : "Documents");
-        var caption = $"{_scale:P0} · {mode}";
-        var width = Math.Min(180, viewport.X - 32);
-        drawing.DrawText(caption, new Rect(16, viewport.Y - 26, width, 18), _palette.DetailText, _labelFormat);
     }
 
     /// <summary>Returns the on-screen card rectangle for anchoring the native in-map preview.</summary>
@@ -1491,15 +1665,21 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         return true;
     }
 
-    /// <summary>Shows positions and selection with quiet marks, outlining the camera only for a partial view.</summary>
-    private void DrawMinimap(CanvasDrawingSession drawing, Bounds graph, Bounds visible, bool allVisible)
+    /// <summary>Paints only the overview marks above the real acrylic backdrop, in the graph's input coordinates.</summary>
+    private void DrawMinimap(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (Minimap is not { } minimap)
+        if (_disposed || Minimap is not { } minimap || !sender.IsLoaded)
         {
             return;
         }
-        drawing.FillRoundedRectangle(minimap.Rect, 10, 10, Alpha(_palette.Panel, allVisible ? .90f : 1));
-        drawing.DrawRoundedRectangle(minimap.Rect, 10, 10, Alpha(_palette.Border, allVisible ? .60f : 1), 1);
+        var (graph, visible, allVisible) = _minimapView;
+        var drawing = args.DrawingSession;
+        if (_focusTarget == FocusTarget.Minimap && sender.ActualWidth > 4 && sender.ActualHeight > 4)
+        {
+            drawing.DrawRoundedRectangle(new Rect(1, 1, sender.ActualWidth - 2, sender.ActualHeight - 2), 6, 6, _minimapAccent, 2);
+        }
+        var offset = sender.TransformToVisual(this).TransformPoint(new Point(0, 0));
+        drawing.Transform = Matrix3x2.CreateTranslation(-(float)offset.X, -(float)offset.Y);
         var (origin, scale) = MinimapProjection(minimap, graph);
         if (!allVisible)
         {
@@ -1508,13 +1688,13 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             var camera = MinimapRect(Bounds.Between(start, end));
             if (camera.Width > 0 && camera.Height > 0)
             {
-                drawing.FillRectangle(camera, Alpha(_palette.Accent, .06f));
-                drawing.DrawRectangle(camera, Alpha(_palette.Accent, .65f), 1);
+                drawing.FillRectangle(camera, Alpha(_minimapAccent, .06f));
+                drawing.DrawRectangle(camera, Alpha(_minimapAccent, _highContrast ? 1 : .65f), 1);
             }
         }
 
         Vector2? selection = null;
-        var dot = Alpha(_palette.DetailText, allVisible ? .40f : .53f);
+        var dot = Alpha(_minimapText, _highContrast ? 1 : allVisible ? .55f : .7f);
         foreach (var card in VisibleCards())
         {
             var point = origin + (AnimatedLogical(card).Center - graph.Origin) * scale;
@@ -1530,12 +1710,12 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         foreach (var island in _islands.Values.Where(island => island.Collapsed))
         {
             var rectangle = MinimapRect(AnimatedIsland(island));
-            drawing.DrawRoundedRectangle(rectangle, 2, 2, Alpha(island.Color, .42f), 1);
+            drawing.DrawRoundedRectangle(rectangle, 2, 2, _highContrast ? _minimapText : Alpha(island.Color, .52f), 1);
         }
         if (selection is { } selected)
         {
-            drawing.FillCircle(selected, 4.5f, Alpha(_palette.Accent, .22f));
-            drawing.FillCircle(selected, 2.6f, _palette.Accent);
+            drawing.FillCircle(selected, 4.5f, Alpha(_minimapAccent, .22f));
+            drawing.FillCircle(selected, 2.6f, _minimapAccent);
         }
 
         // Minimap coordinates remain independent of the main camera transform.
@@ -1903,7 +2083,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         var advanced = AdvanceWheel(now);
         var delta = Math.Clamp(input.Properties.MouseWheelDelta, -240, 240);
         var factor = MathF.Exp(delta * .0018f);
-        var target = Math.Clamp(commanded * factor, .001f, 1.8f);
+        var target = Math.Clamp(commanded * factor, MinimumZoom, MaximumZoom);
         if (target == commanded)
         {
             if (!newGesture)
@@ -2286,11 +2466,11 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     private void RevealOnKeyboard(Vector2 point)
     {
         var viewport = Viewport;
-        if (viewport.X > 60 && viewport.Y - ToolbarInset > 60 &&
-            (point.X < 30 || point.Y < 30 || point.X > viewport.X - 30 || point.Y > viewport.Y - 30 || IsOverToolbar(point)))
+        if (viewport.X > 60 && UsableHeight > 60 &&
+            (point.X < 30 || point.Y < 30 || point.X > viewport.X - 30 || point.Y > viewport.Y - ZoomBarInset - 30 || IsOverToolbar(point)))
         {
             CancelCamera();
-            _translation += viewport / 2 + new Vector2(0, ToolbarInset / 2) - point;
+            _translation += viewport / 2 + new Vector2(0, (ToolbarInset - ZoomBarInset) / 2) - point;
             _surface.Invalidate();
         }
     }
@@ -2430,7 +2610,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     public void FocusAfterPreview()
     {
         UpdateReadHere(Viewport);
-        if (_readHere.Visibility != Visibility.Visible || !_readHere.Focus(FocusState.Programmatic))
+        if (_readHereFrame.Visibility != Visibility.Visible || !_readHere.Focus(FocusState.Programmatic))
         {
             Focus(FocusState.Programmatic);
         }
@@ -2442,22 +2622,22 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         if (_scale < .4f || _gesture != Gesture.None || IsArranging || !_cards.TryGetValue(_selected, out var card) ||
             IsHidden(card) || viewport.X < 130 || viewport.Y < 90)
         {
-            _readHere.Visibility = Visibility.Collapsed;
+            _readHereFrame.Visibility = Visibility.Collapsed;
             return;
         }
         var shape = Display(card);
         var cardBounds = ScreenBounds(shape);
         if (VisiblePart(cardBounds) == null)
         {
-            _readHere.Visibility = Visibility.Collapsed;
+            _readHereFrame.Visibility = Visibility.Collapsed;
             return;
         }
-        var width = Math.Max(_readHere.ActualWidth, 92);
-        var height = Math.Max(_readHere.ActualHeight, 32);
+        var width = Math.Max(_readHereFrame.ActualWidth, 92);
+        var height = Math.Max(_readHereFrame.ActualHeight, 32);
         var preferred = cardBounds.End + new Vector2(-(float)width - 5, 4);
         if (PlaceOverlay(preferred, new Vector2((float)width, (float)height), 4) is not { } position)
         {
-            _readHere.Visibility = Visibility.Collapsed;
+            _readHereFrame.Visibility = Visibility.Collapsed;
             return;
         }
         _readHerePosition.X = position.X;
@@ -2467,7 +2647,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         {
             _readHere.Content = caption;
         }
-        _readHere.Visibility = Visibility.Visible;
+        _readHereFrame.Visibility = Visibility.Visible;
     }
 
     /// <summary>Anchors the native description to the same target pointer or keyboard users interact with.</summary>
@@ -3022,7 +3202,8 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
             return captured;
         }
         var path = card.Document.Path;
-        var target = path == _selected ? (_depth ? 1.28f : 1.14f) : !IsDense && (path == _hovered || path == FocusedCard) ? 1.035f :
+        var selectedScale = _depth ? 1.28f : UsesFocusLabel(card) ? 1 : 1.14f;
+        var target = path == _selected ? selectedScale : !IsDense && (path == _hovered || path == FocusedCard) ? 1.035f :
             900 / (900 + 85 * _depthLevels.GetValueOrDefault(path));
         var projected = ProjectionPhase < 1 && _previousDepth.TryGetValue(path, out var prior)
             ? float.Lerp(prior.Scale, target, ProjectionPhase) : target;
@@ -3134,7 +3315,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         {
             return null;
         }
-        return new Bounds(Viewport - new Vector2(172, 112), new Vector2(154, 94));
+        return new Bounds(Viewport - MinimapSize - new Vector2(MinimapMargin), MinimapSize);
     }
 
     /// <summary>Centers the main view on the minimap pointer while retaining the active zoom.</summary>
@@ -3143,7 +3324,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         var graph = GraphBounds();
         var (origin, scale) = MinimapProjection(minimap, graph);
         var target = Vector2.Clamp(graph.Origin + (_pointerCurrent - origin) / scale, graph.Origin, graph.End);
-        ApplyCamera(ShiftCenterBelowToolbar(target, _scale), _scale);
+        ApplyCamera(CenterBetweenOverlays(target, _scale), _scale);
     }
 
     /// <summary>Maps viewport pixels back into logical graph space.</summary>
@@ -3279,6 +3460,7 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
     /// <summary>Discards caches whose native handles are tied to the current map device.</summary>
     private void ReleaseDrawingResources()
     {
+        ReleaseFocusDots();
         _cardSheen?.Dispose();
         _cardSheen = null;
         InvalidateGestureEdges();
@@ -3319,9 +3501,12 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
         _pointerTipTimer.Stop();
         _pointerTipTimer.Tick -= PointerTipReady;
         _surface.Draw -= Draw;
+        _minimapInk.Draw -= DrawMinimap;
+        _minimapFrame.Child = null;
         _surface.ReleasePointerCaptures();
         ReleaseDrawingResources();
         _titleFormat.Dispose();
+        _focusTitleFormat.Dispose();
         _detailFormat.Dispose();
         _labelFormat.Dispose();
         _folderCountFormat.Dispose();
@@ -3335,6 +3520,9 @@ internal sealed partial class WindowsGraphCanvas : Grid, IDisposable
 
     /// <summary>Names the mutually exclusive operations performed by the captured pointer.</summary>
     private enum Gesture { None, Pan, Move, Resize, Select, Minimap, Pick, CenterLabel, Folder, Link }
+
+    /// <summary>Identifies which dimensions bound a deferred camera fit.</summary>
+    private enum FitExtent { All, Horizontal, Vertical }
 
     /// <summary>Names the keyboard targets addressed on the single native drawing surface.</summary>
     private enum FocusTarget { Viewport, Card, Resize, Link, Folder, Minimap }

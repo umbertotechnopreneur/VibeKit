@@ -2,6 +2,7 @@
  * Project: MarkVibe | Creator: Umberto Giacobbi
  * Created with AI: OpenAI Codex; native About and keyboard-accessible publication footer
  * Human guidance: preserve publication links, identity and idle visibility in WinUI 3
+ * Modified with AI: OpenAI Codex; size and wrap publication links for Focus
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
 using System.Reflection;
@@ -23,6 +24,7 @@ namespace MarkVibe.Windows;
 internal static class WindowsPublication
 {
     public const string Repository = "https://github.com/umbertotechnopreneur/MarkVibe";
+    public const string SuiteRepository = "https://github.com/umbertotechnopreneur/VibeKit";
     public const string Initiative = "https://github.com/umbertotechnopreneur/VibeWare";
     public const string Author = "https://umbertogiacobbi.biz";
     public const string Manifesto = Author + "/vibeware/manifesto";
@@ -59,27 +61,31 @@ internal static class WindowsPublication
     }
 }
 
-/// <summary>Provides persistent footer space with links revealed on pointer or keyboard use.</summary>
+/// <summary>Provides a compact About action with a fixed place in the footer.</summary>
 internal sealed class WindowsFooter : UserControl
 {
-    private const int LinkCount = 5;
     private readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromSeconds(30) };
-    private readonly Grid _links = new() { ColumnSpacing = 4, RowSpacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly HyperlinkButton _about = new()
+    {
+        Padding = new Thickness(8, 4, 8, 4),
+        VerticalAlignment = VerticalAlignment.Center,
+        FontSize = WindowsThemeResources.Size("UiTextSize13")
+    };
     private Storyboard? _fade;
     private bool _pointerInside;
-    private int _linksPerRow;
 
-    /// <summary>Lets the application shell coordinate About with its other dialogs.</summary>
+    /// <summary>Lets the shell coordinate About with its other dialogs.</summary>
     public event Action? AboutRequested;
 
-    /// <summary>Creates one native link set and schedules idle fading only while loaded.</summary>
+    /// <summary>Creates one keyboard-accessible link and reserves its space while it fades.</summary>
     public WindowsFooter()
     {
-        var surface = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-        surface.Children.Add(_links);
+        var surface = new Grid { Background = (Brush)Application.Current.Resources["TransparentSurfaceBrush"] };
+        surface.Children.Add(_about);
         Content = surface;
-        FitWidth(double.PositiveInfinity);
-        Populate();
+        AutomationProperties.SetAutomationId(_about, "FooterAbout");
+        _about.Click += (_, _) => AboutRequested?.Invoke();
+        UpdateCaption();
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -90,68 +96,21 @@ internal sealed class WindowsFooter : UserControl
         _idle.Tick += FadeAfterIdle;
     }
 
-    /// <summary>Reserves native auto-sized rows from the shell's available footer width.</summary>
-    public void FitWidth(double width)
+    /// <summary>Shows a short caption while preserving the full accessible name.</summary>
+    private void UpdateCaption()
     {
-        var columns = width switch
-        {
-            >= 520 => 5,
-            >= 360 => 3,
-            >= 265 => 2,
-            _ => 1
-        };
-        if (_linksPerRow == columns)
-        {
-            return;
-        }
-
-        _linksPerRow = columns;
-        _links.ColumnDefinitions.Clear();
-        for (var index = 0; index < columns; index++)
-        {
-            _links.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        }
-        _links.RowDefinitions.Clear();
-        var rows = (LinkCount + columns - 1) / columns;
-        for (var index = 0; index < rows; index++)
-        {
-            _links.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
-        PlaceLinks();
-    }
-
-    /// <summary>Displays translated captions and leaves every link independently keyboard-accessible.</summary>
-    private void Populate()
-    {
-        _links.Children.Clear();
-        var about = new HyperlinkButton { Content = T("About MarkVibe"), Padding = new Thickness(8, 4, 8, 4) };
-        ToolTipService.SetToolTip(about, T("About MarkVibe"));
-        about.Click += (_, _) => AboutRequested?.Invoke();
-        _links.Children.Add(about);
-        _links.Children.Add(WindowsPublication.Link("Terms", WindowsPublication.Terms));
-        _links.Children.Add(WindowsPublication.Link("Privacy", WindowsPublication.Privacy));
-        _links.Children.Add(WindowsPublication.Link("VibeWare", WindowsPublication.Initiative));
-        _links.Children.Add(WindowsPublication.Link("Manifesto", WindowsPublication.Manifesto));
-        PlaceLinks();
-        WindowsUiFont.ApplyTo(_links);
-    }
-
-    /// <summary>Places links in reading and tab order without rebuilding controls during resize.</summary>
-    private void PlaceLinks()
-    {
-        for (var index = 0; index < _links.Children.Count; index++)
-        {
-            var link = (HyperlinkButton)_links.Children[index];
-            Grid.SetRow(link, index / _linksPerRow);
-            Grid.SetColumn(link, index % _linksPerRow);
-        }
+        var description = T("About MarkVibe");
+        _about.Content = T("About…");
+        AutomationProperties.SetName(_about, description);
+        WindowsControlHints.SetDescription(_about, description);
+        WindowsUiFont.ApplyTo(_about);
     }
 
     /// <summary>Subscribes for localization only as long as the footer is on screen.</summary>
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
-        UiStrings.Changed += Populate;
-        Populate();
+        UiStrings.Changed += UpdateCaption;
+        UpdateCaption();
         Reveal();
         ScheduleFade();
     }
@@ -159,7 +118,7 @@ internal sealed class WindowsFooter : UserControl
     /// <summary>Releases animation and localization hooks when detached from the window.</summary>
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
-        UiStrings.Changed -= Populate;
+        UiStrings.Changed -= UpdateCaption;
         _pointerInside = false;
         Reveal();
     }
@@ -181,7 +140,7 @@ internal sealed class WindowsFooter : UserControl
     /// <summary>Restores faded links immediately when a keyboard user reaches them.</summary>
     private void OnGotFocus(object sender, RoutedEventArgs args) => Reveal();
 
-    /// <summary>Waits for the next focus target so tabbing between footer links keeps them visible.</summary>
+    /// <summary>Waits for the next focus target so tabbing away from the action can start the idle interval.</summary>
     private void OnLostFocus(object sender, RoutedEventArgs args) => DispatcherQueue.TryEnqueue(ScheduleFade);
 
     /// <summary>Starts a new idle interval only while neither pointer nor keyboard is using the footer.</summary>
@@ -194,13 +153,13 @@ internal sealed class WindowsFooter : UserControl
         }
     }
 
-    /// <summary>Keeps the link container visible and cancels any running opacity transition.</summary>
+    /// <summary>Keeps the About action visible and cancels any running opacity transition.</summary>
     private void Reveal()
     {
         _idle.Stop();
         _fade?.Stop();
         _fade = null;
-        _links.Opacity = 1;
+        _about.Opacity = 1;
     }
 
     /// <summary>Fades after 30 seconds without changing layout or tab order.</summary>
@@ -214,12 +173,12 @@ internal sealed class WindowsFooter : UserControl
 
         if (!new UISettings().AnimationsEnabled)
         {
-            _links.Opacity = 0;
+            _about.Opacity = 0;
             return;
         }
 
         var animation = new DoubleAnimation { To = 0, Duration = new Duration(TimeSpan.FromSeconds(3)) };
-        Storyboard.SetTarget(animation, _links);
+        Storyboard.SetTarget(animation, _about);
         Storyboard.SetTargetProperty(animation, "Opacity");
         _fade = new Storyboard();
         _fade.Children.Add(animation);
@@ -246,8 +205,10 @@ internal sealed class WindowsFooter : UserControl
 internal static class WindowsAboutDialog
 {
     /// <summary>Opens the native About dialog owned by the supplied shell.</summary>
-    public static async Task ShowAsync(XamlRoot root, Func<Task<string>>? emailDiagnostics = null)
+    public static async Task ShowAsync(XamlRoot root, Func<Task<string>>? emailDiagnostics = null,
+        CancellationToken lifetime = default)
     {
+        lifetime.ThrowIfCancellationRequested();
         var scroll = WindowsDialogs.Scroll(new AboutView(emailDiagnostics));
         scroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var dialog = new ContentDialog
@@ -255,11 +216,12 @@ internal static class WindowsAboutDialog
             XamlRoot = root,
             Content = scroll,
             CloseButtonText = T("Close"),
-            CloseButtonStyle = (Style)Application.Current.Resources["AboutCloseButtonStyle"]
+            DefaultButton = ContentDialogButton.Close
         };
-        AutomationProperties.SetName(dialog, T("About MarkVibe"));
+        WindowsDialogs.SetTitle(dialog, T("About MarkVibe"));
         dialog.PreviewKeyDown += (_, args) => ScrollAboutOnPageKey(scroll, args);
-        await WindowsDialogs.ShowScrollableAsync(dialog, scroll, 760);
+        using var closing = WindowsDialogs.DismissOnCancellation(dialog, lifetime);
+        await WindowsDialogs.ShowScrollableAsync(dialog, scroll, 548);
     }
 
     /// <summary>Scrolls the About body from the keyboard while focus stays on its current control.</summary>

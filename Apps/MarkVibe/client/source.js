@@ -25,13 +25,50 @@ import { t, localize } from "./i18n.js";
 import { checkCancelled, nextFrame } from "./path.js";
 import { attachFileContext, fileContextTarget, fileSelection } from "./file-context.js";
 import { clearDocumentFind, findDocument } from "./document-find.js";
+import { rendererTheme } from "./renderer-theme.js";
 
 const modelCache = new Map();
+const fullTypography = { fontSize: rendererTheme?.sourceSize ?? 20, lineHeight: 29, topPadding: 32 };
+const splitTypography = { fontSize: rendererTheme?.splitSourceSize ?? 17, lineHeight: 25, topPadding: 22 };
+const bottomPadding = 20;
 let monacoPromise;
 
 /** Lazily load and retain the local Monaco adapter for source view hosts. */
 function monaco() {
-  return monacoPromise ??= import("./monaco-adapter.js").then(module => module.monaco);
+  return monacoPromise ??= import("./monaco-adapter.js").then(({ monaco: api }) => {
+    if (rendererTheme?.light && rendererTheme?.dark) {
+      defineSourceTheme(api, "markvibe-source-light", "vs", rendererTheme.light);
+      defineSourceTheme(api, "markvibe-source-dark", "vs-dark", rendererTheme.dark);
+    }
+    return api;
+  });
+}
+
+/** Keep structural Markdown punctuation quiet while making heading lines recognizable. */
+function defineSourceTheme(api, name, base, palette) {
+  const { paper: canvas, sourceText: text, sourceMuted: muted, sourceHeading: heading, sourceLink: link } = palette;
+  const tokenColor = value => value.slice(1);
+  api.editor.defineTheme(name, {
+    base, inherit: true,
+    colors: {
+      "editor.background": canvas,
+      "editor.foreground": text,
+      "editorGutter.background": canvas,
+      "editorLineNumber.foreground": muted,
+      "editorLineNumber.activeForeground": muted
+    },
+    rules: [
+      { token: "", foreground: tokenColor(text) },
+      { token: "keyword.md", foreground: tokenColor(muted) },
+      { token: "keyword.table.left.md", foreground: tokenColor(muted) },
+      { token: "keyword.table.middle.md", foreground: tokenColor(muted) },
+      { token: "keyword.table.right.md", foreground: tokenColor(muted) },
+      { token: "keyword.table.header.md", foreground: tokenColor(text) },
+      { token: "keyword.heading.md", foreground: tokenColor(heading), fontStyle: "bold" },
+      { token: "variable.md", foreground: tokenColor(link) },
+      { token: "string.link.md", foreground: tokenColor(link) }
+    ]
+  });
 }
 
 /** Dispose every retained Monaco model and clear the source model cache. */
@@ -81,6 +118,13 @@ export class SourceHost {
     this.id = id;
     this.emit = emit;
     this.revision = 0;
+    this.zoom = 1;
+    this.wrap = true;
+    this.zoomInset = 0;
+    this.typography = splitTypography;
+    this.contrast = matchMedia("(forced-colors: active)");
+    this.contrastLifecycle = new AbortController();
+    this.contrast.addEventListener("change", () => { void this.theme(); }, { signal: this.contrastLifecycle.signal });
 
     this.content = document.createElement("div");
     this.content.className = "source-content";
@@ -115,6 +159,8 @@ export class SourceHost {
     this.textarea = null;
     this.lineElements = null;
     this.pane = null;
+    this.sourceWidth = undefined;
+    this.container.removeAttribute("data-explicit-source-theme");
   }
 
   /** Display read-only source with cached Monaco state or a usable plain-text fallback. */
@@ -140,17 +186,20 @@ export class SourceHost {
       this.container.clientWidth < 450 ||
       (navigator.deviceMemory && navigator.deviceMemory < 4)));
     const modelCacheKey = workspaceId + "/" + path;
+    const position = this.capture();
+    this.preferences = preferences;
+    this.applyTypography();
 
     // A matching document is reusable only after its asynchronous renderer is ready.
     if (this.key === modelCacheKey &&
       this.source === source &&
       this.simple === !!simple &&
       (this.editor || this.pane?.isConnected)) {
-      this.editor?.layout();
+      this.resize();
+      this.restore(position);
       return;
     }
 
-    const position = this.capture();
     const same = this.key === modelCacheKey;
 
     this.saveEditor();
@@ -162,7 +211,6 @@ export class SourceHost {
     this.simple = !!simple;
     this.content.replaceChildren(uiText("p", "Preparing your source…", "source-loading"));
 
-    const dark = document.documentElement.dataset.theme === "dark";
     if (!simple) {
       try {
         const api = await monaco();
@@ -195,14 +243,14 @@ export class SourceHost {
           model: entry.model,
           readOnly: true,
           domReadOnly: true,
-          wordWrap: "on",
+          wordWrap: this.wrap ? "on" : "off",
           lineNumbers: "on",
           minimap: { enabled: false },
-          fontSize: 13,
-          lineHeight: 22,
+          fontSize: this.typography.fontSize,
+          lineHeight: this.typography.lineHeight,
           scrollBeyondLastLine: false,
-          padding: { top: 20, bottom: 20 },
-          theme: dark ? "vs-dark" : "vs",
+          padding: { top: this.typography.topPadding, bottom: bottomPadding + this.zoomInset },
+          theme: this.editorTheme(),
           automaticLayout: false,
           ariaLabel: t("Read-only Markdown source"),
           contextmenu: false,
@@ -215,7 +263,7 @@ export class SourceHost {
 
         this.scrollSubscription = this.editor.onDidScrollChange(() => this.scrollListener?.());
         this.selectionSubscription = this.editor.onDidChangeCursorSelection(() => this.selectionChanged?.());
-        this.editor.layout();
+        this.resize();
         if (same) {
           this.restore(position);
         }
@@ -248,6 +296,7 @@ export class SourceHost {
   /** Render the read-only plain-text source fallback and retain its line navigation behavior. */
   renderPlain(source) {
     const lines = source.split("\n");
+    this.lineCount = lines.length;
     const pane = document.createElement("div");
     pane.className = "plain-source";
     pane.tabIndex = 0;
@@ -312,7 +361,7 @@ export class SourceHost {
       return {
         blockId: "",
         fraction: 0,
-        sourceLine: 1 + this.textarea.scrollTop / 22
+        sourceLine: 1 + this.textarea.scrollTop / this.typography.lineHeight
       };
     }
 
@@ -364,7 +413,7 @@ export class SourceHost {
       const next = this.editor.getTopForLineNumber(Math.min(target + 1, count));
       this.editor.setScrollTop(top + Math.max(1, next - top) * fraction);
     } else if (this.textarea) {
-      this.textarea.scrollTop = (line - 1 + fraction) * 22;
+      this.textarea.scrollTop = (line - 1 + fraction) * this.typography.lineHeight;
     } else if (this.lineElements?.length) {
       const row = this.lineElements[Math.min(line - 1, this.lineElements.length - 1)];
       this.pane.scrollTop = row.offsetTop - this.lineElements[0].offsetTop + row.offsetHeight * fraction;
@@ -380,24 +429,137 @@ export class SourceHost {
     return result;
   }
 
-  /** Refresh Monaco's light or dark theme and translated accessible editor label. */
-  async theme() {
-    if (this.editor) {
-      (await monaco()).editor.setTheme(
-        document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs"
-      );
-      this.editor.updateOptions({ ariaLabel: t("Read-only Markdown source") });
+  /** Preserve the existing Monaco base for explicitly selected code themes. */
+  editorTheme() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    const preference = this.preferences?.[dark ? "darkCodeTheme" : "lightCodeTheme"] ?? "auto";
+    this.container.toggleAttribute("data-explicit-source-theme", preference !== "auto");
+    if (this.contrast.matches) {
+      return matchMedia("(prefers-color-scheme: dark)").matches ? "hc-black" : "hc-light";
     }
+    return preference === "auto" && rendererTheme?.light && rendererTheme?.dark
+      ? dark ? "markvibe-source-dark" : "markvibe-source-light"
+      : dark ? "vs-dark" : "vs";
+  }
+
+  /** Refresh Monaco's appearance and translated accessible editor label. */
+  async theme(preferences = this.preferences) {
+    this.preferences = preferences;
+    const editor = this.editor;
+    if (editor) {
+      const api = await monaco();
+      if (this.editor === editor) {
+        api.editor.setTheme(this.editorTheme());
+        editor.updateOptions({ ariaLabel: t("Read-only Markdown source") });
+      }
+    }
+  }
+
+  /** Set fully sized Code typography or a more compact width-aware Split typography. */
+  applyTypography() {
+    const full = this.container.closest("#surface")?.dataset.view === "source";
+    const typography = full ? fullTypography : splitTypography;
+    if (typography === this.typography) {
+      return;
+    }
+    this.typography = typography;
+    this.container.toggleAttribute("data-full-source", full);
+    this.content.style.setProperty("--source-font-size", String(typography.fontSize) + "px");
+    this.content.style.setProperty("--source-line-height", String(typography.lineHeight) + "px");
+    this.content.style.setProperty("--source-top-padding", String(typography.topPadding) + "px");
+    this.sourceWidth = undefined;
+    this.editor?.updateOptions({
+      fontSize: typography.fontSize, lineHeight: typography.lineHeight,
+      padding: { top: typography.topPadding, bottom: bottomPadding + this.zoomInset }
+    });
   }
 
   /** Recompute the active editor layout after its host dimensions change. */
   resize() {
-    this.editor?.layout();
+    const width = Math.floor(this.body.clientWidth / this.zoom);
+    const height = Math.floor(this.body.clientHeight / this.zoom);
+    if (!width || !height) {
+      return;
+    }
+    if (this.zoom === 1) {
+      this.content.style.removeProperty("zoom");
+      this.content.style.removeProperty("width");
+      this.content.style.removeProperty("height");
+      this.content.style.removeProperty("flex");
+    } else {
+      this.content.style.zoom = String(this.zoom);
+      this.content.style.width = String(width) + "px";
+      this.content.style.height = String(height) + "px";
+      this.content.style.flex = "none";
+    }
+    this.editor?.layout({ width, height });
+  }
+
+  /** Scale Monaco and fallback content, keeping their logical viewport inside the physical pane. */
+  setZoom(percent, wrap, bottomInset) {
+    this.zoom = percent / 100;
+    const inset = Math.ceil(bottomInset / this.zoom);
+    if (inset !== this.zoomInset) {
+      this.zoomInset = inset;
+      this.content.style.setProperty("--source-zoom-inset", String(inset) + "px");
+      this.editor?.updateOptions({ padding: { top: this.typography.topPadding, bottom: bottomPadding + inset } });
+    }
+    if (this.wrap !== wrap) {
+      this.wrap = wrap;
+      this.content.toggleAttribute("data-zoom-nowrap", !wrap);
+      this.editor?.updateOptions({ wordWrap: wrap ? "on" : "off" });
+    }
+    this.resize();
+  }
+
+  /** Return the physical extent of laid-out code, including the editor's line-number gutter. */
+  zoomExtent(horizontal) {
+    if (this.editor) {
+      const layout = this.editor.getLayoutInfo();
+      const extent = horizontal
+        ? layout.contentLeft + Math.max(this.naturalSourceWidth() + layout.verticalScrollbarWidth, this.editor.getContentWidth())
+        : this.editor.getContentHeight();
+      return extent * this.zoom;
+    }
+    if (horizontal) {
+      const gutters = this.textarea ? 44 : 72;
+      return (this.naturalSourceWidth() + gutters) * this.zoom;
+    }
+    const padding = this.typography.topPadding + bottomPadding;
+    if (this.textarea) {
+      return (this.lineCount * this.typography.lineHeight + padding) * this.zoom;
+    }
+    const first = this.lineElements?.[0];
+    const last = this.lineElements?.at(-1);
+    return first && last ? (last.offsetTop - first.offsetTop + last.offsetHeight + padding) * this.zoom : 0;
+  }
+
+  /** Measure the widest source line, including lines outside Monaco's virtualized viewport. */
+  naturalSourceWidth() {
+    if (this.sourceWidth !== undefined) {
+      return this.sourceWidth;
+    }
+    const sample = this.editor?.getDomNode()?.querySelector(".view-line, .view-lines") ||
+      this.textarea || this.lineElements?.[0]?.lastElementChild || this.content;
+    const style = getComputedStyle(sample);
+    const probe = document.createElement("span");
+    probe.className = "source-width-sample";
+    probe.style.fontFamily = style.fontFamily;
+    probe.style.fontSize = style.fontSize;
+    probe.style.fontWeight = style.fontWeight;
+    probe.style.letterSpacing = style.letterSpacing;
+    probe.style.tabSize = this.editor?.getModel()?.getOptions().tabSize ?? style.tabSize;
+    probe.textContent = this.source || "\u200b";
+    this.content.append(probe);
+    this.sourceWidth = probe.getBoundingClientRect().width / this.zoom;
+    probe.remove();
+    return this.sourceWidth;
   }
 
   /** Invalidate pending renders and release editor state, observers and DOM resources. */
   dispose() {
     this.revision++;
+    this.contrastLifecycle.abort();
     this.disposeFileContext();
     this.saveEditor();
     this.resizeObserver.disconnect();

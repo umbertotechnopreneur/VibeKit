@@ -11,7 +11,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Markup;
 using Windows.System;
 using static MarkVibe.Core.UiStrings;
 
@@ -22,19 +21,19 @@ internal sealed partial class WindowsMapView
     private static readonly string[] AttentionModes = ["all", "attention", "missing", "isolated", "changed"];
     private readonly Grid _optionsPanel = new() { RowSpacing = 12 };
     private readonly List<Action> _optionTranslations = [];
-    private readonly TextBlock _summary = Label("", 12);
+    private readonly TextBlock _summary = Label("", "UiTextSize12");
     private readonly ComboBox _distance = new();
     private readonly ComboBox _attention = new();
     private readonly ComboBox _views = new();
     private readonly TextBox _viewName = new() { MaxLength = 64 };
-    private readonly ToggleSwitch _depth = new() { IsOn = true };
+    private readonly ToggleSwitch _depth = new();
     private readonly ToggleSwitch _advanced = new();
     private readonly ToggleSwitch _lens = new();
     private readonly ToggleSwitch _picking = new();
     private readonly Button _referenceButton = new();
     private readonly TextBlock _referenceCaption = Label("");
     private readonly StackPanel _trail = new();
-    private StackPanel _trailSection = null!;
+    private Expander _trailSection = null!;
     private Button _restoreView = null!;
     private Button _deleteView = null!;
     private Button _saveLayout = null!;
@@ -43,37 +42,35 @@ internal sealed partial class WindowsMapView
     /// <summary>Creates the map settings surface with a pinned heading and one vertically scrolling list.</summary>
     private Flyout BuildMapOptions()
     {
-        var presenter = new Style(typeof(FlyoutPresenter));
-        presenter.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
-        presenter.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 600d));
-        presenter.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, 760d));
-        presenter.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(16)));
-        presenter.Setters.Add(new Setter(ScrollViewer.HorizontalScrollModeProperty, ScrollMode.Disabled));
-        presenter.Setters.Add(new Setter(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        presenter.Setters.Add(new Setter(ScrollViewer.VerticalScrollModeProperty, ScrollMode.Disabled));
-        presenter.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        var flyout = new Flyout { Content = _optionsPanel, FlyoutPresenterStyle = presenter };
+        var flyout = new Flyout
+        {
+            Content = _optionsPanel,
+            FlyoutPresenterStyle = (Style)Application.Current.Resources["MapOptionsFlyoutPresenterStyle"]
+        };
         flyout.Opening += (_, _) => SizeMapOptions();
         AutomationProperties.SetAutomationId(_optionsPanel, "MapOptionsPanel");
 
         _optionsPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _optionsPanel.RowDefinitions.Add(new RowDefinition());
-        var header = new Grid { ColumnSpacing = 12 };
-        header.ColumnDefinitions.Add(new ColumnDefinition());
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var captions = new StackPanel { Spacing = 3 };
-        var title = Title("");
-        title.FontSize = 22;
+        var title = Title("", "UiTextSize18");
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         captions.Children.Add(title);
         captions.Children.Add(_summary);
-        header.Children.Add(captions);
-        var close = new Button { Content = new SymbolIcon(Symbol.Cancel), VerticalAlignment = VerticalAlignment.Top };
+        var close = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE711", FontSize = WindowsThemeResources.Size("UiIconSize12") },
+            Style = (Style)Application.Current.Resources["FocusHeaderButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Top
+        };
         AutomationProperties.SetAutomationId(close, "MapOptionsClose");
         close.Click += (_, _) => flyout.Hide();
-        Grid.SetColumn(close, 1);
-        header.Children.Add(close);
-        _optionsPanel.Children.Add(header);
+        _optionsPanel.Children.Add(new WindowsPanelHeader
+        {
+            Heading = captions,
+            DismissButton = close,
+            ColumnGap = 12
+        });
         _optionTranslations.Add(() =>
         {
             title.Text = T("Map options");
@@ -81,12 +78,12 @@ internal sealed partial class WindowsMapView
             SetToolbarHint(close, T("Close"), "Close");
         });
 
-        var groups = new StackPanel { Spacing = 16, Padding = new Thickness(0, 0, 8, 0) };
-        var links = AddOptionGroup(groups, "Links");
+        var groups = new StackPanel { Spacing = 4, Padding = new Thickness(4, 4, 4, 0) };
+        var links = AddOptionGroup(groups, "Links", centerFields: true);
         AddOptionRow(links, "Distance", _distance, "MapDistance", "Focus on this page");
         AddOptionRow(links, "Attention highlights", _attention, "MapAttention");
         AddOptionRow(links, "Relation lens", _lens, "MapRelationLens");
-        var documents = AddOptionGroup(groups, "Documents");
+        var documents = AddOptionGroup(groups, "Documents", centerFields: true);
         AddOptionRow(documents, "Show connection depth", _depth, "MapDepth");
         AddOptionRow(documents, "Advanced view", _advanced, "MapAdvanced", "Show file size, estimated tokens, characters and words");
         AddOptionRow(documents, "Select documents", _picking, "MapSelectDocuments", "Select documents. Ctrl-click cards or Shift-drag empty canvas.");
@@ -96,7 +93,7 @@ internal sealed partial class WindowsMapView
         {
             if (_model is { SelectedPath.Length: > 0 } model)
             {
-                ToggleAiContext?.Invoke(model.SelectedPath);
+                ReferenceDocumentCommand(model.SelectedPath).Execute();
             }
         };
         documents.Children.Add(_referenceButton);
@@ -110,13 +107,14 @@ internal sealed partial class WindowsMapView
         _discardLayout = AddMapAction(layout, ButtonFor("Discard changes", ReloadAsync), "MapDiscardLayout", Symbol.Cancel);
         AddMapAction(layout, ButtonFor("Reset all", ResetAsync), "MapResetLayout", Symbol.Refresh,
             "Restore default card positions, sizes, colors and icons. Your documents and saved viewpoints are kept.");
-        _trailSection = AddOptionGroup(groups, "Recent pages");
-        _trailSection.Children.Add(_trail);
+        var trailContent = AddOptionGroup(groups, "Recent pages", out _trailSection);
+        trailContent.Children.Add(_trail);
         _trailSection.Visibility = Visibility.Collapsed;
 
         var scroll = new ScrollViewer
         {
             Content = groups,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
@@ -149,7 +147,7 @@ internal sealed partial class WindowsMapView
     /// <summary>Connects saved camera positions to the same model commands as keyboard entry and map navigation.</summary>
     private void AddViewOptions(StackPanel groups)
     {
-        var saved = AddOptionGroup(groups, "Saved views");
+        var saved = AddOptionGroup(groups, "Saved views", centerFields: true);
         AddOptionRow(saved, "View name", _viewName, "MapViewName");
         AddMapAction(saved, ButtonFor("Save view", SaveCurrentView), "MapSaveView", Symbol.Save);
         _viewName.KeyDown += (_, args) =>
@@ -179,88 +177,67 @@ internal sealed partial class WindowsMapView
         UpdateViewCommands();
     }
 
-    /// <summary>Creates a flat section with a translated heading and a theme-aware divider.</summary>
-    private StackPanel AddOptionGroup(StackPanel parent, string key)
+    /// <summary>Creates a translated option group and optionally centers its label and field columns.</summary>
+    private StackPanel AddOptionGroup(Panel parent, string key, bool centerFields = false) =>
+        AddOptionGroup(parent, key, out _, centerFields);
+
+    /// <summary>Groups map options in a keyboard-accessible disclosure that occupies one row while closed.</summary>
+    private StackPanel AddOptionGroup(Panel parent, string key, out Expander group, bool centerFields = false)
     {
-        var group = new StackPanel();
-        group.Children.Add((Border)XamlReader.Load("""
-            <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    Height="1" Margin="0,0,0,8" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-            """));
-        var heading = Title("");
-        heading.FontSize = 16;
-        heading.Margin = new Thickness(0, 0, 0, 4);
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        group.Children.Add(heading);
-        _optionTranslations.Add(() => heading.Text = T(key));
+        var caption = Title("", "UiTextSize14");
+        var content = new StackPanel { Spacing = 4 };
+        group = CreateMapExpander(caption);
+        group.Content = centerFields ? WindowsSettingsFormRow.Center(content, preferredFieldWidth: 180) : content;
+        group.MinHeight = 38;
+        group.CornerRadius = new CornerRadius(6);
+        _optionTranslations.Add(() => caption.Text = T(key));
         parent.Children.Add(group);
-        return group;
+        return content;
     }
 
-    /// <summary>Lays out a labeled field beside its description, moving wide editors below the label when space is limited.</summary>
+    /// <summary>Uses the shared compact field layout while preserving the map setting's secondary help.</summary>
     private void AddOptionRow(StackPanel parent, string label, Control editor, string id, string? help = null)
     {
-        var row = new Grid { Padding = new Thickness(0, 5, 0, 5), ColumnSpacing = 12 };
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var captions = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var captions = new StackPanel { Spacing = 2 };
         var caption = Label("");
+        caption.TextAlignment = TextAlignment.Right;
         captions.Children.Add(caption);
-        var hint = help == null ? null : Label("", 12);
+        var hint = help == null ? null : Label("", "UiTextSize12");
         if (hint != null)
         {
+            hint.TextAlignment = TextAlignment.Right;
             captions.Children.Add(hint);
         }
-        row.Children.Add(captions);
-        Grid.SetColumn(editor, 1);
         editor.MinWidth = 0;
-        editor.VerticalAlignment = VerticalAlignment.Center;
         if (editor is ToggleSwitch toggle)
         {
             toggle.OnContent = null;
             toggle.OffContent = null;
-            toggle.HorizontalAlignment = HorizontalAlignment.Right;
+            toggle.HorizontalAlignment = HorizontalAlignment.Left;
         }
         else
         {
             editor.HorizontalAlignment = HorizontalAlignment.Stretch;
-            row.ColumnDefinitions[1].Width = new GridLength(1.2, GridUnitType.Star);
-            row.SizeChanged += (_, args) =>
-            {
-                var stacked = args.NewSize.Width < 420;
-                row.ColumnSpacing = stacked ? 0 : 12;
-                row.RowSpacing = stacked ? 4 : 0;
-                row.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1.2, GridUnitType.Star);
-                Grid.SetColumnSpan(captions, stacked ? 2 : 1);
-                Grid.SetColumn(editor, stacked ? 0 : 1);
-                Grid.SetRow(editor, stacked ? 1 : 0);
-                Grid.SetColumnSpan(editor, stacked ? 2 : 1);
-            };
         }
         if (editor is ComboBox choice)
         {
             choice.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var property = ReferenceEquals(choice, _views) ? " Name" : "";
-            choice.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
-                <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                    <TextBlock Text="{Binding{{property}}}" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding{{property}}}" />
-                </DataTemplate>
-                """);
+            var template = ReferenceEquals(choice, _views) ? "MapOptionNameTemplate" : "MapOptionValueTemplate";
+            choice.ItemTemplate = (DataTemplate)Application.Current.Resources[template];
         }
-        row.Children.Add(editor);
         AutomationProperties.SetAutomationId(editor, id);
+        AutomationProperties.SetLabeledBy(editor, caption);
         _optionTranslations.Add(() =>
         {
-            caption.Text = T(label);
+            var localizedLabel = T(label);
+            WindowsSettingsFormRow.SetCaption(caption, localizedLabel);
             if (hint != null && help != null)
             {
                 hint.Text = T(help);
             }
-            SetToolbarHint(editor, caption.Text, help ?? label);
+            SetToolbarHint(editor, localizedLabel, help ?? label);
         });
-        parent.Children.Add(row);
+        parent.Children.Add(WindowsSettingsFormRow.Create(captions, editor, compact: true));
     }
 
     /// <summary>Registers a translated command row and keeps the existing button's activation and error handling.</summary>
@@ -314,7 +291,7 @@ internal sealed partial class WindowsMapView
     /// <summary>Sizes the popup inside the available viewport, including presenter padding and placement margins.</summary>
     private void SizeMapOptions()
     {
-        _optionsPanel.Width = Math.Clamp(ActualWidth - 48, 0, 540);
-        _optionsPanel.MaxHeight = Math.Clamp(ActualHeight - _chrome.ActualHeight - 56, 0, 700);
+        _optionsPanel.Width = Math.Clamp(ActualWidth - 48, 0, 420);
+        _optionsPanel.MaxHeight = Math.Clamp(ActualHeight - _chrome.ActualHeight - 56, 0, 550);
     }
 }

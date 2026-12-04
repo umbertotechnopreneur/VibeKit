@@ -16,21 +16,28 @@
  *
  * VBWR E */
 
-/** Resolve a selection inside a shadow host, including browsers exposing composed selection ranges. */
-function selectionRange(host) {
-  const selection = host.root.getSelection?.() || document.getSelection();
+/** Reads the first selection boundaries for a shadow root without changing or limiting the range. */
+export function readShadowSelectionBoundaries(root) {
+  const selection = root.getSelection?.() || document.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) {
     return null;
   }
 
-  const composed = selection.getComposedRanges?.({ shadowRoots: [host.root] })?.[0];
-  if (!composed) {
-    return selection.getRangeAt(0);
+  const composed = selection.getComposedRanges?.({ shadowRoots: [root] })?.[0];
+  return { boundaries: composed || selection.getRangeAt(0), isComposed: Boolean(composed) };
+}
+
+/** Normalizes composed boundaries through a native Range before mapping them to Markdown offsets. */
+function selectionRange(root) {
+  const selection = readShadowSelectionBoundaries(root);
+  if (!selection?.isComposed) {
+    return selection?.boundaries ?? null;
   }
 
+  const { boundaries } = selection;
   const range = document.createRange();
-  range.setStart(composed.startContainer, composed.startOffset);
-  range.setEnd(composed.endContainer, composed.endOffset);
+  range.setStart(boundaries.startContainer, boundaries.startOffset);
+  range.setEnd(boundaries.endContainer, boundaries.endOffset);
   return range;
 }
 
@@ -150,7 +157,7 @@ export function documentSelection(host, reader = false) {
     };
   }
 
-  const range = selectionRange(host);
+  const range = selectionRange(host.root);
   const documentBody = reader ? host.article : host.pane;
   if (!range || !documentBody) {
     return null;

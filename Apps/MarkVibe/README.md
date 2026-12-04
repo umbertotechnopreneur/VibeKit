@@ -33,16 +33,14 @@ I want a reader that respects your computer as well as your documents. I review 
   diagrams.
 - Offers Read, read-only Source, Split and Map views, with themes and saved layout.
 - Exports the current page as HTML or PDF with its images and diagrams.
-- Optionally revises Markdown through OpenAI API or the installed Codex CLI,
-  using an explicit prompt and selected reference documents. Edited Markdown can
-  be saved as a separate copy.
+- Optionally revises Markdown through the OpenAI API, OpenRouter or the installed
+  Codex CLI. You can preview and apply proposed revisions and save a separate copy.
 
-Reading and navigation happen locally. Sending an AI request shares the prompt,
-current document or selection, and collected references with the selected provider.
-On Windows, the assistant checks available models when opened or refreshed. Choose
-the connection in Settings and use **Test connection** to verify it. Codex CLI
-requires the Windows desktop app and an existing CLI login. The Windows assistant
-lets you preview and apply proposed revisions. See [AI editing and data handling](docs/ai-editing.md).
+Reading and navigation happen locally. Sending an AI request shares the new message,
+up to 15 complete exchanges, the current document or selection and the selected
+references with the chosen provider. On Windows, the assistant checks available
+models when opened or refreshed. Choose and verify the connection in Settings.
+Codex CLI uses an existing CLI login. [AI editing and data handling](docs/ai-editing.md)
 
 ## Follow the map
 

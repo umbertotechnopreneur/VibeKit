@@ -473,12 +473,12 @@ internal static partial class UiTextCatalog
             Spanish: "Se detectaron operaciones destructivas, de apagado o de amplio alcance.",
             Vietnamese: "Phát hiện thao tác phá hủy, tắt máy hoặc ảnh hưởng diện rộng."));
         entries.Add("Risk.Description", new(
-            English: "## Local review\n\n- **Detected effect:** {0}\n- **State:** preview only; the command has not run yet.",
-            Italian: "## Valutazione locale\n\n- **Effetto rilevato:** {0}\n- **Stato:** anteprima soltanto; il comando non è ancora stato eseguito.",
-            French: "## Évaluation locale\n\n- **Effet détecté :** {0}\n- **État :** aperçu uniquement ; la commande n'a pas encore été exécutée.",
-            German: "## Lokale Bewertung\n\n- **Erkannte Wirkung:** {0}\n- **Status:** nur Vorschau; der Befehl wurde noch nicht ausgeführt.",
-            Spanish: "## Evaluación local\n\n- **Efecto detectado:** {0}\n- **Estado:** solo vista previa; el comando aún no se ha ejecutado.",
-            Vietnamese: "## Đánh giá cục bộ\n\n- **Tác động phát hiện:** {0}\n- **Trạng thái:** chỉ xem trước; lệnh chưa được thực thi."));
+            English: "{0}\n\nThe command is awaiting approval.",
+            Italian: "{0}\n\nIl comando è in attesa di conferma.",
+            French: "{0}\n\nLa commande attend votre confirmation.",
+            German: "{0}\n\nDer Befehl wartet auf Bestätigung.",
+            Spanish: "{0}\n\nEl comando está pendiente de confirmación.",
+            Vietnamese: "{0}\n\nLệnh đang chờ xác nhận."));
         entries.Add("Risk.High", new(
             English: "File, repository, service, or system-configuration changes were detected.",
             Italian: "Sono state rilevate modifiche a file, repository, servizi o configurazione di sistema.",

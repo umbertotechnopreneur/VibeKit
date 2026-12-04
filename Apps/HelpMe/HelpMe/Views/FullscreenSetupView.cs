@@ -258,6 +258,14 @@ public sealed class FullscreenSetupView : ISetupView
                     MaxLength = PreferredNamePolicy.MaximumLength,
                     DefaultToCurrentValue = false
                 },
+                new("assistant-name", "Settings.AssistantName", () => draft.Settings.AssistantName,
+                    value => draft.Settings = draft.Settings with { AssistantName = AssistantNamePolicy.Normalize(value, _redactor) })
+                {
+                    Validate = ValidateAssistantName,
+                    GroupKey = "Settings.ProfileGroup",
+                    HelpKey = "Settings.AssistantNameHelp",
+                    MaxLength = PreferredNamePolicy.MaximumLength
+                },
                 new("custom-instruction", "Settings.PersonalInstructions", () => draft.Settings.CustomInstruction,
                     value => draft.Settings = draft.Settings with { CustomInstruction = _protection.Protect(value).SanitizedText })
                 {
@@ -810,6 +818,20 @@ public sealed class FullscreenSetupView : ISetupView
         catch (ArgumentException)
         {
             return _text.Text("Setup.PreferredNameInvalid");
+        }
+    }
+
+    /// <summary>Requires a valid display name without exposing rejected input in errors.</summary>
+    private string? ValidateAssistantName(string value)
+    {
+        try
+        {
+            _ = AssistantNamePolicy.Normalize(value, _redactor);
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            return _text.Text("Settings.AssistantNameInvalid");
         }
     }
 

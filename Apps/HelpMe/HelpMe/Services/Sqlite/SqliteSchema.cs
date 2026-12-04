@@ -24,7 +24,7 @@ internal static class SqliteSchema
     #region Fields
 
     /// <summary>Identifies the schema version supported by this application build.</summary>
-    internal const int Version = 10;
+    internal const int Version = 11;
 
     /// <summary>Enables the persistent write-ahead logging mode before schema creation starts.</summary>
     internal const string EnableWriteAheadLoggingSql = "PRAGMA journal_mode = WAL;";
@@ -38,6 +38,7 @@ internal static class SqliteSchema
             theme TEXT NOT NULL DEFAULT 'cyan' CHECK (length(theme) BETWEEN 1 AND 32),
             use_nerd_font_icons INTEGER NOT NULL DEFAULT 0 CHECK (use_nerd_font_icons IN (0, 1)),
             preferred_name TEXT NOT NULL DEFAULT '' CHECK (length(preferred_name) <= 80),
+            assistant_name TEXT NOT NULL DEFAULT 'Jack Smith' CHECK (length(assistant_name) BETWEEN 1 AND 80),
             ai_enabled INTEGER NOT NULL CHECK (ai_enabled IN (0, 1)),
             model TEXT NOT NULL,
             reasoning_effort TEXT NOT NULL,

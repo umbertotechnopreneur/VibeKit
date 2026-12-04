@@ -54,6 +54,10 @@ public sealed record AppSettings(
 
     public string PreferredName { get; init; } = string.Empty;
 
+    /// <summary>Names the assistant in the local interface.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string AssistantName { get; init; } = DefaultAssistantName;
+
     public bool DirectModeEnabled { get; init; } = true;
 
     public bool ShowSessionSummaryDuringWork { get; init; }
@@ -78,6 +82,7 @@ public sealed record AppSettings(
 
     #region Fields
 
+    public const string DefaultAssistantName = "Jack Smith";
     public const string DefaultEndpoint = "https://api.openai.com/v1/responses";
     public const string DefaultApiKeyVariable = "OPENAI_API_KEY";
     public const string DefaultAdminKeyVariable = "OPENAI_ADMIN_KEY";

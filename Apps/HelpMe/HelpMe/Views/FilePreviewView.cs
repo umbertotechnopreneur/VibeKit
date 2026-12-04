@@ -51,27 +51,42 @@ public sealed class FilePreviewView(IAnsiConsole console, ILocalizationService t
         console.Write(new Text(text.Text("Preview.Snapshot"), Style.Parse(TerminalTheme.Info)));
         console.WriteLine();
         console.WriteLine();
-        var table = TerminalTable.Create(text.Text("Preview.Source"), text.Text("Preview.Target"),
-            text.Text("Preview.Bytes"), text.Text("Plan.Status"));
-
-        table.Columns[2].RightAligned();
-
-        foreach (var effect in preview.Effects)
+        string[] labels = [text.Text("Preview.Source"), text.Text("Preview.Target"), text.Text("Preview.Bytes"), text.Text("Plan.Status")];
+        var rows = preview.Effects.Select(effect => new[]
         {
-            table.AddRow(new Text(effect.Source),
-                new Text(effect.Destination ?? text.Text("Preview.Delete")),
-                new Text(effect.Bytes.ToString("N0", text.Culture)),
-                new Text(text.Text(effect.Collision ? "Preview.Collision" : "Preview.Ready"),
-                    Style.Parse(effect.Collision ? TerminalTheme.Warning : TerminalTheme.Primary)));
+            TerminalTheme.CompactMetric(labels[0], TerminalText.VisibleControls(effect.Source)),
+            TerminalTheme.CompactMetric(labels[1], effect.Destination is null
+                ? text.Text("Preview.Delete") : TerminalText.VisibleControls(effect.Destination)),
+            TerminalTheme.CompactMetric(labels[2], effect.Bytes.ToString("N0", text.Culture)),
+            TerminalTheme.CompactMetric(labels[3], text.Text(effect.Collision ? "Preview.Collision" : "Preview.Ready"),
+                effect.Collision ? TerminalTheme.Warning : TerminalTheme.Success)
+        }).ToArray();
+        var tableWidth = labels.Select((label, column) => 2 + rows.Select(row => TerminalText.Width(row[column].Value))
+            .Prepend(TerminalText.Width(label)).Max()).Sum();
+        var stacked = tableWidth > console.Profile.Width;
+        var table = TerminalTable.Create(labels);
+        table.Columns[2].RightAligned();
+        foreach (var metrics in rows)
+        {
+            if (stacked)
+            {
+                console.Write(TerminalTheme.PairGrid(metrics, preferredPairs: 1, width: console.Profile.Width));
+                console.WriteLine();
+            }
+            else
+            {
+                table.AddRow(metrics.Select(metric => new Text(metric.Value, Style.Parse(metric.ValueColor))).ToArray());
+            }
         }
 
-        console.Write(table);
-        console.Write(new Text(text.Text("Preview.Total", preview.Effects.Count, preview.Effects.Sum(effect => effect.Bytes))));
+        if (!stacked) console.Write(table);
+        console.Write(new Text(text.Text("Preview.Total", preview.Effects.Count, preview.Effects.Sum(effect => effect.Bytes)),
+            Style.Parse($"bold {TerminalTheme.Primary}")));
         console.WriteLine();
     }
 
     /// <summary>Offers individual command review after the complete effect snapshot, defaulting to no action.</summary>
-    public bool ConfirmReview() => console.Prompt(new ConfirmationPrompt(text.Text("Preview.Review")) { DefaultValue = false });
+    public bool ConfirmReview() => TerminalConversationPrompt.Confirm(console, text, text.Text("Preview.Review"));
 
     #endregion
 }

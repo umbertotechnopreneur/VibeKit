@@ -109,6 +109,7 @@ These instructions apply to every change in this repository.
 - Do not use cards, boxed panels, or decorative enclosing frames unless the user explicitly requests them for that surface. Use open layouts with headings, grids, spacing, and separators instead.
 - Use Spectre.Console layout primitives purposefully (for example grids, rules, and selection prompts) to convey hierarchy; do not reduce command, help, or status surfaces to undifferentiated text walls.
 - Arrange form fields in two columns with right-aligned label text and left-aligned value text, followed by one blank row. Keep action bars and shortcut hints unboxed, with a single separator before the actions; use semantic button colors and a visible focus marker.
+- Align trailing colons in every group of label-value rows, including compact summaries and narrow layouts. Measure visible terminal cells and use stable-width icons in aligned labels. Check the alignment across locales and when emoji are disabled.
 
 ## Working practices
 

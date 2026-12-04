@@ -212,6 +212,8 @@ public sealed class TerminalViewTests
         Assert.Contains("/memories", rendered, StringComparison.Ordinal);
         Assert.Contains("/forget <id>", rendered, StringComparison.Ordinal);
         Assert.Contains("Memorie in chat:", rendered, StringComparison.Ordinal);
+        foreach (var action in new[] { "/goal", "/done", "/skills", "/learning", "/proposals", "/dream", "/heartbeat" })
+            Assert.Contains(action, rendered, StringComparison.Ordinal);
         Assert.Contains("/exit", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("╭", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("╮", rendered, StringComparison.Ordinal);
@@ -549,6 +551,50 @@ public sealed class TerminalViewTests
     #endregion
 
     #region Implementation
+
+    /// <summary>Checks the preview shares one separator column and gives the review symbol its own space.</summary>
+    [Fact]
+    public void CommandPreview_AlignsShellAndDirectoryAndSpacesReviewIcon()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 104;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+        var shell = new ConsoleShellView(console, text, new AlwaysShowProjectBannerSchedule());
+        shell.Configure(new ConsoleRenderOptions(NoAnimation: true, NoEmoji: false));
+        var clipboard = TestProxy.Create<ICommandClipboard>((method, _) => throw new NotSupportedException(method.Name));
+        var view = new CommandAuthorizationView(console, text, new PoorMarkdownRenderer(console), shell, clipboard);
+        view.RenderPreview("Get-ChildItem -Name -File", new CommandRiskAssessment(15, CommandRiskLevel.Low, "Read-only.", false, null)
+        {
+            WorkingDirectory = @"E:\demo\HelpMe"
+        });
+
+        var lines = output.ToString().Split('\n');
+        var shellLine = Assert.Single(lines, line => line.Contains("Shell del comando:", StringComparison.Ordinal));
+        var directoryLine = Assert.Single(lines, line => line.Contains("Cartella di lavoro:", StringComparison.Ordinal));
+        Assert.Equal(shellLine.IndexOf(':'), directoryLine.IndexOf(':'));
+        Assert.Contains(@"E:\demo\HelpMe", directoryLine);
+        Assert.Contains("  🔎 Revisione locale", output.ToString());
+    }
+
+    /// <summary>Separates speaker identity from response titles and draws a rule for both speakers.</summary>
+    [Fact]
+    public void ChatTurn_RendersSpeakerAndContentHeadingOnSeparateLines()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 80;
+        console.Profile.Capabilities.Unicode = true;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+
+        TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
+        TerminalTurnHeader.Write(console, text, TerminalTurnKind.Assistant, "File nella cartella", speaker: "Jack Smith");
+
+        var lines = output.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith("Tu ─", lines[0]);
+        Assert.StartsWith("Jack Smith ─", lines[1]);
+        Assert.Equal("File nella cartella", lines[2]);
+    }
 
     /// <summary>Creates a deterministic colorless Spectre console backed by an in-memory writer.</summary>
     private static (IAnsiConsole Console, StringWriter Output) CreateConsole()

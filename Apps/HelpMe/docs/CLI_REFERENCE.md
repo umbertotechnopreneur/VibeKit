@@ -197,7 +197,7 @@ Run `hm` in an interactive terminal. Setup has three steps. A progress bar shows
 
 1. Confirm the language suggested by your computer, or choose another of the six supported languages.
 2. Verify your existing OpenAI API key or enter a new one in the masked field. The entry screen links to the OpenAI key portal and its creation guide. Verification sends a short request to OpenAI and can incur an API charge. You can retry with the same key.
-3. Set your preferences. You can enter a nickname, enable memories, and separately allow collection of redacted chat excerpts for learning. Collection starts off. Choose automatic execution for eligible commands after a five-second countdown or confirmation before each command.
+3. Set your preferences. You can enter your own nickname and choose the assistant’s name. Press Enter to keep the suggested name or type your own. You can also enable memories and separately allow collection of redacted chat excerpts for learning. Collection starts off. Choose automatic execution for eligible commands after a five-second countdown or confirmation before each command.
 
 On Windows, entered keys are stored in Windows Credential Manager for your Windows
 account, rather than written to settings, SQLite, or user environment variables.
@@ -264,6 +264,9 @@ To change what the assistant calls you, open `hm --setup`, choose Personalizatio
 enter your name or nickname, and Save. It is optional and never guessed from your
 account, computer, or memories. It is shared only with OpenAI questions and chat.
 Clear the field and Save to stop adding it; earlier conversations and history remain.
+
+In the same Personalization section, **Assistant name** controls the label above
+responses and in the local turn navigator. This label stays on your computer.
 
 The AI section also lists supported models and cached standard token prices per
 million tokens, with the selected model highlighted. Prices cover input, cached

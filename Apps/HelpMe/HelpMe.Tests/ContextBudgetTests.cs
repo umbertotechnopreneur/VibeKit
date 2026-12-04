@@ -19,6 +19,7 @@
 
 using HelpMe.Models;
 using HelpMe.Services;
+using HelpMe.Services.Sqlite;
 using HelpMe.Services.OpenAi;
 
 namespace HelpMe.Tests;
@@ -181,7 +182,7 @@ public sealed class ContextBudgetTests
         Assert.Equal(9, migrated.MaxConversationTurns);
         Assert.Equal("Prefer concise answers.", migrated.CustomInstruction);
         Assert.Equal("Preserve this explicit note.", await fixture.ScalarAsync("SELECT body FROM persistent_memories;"));
-        Assert.Equal(10L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Valid budgets round-trip through settings while invalid values leave the saved budget unchanged.</summary>

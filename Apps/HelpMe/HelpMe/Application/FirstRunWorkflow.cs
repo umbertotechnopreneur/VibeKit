@@ -134,7 +134,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
                 throw new InvalidOperationException(text.Text("Lab.Invalid"));
             }
 
-            var selection = await view.ReadPreferencesAsync(current.PreferredName, overview, ct).ConfigureAwait(false);
+            var selection = await view.ReadPreferencesAsync(current.PreferredName, current.AssistantName, overview, ct).ConfigureAwait(false);
             logger.LogInformation("Onboarding step answered. Step=3, Action={Action}", selection.Action);
 
             if (selection.Action == FirstRunAction.Exit) { return new(false, current.PreferredName); }
@@ -161,6 +161,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
             current = current with
             {
                 PreferredName = selection.Value.Name,
+                AssistantName = selection.Value.AssistantName,
                 SetupCompleted = true,
                 AiEnabled = true,
                 DirectModeEnabled = !selection.Value.ConfirmCommands,

@@ -120,11 +120,12 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
             TerminalTheme.Info);
         _console.WriteLine();
 
-        _console.Write(new Text(_text.Text("Shell.Preview", CommandShellResolver.Describe(assessment.Shell)),
-            Style.Parse(TerminalTheme.Muted)));
-        _console.WriteLine();
-        _console.Write(new Text(_text.Text("Chat.CurrentDirectory", TerminalText.Safe(assessment.WorkingDirectory)),
-            Style.Parse(TerminalTheme.Muted)));
+        var context = TerminalTheme.PairGrid(
+        [
+            TerminalTheme.CompactMetric(_text.Text("Shell.PreviewLabel"), CommandShellResolver.Describe(assessment.Shell), TerminalTheme.Info),
+            TerminalTheme.CompactMetric(_text.Text("Chat.DirectoryLabel"), TerminalText.Safe(assessment.WorkingDirectory))
+        ], preferredPairs: 1, width: Math.Max(1, _console.Profile.Width - 2));
+        _console.Write(new Padder(context, new Padding(2, 0, 0, 0)));
         _console.WriteLine();
 
         foreach (var line in command.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
@@ -134,11 +135,11 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
 
         _console.WriteLine();
         _console.MarkupLine(
-            $" [{color}]{Markup.Escape(RiskIcon(assessment.Level))}{Markup.Escape(_text.Text("Command.Risk"))}: [bold]{assessment.Score}/100[/] · [bold]{Markup.Escape(_text.Text($"Command.Risk.{assessment.Level}"))}[/][/]");
+            $"  [{color}]{Markup.Escape(RiskIcon(assessment.Level))}{Markup.Escape(_text.Text("Command.Risk"))}: [bold]{assessment.Score}/100[/] · [bold]{Markup.Escape(_text.Text($"Command.Risk.{assessment.Level}"))}[/][/]");
         _console.WriteLine();
-        var reviewIcon = TerminalTheme.IconPrefix(_shell.Options, assessment.UsedAi ? "🤖" : "🛡", assessment.UsedAi ? "AI" : "!");
+        var reviewIcon = TerminalTheme.IconPrefix(_shell.Options, assessment.UsedAi ? "🤖" : "🔎", assessment.UsedAi ? "AI" : "!");
 
-        _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(reviewIcon)}{Markup.Escape(assessment.UsedAi ? _text.Text("Command.AiReview") : _text.Text("Command.LocalReview"))}[/]");
+        _console.MarkupLine($"  [bold {TerminalTheme.Info}]{Markup.Escape(reviewIcon)}{Markup.Escape(assessment.UsedAi ? _text.Text("Command.AiReview") : _text.Text("Command.LocalReview"))}[/]");
         _console.WriteLine();
         _markdown.RenderCommandReview(assessment.DescriptionMarkdown);
         _console.WriteLine();
@@ -216,16 +217,24 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
     {
         var choices = new List<TerminalMenuChoice<CommandDecision>>
         {
-            new(CommandDecision.Cancel, _text.Text("Common.Cancel")),
-            new(CommandDecision.Execute, _text.Text("Command.Execute"))
+            ReviewChoice(CommandDecision.Cancel, "Common.Cancel", "X", "X", TerminalMenuTone.Caution),
+            ReviewChoice(CommandDecision.Execute, "Command.Execute", "▶", ">", TerminalMenuTone.Positive)
         };
-        if (allowEdit) choices.Add(new(CommandDecision.Edit, _text.Text("Command.Edit")));
-        if (allowEdit) choices.Add(new(CommandDecision.Terminal, _text.Text("Command.TerminalTitle")));
-        choices.Add(new(CommandDecision.Explain, _text.Text("Command.Explain")));
-        choices.Add(new(CommandDecision.Copy, _text.Text("Command.Copy")));
-        choices.Add(new(CommandDecision.CopyAndExit, _text.Text("Command.CopyAndExit")));
+        if (allowEdit)
+        {
+            choices.Add(ReviewChoice(CommandDecision.Edit, "Command.Edit", "✎", "~"));
+            choices.Add(ReviewChoice(CommandDecision.Terminal, "Command.TerminalTitle", "⌘", "#"));
+        }
+        choices.Add(ReviewChoice(CommandDecision.Explain, "Command.Explain", "?", "?"));
+        choices.Add(ReviewChoice(CommandDecision.Copy, "Command.Copy", "▤", "+"));
+        choices.Add(ReviewChoice(CommandDecision.CopyAndExit, "Command.CopyAndExit", "↗", "^"));
         return TerminalConversationPrompt.Select(_console, _text, choices, _text.Text("Command.Authorize"), echoSelection: false);
     }
+
+    /// <summary>Pairs an action label with its symbol and an accessible monochrome fallback.</summary>
+    private TerminalMenuChoice<CommandDecision> ReviewChoice(
+        CommandDecision decision, string labelKey, string icon, string fallback, TerminalMenuTone tone = TerminalMenuTone.Primary) =>
+        new(decision, TerminalTheme.IconPrefix(_shell.Options, icon, fallback) + _text.Text(labelKey), Tone: tone);
 
     #endregion
 

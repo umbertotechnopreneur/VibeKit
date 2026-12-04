@@ -35,6 +35,9 @@ public interface IChatView
     /// <summary>Shows every chat command and the session-summary explanation when the user asks for help.</summary>
     void RenderCommandGuide();
 
+    /// <summary>Shows the current goal and any matching evidence from a completed command.</summary>
+    void RenderGoal(string goal, string? evidence = null);
+
     /// <summary>Opens the same local editor used by the authorization preview, seeded with a failed command.</summary>
     string EditCommand(string command, int limit);
 
@@ -51,7 +54,8 @@ public interface IChatView
     void RenderUser(string text);
 
     /// <summary>Renders a model response through the Markdown renderer so formatting never degrades into raw source text.</summary>
-    void RenderAssistant(string markdown, bool animate, CancellationToken cancellationToken);
+    void RenderAssistant(string markdown, bool animate, CancellationToken cancellationToken,
+        string assistantName = AppSettings.DefaultAssistantName);
 
     /// <summary>Notifies the user when old active-context messages were pruned but remain in the session ledger.</summary>
     void RenderMemoryPruned(int messageCount);
@@ -100,7 +104,7 @@ public sealed class ChatView : IChatView
         var icon = TerminalTheme.IconPrefix(_shell.Options, "💬", ">");
 
         TerminalTheme.WriteRule(_console, $"{icon}{_text.Text("Chat.Title")}", TerminalTheme.Accent);
-        var shortcuts = new[] { "/run", "/results", "/suspend", "/resume", "/help" };
+        var shortcuts = new[] { "/goal", "/run", "/results", "/suspend", "/resume", "/help" };
 
         _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.CommandsHeading"))}[/] " +
             string.Join($" [{TerminalTheme.Divider}]·[/] ", shortcuts.Select(shortcut =>
@@ -111,29 +115,43 @@ public sealed class ChatView : IChatView
     /// <summary>Shows every chat command and the session-summary explanation when the user asks for help.</summary>
     public void RenderCommandGuide()
     {
+        RenderGuideGroup("Chat.Guide.Goals",
+            [("/goal", "Chat.GoalHelp"), ("/done", "Chat.DoneHelp"), ("/suspend", "Chat.SuspendHelp"), ("/resume", "Chat.ResumeHelp")]);
+        RenderGuideGroup("Chat.Guide.Commands",
+            [(_text.Text("Chat.Command.RunSyntax"), "Chat.Command.Run"), ("/results [N]", "Chat.ResultsHelp"),
+             ("/retry", "Command.RetryHint"), ("/cd", "Chat.DirectoryHelp"), ("/mode", "Chat.ModeHelp"),
+             ($"/shell [{CommandShellResolver.ChatChoices}]", "Shell.ChatHelp")]);
+        RenderGuideGroup("Chat.Guide.Session",
+            [("/help", "Chat.Command.Help"), ("/status", "Chat.Command.Status"), ("/context", "Chat.Command.Context"),
+             ("/costs", "Chat.Command.Costs"), ("/clear", "Chat.Command.Clear"), ("/exit", "Chat.Command.Exit")]);
+        _console.Write(new Text(_text.Text("Chat.DisplayHint"), Style.Parse(TerminalTheme.Muted)));
         _console.WriteLine();
-        _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.CommandsHeading"))}[/]");
-        _console.WriteLine();
-        RenderCommandHint("/help", "Chat.Command.Help");
-        RenderCommandHint(_text.Text("Chat.Command.RunSyntax"), "Chat.Command.Run");
-        RenderCommandHint("/retry", "Command.RetryHint");
-        RenderCommandHint("/results [N]", "Chat.ResultsHelp");
-        RenderCommandHint("/suspend", "Chat.SuspendHelp");
-        RenderCommandHint("/resume", "Chat.ResumeHelp");
-        RenderCommandHint("/goal", "Chat.GoalHelp");
-        RenderCommandHint("/cd", "Chat.DirectoryHelp");
-        RenderCommandHint("/mode", "Chat.ModeHelp");
-        RenderCommandHint("/done", "Chat.DoneHelp");
-        RenderCommandHint($"/shell [{CommandShellResolver.ChatChoices}]", "Shell.ChatHelp");
-        RenderCommandHint("/clear", "Chat.Command.Clear");
-        RenderCommandHint("/costs", "Chat.Command.Costs");
-        RenderCommandHint("/status", "Chat.Command.Status");
-        RenderCommandHint("/context", "Chat.Command.Context");
-        RenderCommandHint("/exit", "Chat.Command.Exit");
-        _console.WriteLine();
-        _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.DisplayHint"))}[/]");
+        RenderGuideGroup("Lab.Title",
+            [("/skills", "Help.Skills"), ("/learning", "Help.Learning"), ("/proposals", "Help.Proposals"),
+             ("/dream", "Help.Dream"), ("/heartbeat", "Help.Heartbeat")]);
         _console.WriteLine();
         RenderMemoryHint();
+    }
+
+    /// <summary>Shows the full goal and the command evidence the user can evaluate before closing it.</summary>
+    public void RenderGoal(string goal, string? evidence = null)
+    {
+        var metrics = new List<CompactTerminalMetric>
+        {
+            TerminalTheme.CompactMetric(_text.Text("Chat.GoalLabel"), TerminalText.Safe(goal), TerminalTheme.Accent)
+        };
+        if (evidence is not null)
+            metrics.Add(TerminalTheme.CompactMetric(_text.Text("Chat.GoalEvidence"), TerminalText.Safe(evidence)));
+
+        _console.WriteLine();
+        _console.Write(TerminalTheme.PairGrid(metrics, preferredPairs: 1, width: _console.Profile.Width));
+        if (evidence is not null)
+        {
+            _console.WriteLine();
+            _console.Write(new Text(_text.Text("Chat.GoalDecision"), Style.Parse(TerminalTheme.Muted)));
+            _console.WriteLine();
+        }
+        _console.WriteLine();
     }
 
     /// <summary>Shows a compact reminder of saved-memory commands available inside chat.</summary>
@@ -166,8 +184,10 @@ public sealed class ChatView : IChatView
                 : result.State == CommandRunState.Interrupted ? TerminalTheme.Warning : TerminalTheme.Error;
             var exit = result.Cancelled ? _text.Text("Command.Interrupted") : result.TimedOut ? _text.Text("Command.Timeout")
                 : result.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-            _console.MarkupLine($"[bold {tone}]{index + 1}[/]  [bold {TerminalTheme.Primary}]{Markup.Escape(
-                TerminalText.ClipMiddle(result.Command, Math.Max(20, _console.Profile.Width - 8)).Replace('\n', ' '))}[/]");
+            var command = selected is null
+                ? TerminalText.ClipMiddle(result.Command, Math.Max(20, _console.Profile.Width - 8)).Replace('\n', ' ')
+                : TerminalText.VisibleControls(result.Command.ReplaceLineEndings("\n"));
+            _console.MarkupLine($"[bold {tone}]{index + 1}[/]  [bold {TerminalTheme.Primary}]{Markup.Escape(command)}[/]");
             _console.MarkupLine($"   [{TerminalTheme.Muted}]{Markup.Escape(CommandShellResolver.Describe(result.Shell))} · " +
                 $"{Markup.Escape(_text.Text("Command.ExitCode"))}[/] [{tone}]{Markup.Escape(exit)}[/]");
 
@@ -238,9 +258,11 @@ public sealed class ChatView : IChatView
     /// <param name="markdown">Completed response, including an optional leading heading.</param>
     /// <param name="animate">Whether to animate prose when console settings permit it.</param>
     /// <param name="cancellationToken">Cancels rendering without discarding retained history.</param>
+    /// <param name="assistantName">The local display name for this reply.</param>
     /// <exception cref="ArgumentNullException">The response is missing.</exception>
     /// <exception cref="OperationCanceledException">Rendering was cancelled.</exception>
-    public void RenderAssistant(string markdown, bool animate, CancellationToken cancellationToken)
+    public void RenderAssistant(string markdown, bool animate, CancellationToken cancellationToken,
+        string assistantName = AppSettings.DefaultAssistantName)
     {
         ArgumentNullException.ThrowIfNull(markdown);
         cancellationToken.ThrowIfCancellationRequested();
@@ -248,8 +270,8 @@ public sealed class ChatView : IChatView
         var document = PoorMarkdownRenderer.Parse(body);
 
         TerminalSession.For(_console).History.Add(TerminalTurnKind.Assistant, heading ?? string.Empty,
-            document, markdown.Length);
-        TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Assistant, heading);
+            document, markdown.Length, speaker: assistantName);
+        TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Assistant, heading, speaker: assistantName);
 
         if (!string.IsNullOrWhiteSpace(body))
         {
@@ -269,13 +291,32 @@ public sealed class ChatView : IChatView
 
     #region Implementation
 
-    /// <summary>Renders one slash command and its localized behavior as a compact two-column guide.</summary>
-    private void RenderCommandHint(string command, string descriptionKey) =>
-        _console.MarkupLine(
-            $"  [bold {TerminalTheme.Info}]{Markup.Escape(command),-18}[/] " +
-            $"[{TerminalTheme.Muted}]{Markup.Escape(_text.Text(descriptionKey))}[/]");
+    /// <summary>Groups related commands in two columns, stacking the description when space is limited.</summary>
+    private void RenderGuideGroup(string titleKey, (string Command, string DescriptionKey)[] commands)
+    {
+        TerminalTheme.WriteRule(_console, _text.Text(titleKey), TerminalTheme.Accent);
+        var grid = new Grid().AddColumn(new GridColumn { Padding = new Padding(0, 0, 2, 0) });
+        var stacked = _console.Profile.Width - commands.Max(item => TerminalText.Width(item.Command)) < 32;
+        if (!stacked) grid.AddColumn(new GridColumn { Padding = new Padding(0) });
+        foreach (var (command, key) in commands)
+        {
+            var label = new Text(command, Style.Parse($"bold {TerminalTheme.Info}"));
+            var description = new Text(_text.Text(key), Style.Parse(TerminalTheme.Muted));
+            if (stacked)
+            {
+                grid.AddRow(label);
+                grid.AddRow(new Padder(description, new Padding(2, 0, 0, 0)));
+                grid.AddRow(new Text(" "));
+            }
+            else
+            {
+                grid.AddRow(label, description);
+            }
+        }
+        _console.Write(grid);
+    }
 
-    /// <summary>Separates one leading Markdown heading so the assistant identity and response title share a single line.</summary>
+    /// <summary>Separates one leading Markdown heading so it can appear below the assistant’s name.</summary>
     private static (string? Heading, string Body) SeparateLeadingHeading(string markdown)
     {
         var normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal);

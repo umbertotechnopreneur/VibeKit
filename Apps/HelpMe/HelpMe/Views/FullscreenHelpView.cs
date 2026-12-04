@@ -330,7 +330,9 @@ internal sealed class FullscreenHelpView(IAnsiConsole console, ILocalizationServ
         }
 
         var bodyHeight = height - FullscreenHeader.Height - FullscreenFooter.Height();
-        var contentWidth = width - FullscreenWorkspace.SidebarWidth(console.Profile.Width) - 4;
+        var showSidebar = frame.Width >= 96 || _focus == HelpFocus.Sections;
+        var sidebarWidth = showSidebar ? FullscreenWorkspace.SidebarWidth(frame.Width) : 0;
+        var contentWidth = width - sidebarWidth - 4;
 
         _visibleRows = bodyHeight - HeadingRows;
         var active = sections[_section];
@@ -379,8 +381,9 @@ internal sealed class FullscreenHelpView(IAnsiConsole console, ILocalizationServ
         var footer = FullscreenFooter.Create(message, actions,
             FullscreenFooter.Shortcuts(text.Text(footerKey), text.Text(footerKey + "Compact"), width - 4));
 
-        console.Write(FullscreenWorkspace.Create(text.Text("Help.Title"), _options, console.Profile.Width,
-            content, SectionNavigation(sections, bodyHeight), footer, FullscreenFooter.NoticeRows));
+        var sidebar = showSidebar ? SectionNavigation(sections, bodyHeight) : null;
+        console.Write(FullscreenWorkspace.Create(text.Text("Help.Title"), _options, frame.Width,
+            content, sidebar, footer, FullscreenFooter.NoticeRows));
     }
 
     /// <summary>Renders the selected help section through the shared dot-numbered fullscreen sidebar.</summary>
@@ -446,14 +449,6 @@ internal sealed class FullscreenHelpView(IAnsiConsole console, ILocalizationServ
 
     #endregion
 
-    #region Implementation
-
-    /// <summary>Uses a concrete example while leaving the full original syntax available in static help.</summary>
-    private static string CommandExample(HelpEntry entry) => entry.Example
-        ?? (entry.Command.StartsWith("hm ", StringComparison.Ordinal) ? entry.Command : "hm " + entry.Command);
-
-    #endregion
-
     #region Methods
 
     /// <summary>Separates syntax, indented explanations, and concrete examples while keeping hm white.</summary>
@@ -465,14 +460,15 @@ internal sealed class FullscreenHelpView(IAnsiConsole console, ILocalizationServ
                 new Text(entry.Description, Style.Parse(TerminalTheme.Primary)), new Text(" "));
         }
 
-        var example = CommandExample(entry);
+        var syntax = entry.Command.StartsWith("hm ", StringComparison.Ordinal) ? entry.Command : "hm " + entry.Command;
+        var example = entry.Example ?? syntax;
         var rows = new List<IRenderable>
         {
-            HelpCommandLine.Create(entry.Command.StartsWith("hm ", StringComparison.Ordinal) ? entry.Command : "hm " + entry.Command),
+            HelpCommandLine.Create(syntax),
             new Padder(HelpCommandLine.CreateDescription(entry.Description, example), new Padding(2, 0, 0, 0))
         };
 
-        if (entry.Example is not null)
+        if (entry.Example is not null && !string.Equals(syntax, example, StringComparison.Ordinal))
         {
             rows.Add(new Padder(HelpCommandLine.Create(example), new Padding(2, 1, 0, 0)));
         }

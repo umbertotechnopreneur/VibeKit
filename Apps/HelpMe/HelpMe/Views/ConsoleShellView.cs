@@ -289,7 +289,6 @@ public sealed class ConsoleShellView : IConsoleShellView
                 .Columns(
                     new TaskDescriptionColumn(),
                     new SpinnerColumn(),
-                    new ProgressBarColumn { Width = 16 },
                     new ElapsedTimeColumn())
                 .StartAsync(async context =>
                 {
@@ -461,9 +460,9 @@ public sealed class ConsoleShellView : IConsoleShellView
         var details = TerminalTheme.PairGrid(
         [
             TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "◆", "*")}{_text.Text("Shell.Application")}", $"v{buildInformation.Version}", TerminalTheme.Accent),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚙", "~")}{_text.Text("Shell.Runtime")}", $".NET {runtimeVersion}", TerminalTheme.Info),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🖥", "OS")}{_text.Text("Shell.Platform")}", runtimeIdentifier),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚖", "=")}{_text.Text("About.License")}", "MIT", TerminalTheme.Success)
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🔧", "~")}{_text.Text("Shell.Runtime")}", $".NET {runtimeVersion}", TerminalTheme.Info),
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "💻", "OS")}{_text.Text("Shell.Platform")}", runtimeIdentifier),
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "📜", "=")}{_text.Text("About.License")}", "MIT", TerminalTheme.Success)
         ], preferredPairs: 2, width: _console.Profile.Width);
         var buildDetails = TerminalTheme.PairGrid(
         [
@@ -516,7 +515,7 @@ public sealed class ConsoleShellView : IConsoleShellView
                 [
                     TerminalTheme.CompactMetric(TerminalTheme.IconPrefix(Options, "🌐", "@") + _text.Text("Status.Language"), settings.Language.ToUpperInvariant(), TerminalTheme.Accent),
                     TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🧠", "AI")}{_text.Text("Status.Model")}", settings.Model),
-                    TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚙️", "~")}{_text.Text($"Shell.Thinking")}", _text.Text($"Reasoning.{settings.ReasoningEffort}"), TerminalTheme.Info),
+                    TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🔧", "~")}{_text.Text("Shell.Thinking")}", _text.Text($"Reasoning.{settings.ReasoningEffort}"), TerminalTheme.Info),
                     TerminalTheme.CompactMetric($"{stateIcon}\u00A0AI", state, stateColor)
                 ],
                 preferredPairs: 3,
@@ -552,7 +551,7 @@ public sealed class ConsoleShellView : IConsoleShellView
         var width = Math.Max(1, _console.Profile.Width);
         var labelText = _text.Text("Shell.ContextBudget") + ":";
 
-        labelText = new string(' ', Math.Max(0, Math.Min(firstLabelWidth, width) - new Segment(labelText).CellCount())) + labelText;
+        labelText = TerminalText.PadLeft(labelText, Math.Min(firstLabelWidth, width));
         var valueText = FormatContextUsage(status.ActiveContextTokens, status.ContextBudgetTokens);
         var label = new Text(labelText, Style.Parse(TerminalTheme.Muted));
         var value = new Text(valueText, Style.Parse($"bold {TerminalTheme.Info}"));

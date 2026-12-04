@@ -127,7 +127,8 @@ internal static class TerminalTheme
             grid.AddColumn(new GridColumn { Padding = new Padding(0) });
             foreach (var metric in metrics)
             {
-                grid.AddRow(new Text(metric.Label + ":", Style.Parse(Muted)));
+                grid.AddRow(new Text(TerminalText.PadLeft(metric.Label + ":", Math.Min(width, widestLabel)),
+                    Style.Parse(Muted)));
                 grid.AddRow(new Text(metric.Value, Style.Parse($"bold {metric.ValueColor}")));
             }
             return grid;
@@ -153,7 +154,7 @@ internal static class TerminalTheme
                 {
                     var metric = metrics[offset + pair];
 
-                    row[pair * 2] = new Markup($"[{Muted}]{Markup.Escape(metric.Label)}:[/]");
+                    row[pair * 2] = new Text(metric.Label + ":", Style.Parse(Muted));
                     row[(pair * 2) + 1] = new Markup($"[bold {metric.ValueColor}]{Markup.Escape(metric.Value)}[/]");
                 }
                 else

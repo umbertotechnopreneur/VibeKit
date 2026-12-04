@@ -76,7 +76,7 @@ internal static class TerminalHistoryView
 
             offset = Math.Clamp(offset, 0, Math.Max(0, lineCount - bodyRows));
             var heading = text.Text("Terminal.TurnPosition", turn.Number, history.Turns[^1].Number)
-                + " · " + text.Text("Terminal.Role." + turn.Kind);
+                + " · " + (turn.Speaker ?? text.Text("Terminal.Role." + turn.Kind));
 
             if (!string.IsNullOrWhiteSpace(turn.Title)) heading += " · " + turn.Title;
 

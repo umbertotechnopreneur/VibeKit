@@ -81,7 +81,7 @@ internal static partial class UiTextCatalog
             "Mit /shell oder --shell eine verfügbare Shell wählen. Unter Windows benötigt bash Git Bash. cmd liefert Befehle zum Kopieren. Unter Linux bash oder pwsh wählen.",
             "Elige un intérprete disponible con /shell o --shell. En Windows, bash necesita Git Bash y cmd prepara comandos para copiar. En Linux elige bash o pwsh.",
             "Chọn shell khả dụng bằng /shell hoặc --shell. Trên Windows, bash cần Git Bash, còn cmd tạo lệnh để sao chép. Trên Linux, chọn bash hoặc pwsh."));
-        entries.Add("Shell.Preview", new("Command shell: {0}", "Shell del comando: {0}",
-            "Shell de la commande : {0}", "Befehls-Shell: {0}", "Shell del comando: {0}", "Shell của lệnh: {0}"));
+        entries.Add("Shell.PreviewLabel", new("Command shell", "Shell del comando",
+            "Shell de la commande", "Befehls-Shell", "Shell del comando", "Shell của lệnh"));
     }
 }

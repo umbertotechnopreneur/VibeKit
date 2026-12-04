@@ -32,6 +32,23 @@ internal static partial class UiTextCatalog
             English: "Appearance", Italian: "Aspetto", French: "Apparence", German: "Darstellung", Spanish: "Apariencia", Vietnamese: "Giao diện"));
         entries.Add("Settings.ProfileName", new(
             English: "Name", Italian: "Nome", French: "Nom", German: "Name", Spanish: "Nombre", Vietnamese: "Tên"));
+        entries.Add("Settings.AssistantName", new(
+            English: "Assistant name", Italian: "Nome dell’assistente", French: "Nom de l’assistant",
+            German: "Name des Assistenten", Spanish: "Nombre del asistente", Vietnamese: "Tên trợ lý"));
+        entries.Add("Settings.AssistantNameHelp", new(
+            English: "Shows this name above the assistant’s replies in chat.",
+            Italian: "Mostra questo nome sopra le risposte dell’assistente in chat.",
+            French: "Affiche ce nom au-dessus des réponses de l’assistant dans la conversation.",
+            German: "Zeigt diesen Namen über den Antworten des Assistenten im Chat.",
+            Spanish: "Muestra este nombre encima de las respuestas del asistente en el chat.",
+            Vietnamese: "Hiển thị tên này phía trên câu trả lời của trợ lý trong cuộc trò chuyện."));
+        entries.Add("Settings.AssistantNameInvalid", new(
+            English: "Enter a name of up to 80 characters without secrets.",
+            Italian: "Inserisci un nome di massimo 80 caratteri senza credenziali.",
+            French: "Saisissez un nom de 80 caractères maximum, sans identifiants.",
+            German: "Gib einen Namen mit höchstens 80 Zeichen und ohne Zugangsdaten ein.",
+            Spanish: "Escribe un nombre de hasta 80 caracteres sin credenciales.",
+            Vietnamese: "Nhập tên tối đa 80 ký tự và không chứa thông tin xác thực."));
         entries.Add("Settings.PersonalInstructions", new(
             English: "Personal instructions", Italian: "Istruzioni personali", French: "Instructions personnelles",
             German: "Persönliche Anweisungen", Spanish: "Instrucciones personales", Vietnamese: "Hướng dẫn cá nhân"));

@@ -61,9 +61,10 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
     /// <summary>Waits for a single numbered key without requiring Enter or clearing terminal history.</summary>
     public async Task<HomeAction> ChooseAsync(CancellationToken ct)
     {
+        var compact = console.Profile.Height < 32;
         if (!_opened)
         {
-            WelcomeBanner.Render(console);
+            WelcomeBanner.Render(console, compact);
             console.MarkupLine($"[{TerminalTheme.Muted}][link={WebsiteUrl}]Umberto Giacobbi[/] · [link={RepositoryUrl}]GitHub[/][/]");
             _opened = true;
         }
@@ -74,7 +75,7 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
             ("💬", "Chat"), ("📝", "Script"), ("🔎", "Diagnose"), ("🧠", "Memories"),
             ("🧩", "Skills"), ("⚙️", "Settings"), ("❓", "Help")
         };
-        var showDescriptions = console.Profile.Height >= 32;
+        var showDescriptions = !compact;
         var choices = rows.Select((row, index) => new TerminalMenuChoice<int>(index + 1,
             TerminalTheme.IconPrefix(shell.Options, row.Item1, ">") + text.Text("Home." + row.Item2),
             text.Text("Home." + row.Item2 + "Hint")))

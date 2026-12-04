@@ -346,7 +346,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                         continue;
                     }
                     if (goal.Length != 0) memory.Goal = goal;
-                    _shell.RenderNotice(memory.Goal is null ? _text.Text("Chat.GoalHelp") : _text.Text("Chat.Goal", memory.Goal));
+                    if (memory.Goal is null) _shell.RenderNotice(_text.Text("Chat.GoalHelp"));
+                    else _chatView.RenderGoal(memory.Goal);
                     continue;
                 }
 
@@ -527,7 +528,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         memory.RestoredResults = checkpoint.Results;
         memory.SessionShell = checkpoint.Shell;
         _shell.RenderSuccess(_text.Text("Chat.Resumed", checkpoint.Results.Count));
-        if (memory.Goal is { } goal) _shell.RenderNotice(_text.Text("Chat.Goal", TerminalText.Safe(goal)));
+        if (memory.Goal is { } goal) _chatView.RenderGoal(goal);
         return settings with { CommandShell = checkpoint.Shell, WorkingDirectory = directory ?? settings.WorkingDirectory };
     }
 
@@ -674,7 +675,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         var result = await _shell.RunWithStatusAsync(
             _text.Text("Status.Thinking"),
             () => _openAi.TestConnectionAsync(settings, _text.Language, cancellationToken)).ConfigureAwait(false);
-        _chatView.RenderAssistant(result.Response.Text, animate: true, cancellationToken);
+        _chatView.RenderAssistant(result.Response.Text, animate: true, cancellationToken, settings.AssistantName);
         _shell.RenderSuccess(_text.Text("Test.Success", result.Response.ElapsedMilliseconds));
         RenderTurnSnapshot(result.Response, settings, result.Response.EstimatedCostUsd ?? 0m, SessionSummaryTiming.WorkflowEnd);
     }
@@ -734,14 +735,14 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             if (observed is not null)
                 _shell.RenderNotice(_text.Text("Command.Evidence", stream, TerminalText.Safe(TerminalText.ClipMiddle(observed, 240))));
         }
-        _chatView.RenderAssistant(response.Text, animate: true, cancellationToken);
+        _chatView.RenderAssistant(response.Text, animate: true, cancellationToken, settings.AssistantName);
         if (memory.Goal is { } goal && response.GoalEvidence is { Length: > 0 } excerpt
             && commandResult is { ExitCode: 0, TimedOut: false, Cancelled: false, OutputTruncated: false }
             && userText.Contains(excerpt, StringComparison.Ordinal)
             && (commandResult.StandardOutput.Contains(excerpt, StringComparison.Ordinal)
                 || commandResult.StandardError.Contains(excerpt, StringComparison.Ordinal)))
         {
-            _shell.RenderNotice(_text.Text("Chat.GoalDecision", goal, TerminalText.Safe(excerpt)));
+            _chatView.RenderGoal(goal, excerpt);
         }
 
         if (captureObservation && _skillsAndMemory is not null)

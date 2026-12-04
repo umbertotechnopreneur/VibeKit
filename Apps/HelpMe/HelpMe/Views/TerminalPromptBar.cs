@@ -104,8 +104,10 @@ internal sealed class TerminalPromptBar(
         rows.Add(row);
         if (status.Goal is { } goal)
         {
-            var label = text.Text("Chat.Goal", TerminalText.Safe(goal).Replace('\n', ' '));
-            rows.Add($"[{TerminalTheme.Muted}]{Markup.Escape(TerminalText.Clip(label, width))}[/]");
+            var label = text.Text("Chat.GoalLabel") + ":";
+            var value = TerminalText.Clip(goal, width - TerminalText.Width(label) - 1);
+            var rowLabel = $"[bold {TerminalTheme.Accent}]{Markup.Escape(TerminalText.Clip(label, width))}[/]";
+            rows.Add(value.Length == 0 ? rowLabel : $"{rowLabel} [{TerminalTheme.Primary}]{Markup.Escape(value)}[/]");
         }
         return rows;
     }

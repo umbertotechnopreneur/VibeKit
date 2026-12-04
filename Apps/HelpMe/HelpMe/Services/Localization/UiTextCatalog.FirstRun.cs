@@ -350,6 +350,13 @@ internal static partial class UiTextCatalog
             German: "Name oder Spitzname",
             Spanish: "Nombre o apodo",
             Vietnamese: "Tên hoặc biệt danh"));
+        entries.Add("Oobe.AssistantNameHelp", new(
+            English: "Choose a name for your assistant. Press Enter to keep the suggested name or type your own.",
+            Italian: "Scegli un nome per il tuo assistente. Premi Invio per tenere quello proposto oppure scrivine uno.",
+            French: "Choisissez un nom pour votre assistant. Appuyez sur Entrée pour garder le nom proposé ou saisissez-en un autre.",
+            German: "Gib deinem Assistenten einen Namen. Drücke Enter für den Vorschlag oder gib einen eigenen Namen ein.",
+            Spanish: "Elige un nombre para tu asistente. Pulsa Intro para conservar el sugerido o escribe otro.",
+            Vietnamese: "Chọn tên cho trợ lý. Nhấn Enter để giữ tên được đề xuất hoặc nhập tên khác."));
         entries.Add("Oobe.Memory", new(
             English: "Choose what can be remembered",
             Italian: "Scegli cosa può ricordare",

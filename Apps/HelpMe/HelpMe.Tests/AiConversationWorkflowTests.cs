@@ -129,6 +129,7 @@ public sealed class AiConversationWorkflowTests
             : RegressionFixture.ResponseJson("Ready for the next request."));
         using var http = new HttpClient(handler);
         const string goal = "Find the report";
+        var goalUpdates = new List<(string Goal, string? Evidence)>();
         var inputs = new Queue<string>(["/goal " + goal, "/run Get-Location", "Keep going", "/done", "New question", "/exit"]);
         var notices = new List<string>();
         var result = new CommandExecutionResult("Get-Location", exitCode, "report-ready.txt", "", false, truncated, 1);
@@ -145,7 +146,7 @@ public sealed class AiConversationWorkflowTests
         {
             Assert.Equal("chat-system", latestEstimate);
             return inputs.Dequeue();
-        }, [], displayNotice: notices.Add, continueQuery: continueQuery,
+        }, [], displayNotice: notices.Add, displayGoal: (value, proof) => goalUpdates.Add((value, proof)), continueQuery: continueQuery,
             authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, _) => Task.FromResult<CommandFollowUp?>(
                 new CommandFollowUp("Get-Location returned report-ready.txt", result))));
 
@@ -155,7 +156,8 @@ public sealed class AiConversationWorkflowTests
             await workflow.RunChatAsync(AppSettings.Default, default);
 
         var text = new LocalizationService();
-        Assert.Equal(expectDecision ? 1 : 0, notices.Count(n => n == text.Text("Chat.GoalDecision", goal, excerpt)));
+        Assert.Contains((goal, (string?)null), goalUpdates);
+        Assert.Equal(expectDecision ? 1 : 0, goalUpdates.Count(update => update == (goal, excerpt)));
         Assert.Contains(text.Text("Chat.GoalDone"), notices);
         Assert.Equal(resultIndex + 3, handler.ConversationRequestBodies.Count);
         Assert.Contains("helpme_goal_result", handler.ConversationRequestBodies[resultIndex]);
@@ -798,7 +800,8 @@ public sealed class AiConversationWorkflowTests
         Action<string>? displayNotice = null,
         bool continueQuery = false,
         Func<string, string>? editCommand = null,
-        Action<IReadOnlyList<CommandExecutionResult>, int?>? displayResults = null)
+        Action<IReadOnlyList<CommandExecutionResult>, int?>? displayResults = null,
+        Action<string, string?>? displayGoal = null)
     {
         var conversationMemory = new ConversationMemoryService();
         var prompts = new YamlPromptCatalogService(fixture.Paths, NullLogger<YamlPromptCatalogService>.Instance);
@@ -808,6 +811,11 @@ public sealed class AiConversationWorkflowTests
 
         var chatView = TestProxy.Create<IChatView>((method, args) =>
         {
+            if (method.Name == nameof(IChatView.RenderGoal))
+            {
+                displayGoal?.Invoke((string)args[0]!, (string?)args[1]);
+                return null;
+            }
             if (method.Name == "RenderCommandHistory" && displayResults is not null)
             {
                 displayResults((IReadOnlyList<CommandExecutionResult>)args[0]!, (int?)args[1]);

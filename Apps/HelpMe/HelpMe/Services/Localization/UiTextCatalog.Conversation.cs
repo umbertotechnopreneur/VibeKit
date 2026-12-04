@@ -48,12 +48,12 @@ internal static partial class UiTextCatalog
             Spanish: "No hay chats en pausa.",
             Vietnamese: "Chưa có cuộc trò chuyện tạm dừng."));
         entries.Add("Chat.Resumed", new(
-            English: "Chat resumed · {0} saved results · /results to inspect",
-            Italian: "Chat ripresa · {0} esiti salvati · /results per consultarli",
-            French: "Chat repris · {0} résultats enregistrés · /results pour les voir",
-            German: "Chat fortgesetzt · {0} gespeicherte Ergebnisse · /results zum Anzeigen",
-            Spanish: "Chat retomado · {0} resultados guardados · consulta con /results",
-            Vietnamese: "Đã tiếp tục · {0} kết quả đã lưu · dùng /results để xem"));
+            English: "Chat resumed · Results saved: {0} · View with /results",
+            Italian: "Chat ripresa · Esiti salvati: {0} · Apri con /results",
+            French: "Chat repris · Résultats enregistrés : {0} · Voir avec /results",
+            German: "Chat fortgesetzt · Gespeicherte Ergebnisse: {0} · Anzeigen mit /results",
+            Spanish: "Chat retomado · Resultados guardados: {0} · Ver con /results",
+            Vietnamese: "Đã tiếp tục · Kết quả đã lưu: {0} · Xem bằng /results"));
         entries.Add("Chat.SuspendHelp", new(
             English: "Save the current context and recent results, then exit.",
             Italian: "Salva il contesto e gli ultimi esiti, poi esci.",
@@ -96,13 +96,11 @@ internal static partial class UiTextCatalog
             German: "Mit /results siehst du die verfügbaren Ergebnisnummern.",
             Spanish: "Usa /results para ver los números de resultados disponibles.",
             Vietnamese: "Dùng /results để xem các số kết quả có thể mở."));
-        entries.Add("Chat.Goal", new(
-            English: "Goal · {0}",
-            Italian: "Obiettivo · {0}",
-            French: "Objectif · {0}",
-            German: "Ziel · {0}",
-            Spanish: "Objetivo · {0}",
-            Vietnamese: "Mục tiêu · {0}"));
+        entries.Add("Chat.GoalLabel", new("Goal", "Obiettivo", "Objectif", "Ziel", "Objetivo", "Mục tiêu"));
+        entries.Add("Chat.GoalEvidence", new("Result", "Risultato", "Résultat", "Ergebnis", "Resultado", "Kết quả"));
+        entries.Add("Chat.Guide.Goals", new("Goals and resuming", "Obiettivi e ripresa", "Objectifs et reprise", "Ziele und Fortsetzen", "Objetivos y reanudación", "Mục tiêu và tiếp tục"));
+        entries.Add("Chat.Guide.Commands", new("Running commands", "Esecuzione dei comandi", "Exécution des commandes", "Befehle ausführen", "Ejecución de comandos", "Chạy lệnh"));
+        entries.Add("Chat.Guide.Session", new("Chat session", "Sessione di chat", "Session de discussion", "Chatsitzung", "Sesión de chat", "Phiên trò chuyện"));
         entries.Add("Chat.GoalHelp", new(
             English: "Set a goal with /goal followed by a description. Use /done when you reach it.",
             Italian: "Scrivi /goal seguito dal tuo obiettivo. Usa /done quando lo raggiungi.",
@@ -111,12 +109,12 @@ internal static partial class UiTextCatalog
             Spanish: "Escribe /goal seguido de tu objetivo. Termina con /done.",
             Vietnamese: "Nhập /goal và mục tiêu. Dùng /done khi hoàn thành."));
         entries.Add("Chat.GoalDecision", new(
-            English: "Goal “{0}” · Result: {1}\nUse /done to close this goal, or type your next request to continue from this result.",
-            Italian: "Obiettivo «{0}» · Risultato: {1}\nScrivi /done per chiudere l’obiettivo, oppure dimmi come proseguire da questo risultato.",
-            French: "Objectif « {0} » · Résultat : {1}\nSaisissez /done pour clore cet objectif, ou indiquez comment poursuivre à partir de ce résultat.",
-            German: "Ziel „{0}“ · Ergebnis: {1}\nSchließe das Ziel mit /done ab oder gib ein, wie du mit diesem Ergebnis weiterarbeiten möchtest.",
-            Spanish: "Objetivo «{0}» · Resultado: {1}\nEscribe /done para cerrar el objetivo o indica cómo continuar a partir de este resultado.",
-            Vietnamese: "Mục tiêu “{0}” · Kết quả: {1}\nNhập /done để kết thúc mục tiêu hoặc cho biết bạn muốn tiếp tục thế nào từ kết quả này."));
+            English: "Use /done to close this goal, or type your next request to continue from this result.",
+            Italian: "Scrivi /done per chiudere l’obiettivo, oppure dimmi come proseguire da questo risultato.",
+            French: "Saisissez /done pour clore cet objectif, ou indiquez comment poursuivre à partir de ce résultat.",
+            German: "Schließe das Ziel mit /done ab oder gib ein, wie du mit diesem Ergebnis weiterarbeiten möchtest.",
+            Spanish: "Escribe /done para cerrar el objetivo o indica cómo continuar a partir de este resultado.",
+            Vietnamese: "Nhập /done để kết thúc mục tiêu hoặc cho biết bạn muốn tiếp tục thế nào từ kết quả này."));
         entries.Add("Chat.GoalDone", new(
             English: "Goal closed. You can keep chatting.",
             Italian: "Obiettivo chiuso. Puoi continuare la chat.",
@@ -531,12 +529,19 @@ internal static partial class UiTextCatalog
             Spanish: "Conexión confirmada en {0} ms.",
             Vietnamese: "Kết nối thành công trong {0} ms."));
         entries.Add("Chat.CurrentDirectory", new(
-            English: "Working directory · {0}",
-            Italian: "Cartella di lavoro · {0}",
-            French: "Dossier de travail · {0}",
-            German: "Arbeitsordner · {0}",
-            Spanish: "Directorio de trabajo · {0}",
-            Vietnamese: "Thư mục làm việc · {0}"));
+            English: "Working directory: {0}",
+            Italian: "Cartella di lavoro: {0}",
+            French: "Dossier de travail : {0}",
+            German: "Arbeitsordner: {0}",
+            Spanish: "Directorio de trabajo: {0}",
+            Vietnamese: "Thư mục làm việc: {0}"));
+        entries.Add("Chat.DirectoryLabel", new(
+            English: "Working directory",
+            Italian: "Cartella di lavoro",
+            French: "Dossier de travail",
+            German: "Arbeitsordner",
+            Spanish: "Directorio de trabajo",
+            Vietnamese: "Thư mục làm việc"));
         entries.Add("Chat.DirectoryUnavailable", new(
             English: "Can't open this directory: {0}",
             Italian: "Impossibile aprire la cartella: {0}",

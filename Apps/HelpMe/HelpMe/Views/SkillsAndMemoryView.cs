@@ -135,10 +135,13 @@ public sealed class SkillsAndMemoryView(IAnsiConsole console, ILocalizationServi
             return null;
         }
 
+        var sourceLabel = text.Text("Lab.Source") + ":";
+        var packageLabel = text.Text("Lab.Package") + ":";
+        var labelWidth = Math.Max(TerminalText.Width(sourceLabel), TerminalText.Width(packageLabel));
         var lines = new List<string>
         {
-            text.Text("Lab.Source") + ": " + skill.Directory,
-            text.Text("Lab.Package") + ": " + skill.Description,
+            TerminalText.PadLeft(sourceLabel, labelWidth) + " " + skill.Directory,
+            TerminalText.PadLeft(packageLabel, labelWidth) + " " + skill.Description,
             string.Empty,
             skill.Instructions
         };

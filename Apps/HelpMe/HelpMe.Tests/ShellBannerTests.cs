@@ -69,6 +69,38 @@ public sealed class ShellBannerTests
         Assert.DoesNotContain(Compact(directory), compact, StringComparison.Ordinal);
     }
 
+    /// <summary>Checks the startup summary's separator column with all locales, icon modes and a narrow layout.</summary>
+    [Theory]
+    [InlineData("it", 104, false)]
+    [InlineData("en", 104, false)]
+    [InlineData("fr", 104, false)]
+    [InlineData("de", 104, false)]
+    [InlineData("es", 104, false)]
+    [InlineData("vi", 104, false)]
+    [InlineData("it", 104, true)]
+    [InlineData("it", 80, false)]
+    public void Header_AlignsFieldSeparatorsByTerminalCell(string language, int width, bool noEmoji)
+    {
+        var (_, output, text, shell) = CreateConsole(width, noEmoji);
+        text.SetLanguage(language);
+        shell.RenderHeader("query", AppSettings.Default with { Language = language }, true);
+
+        var lines = output.ToString().Split('\n');
+        var fields = new[] { text.Text("Status.Language"), text.Text("Status.Model"), text.Text("Shell.Thinking"), "AI" };
+        var positions = fields.Select(field =>
+        {
+            var label = field + ":";
+            var line = Assert.Single(lines, line => line.Contains(label, StringComparison.Ordinal));
+            var beforeColon = line[..(line.IndexOf(label, StringComparison.Ordinal) + field.Length)];
+            Assert.DoesNotContain("\uFE0F", beforeColon, StringComparison.Ordinal);
+            return TerminalText.Width(beforeColon);
+        }).ToArray();
+
+        Assert.Equal(positions[0], positions[2]);
+        Assert.Equal(positions[1], positions[3]);
+        if (width < 96) Assert.Equal(positions[0], positions[1]);
+    }
+
     /// <summary>Verifies wrapped direct notices retain the same two-cell left margin as conversation text.</summary>
     [Fact]
     public void Notice_WrappedLinesKeepTwoCellIndent()

@@ -68,7 +68,7 @@ public sealed class FirstRunWorkflowTests
             "ChooseLanguageAsync" => Task.FromResult(new FirstRunInput<string>(FirstRunAction.Next, "it")),
             "ReadKeyAsync" => Task.FromResult(new FirstRunInput<string?>(FirstRunAction.Next, SyntheticKey())),
             "ReadPreferencesAsync" => Task.FromResult(new FirstRunInput<FirstRunPreferences>(FirstRunAction.Next,
-                new("Luca", memories, capture, true, []))),
+                new("Luca", "Elliot Reed", memories, capture, true, []))),
             "ChooseDesktopAsync" => Task.FromResult(addDesktop),
             "RenderReady" => MarkReady(args, () => ready = true),
             "ChooseGuideAsync" => Task.FromResult(false),
@@ -88,6 +88,7 @@ public sealed class FirstRunWorkflowTests
         var saved = await fixture.Database.LoadSettingsAsync(default);
         Assert.True(saved.SetupCompleted);
         Assert.Equal("Luca", saved.PreferredName);
+        Assert.Equal("Elliot Reed", saved.AssistantName);
         Assert.Equal("it", saved.Language);
         Assert.False(saved.DirectModeEnabled);
         var preferences = await store.SettingsAsync(default);

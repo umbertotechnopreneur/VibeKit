@@ -215,7 +215,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                    prompt_caching_enabled, max_conversation_turns, max_message_characters,
                    max_context_percent, max_command_output_characters, command_timeout_seconds,
                    endpoint, api_key_variable, admin_key_variable, updated_unix, context_token_budget, theme, preferred_name, direct_mode_enabled,
-                   show_session_summary_during_work, script_language, command_shell, use_nerd_font_icons
+                   show_session_summary_during_work, script_language, command_shell, use_nerd_font_icons, assistant_name
             FROM app_settings
             WHERE id = 1;
             """;
@@ -253,7 +253,8 @@ public sealed class SqliteDatabaseService : IDatabaseService
             ShowSessionSummaryDuringWork = reader.GetInt32(23) == 1,
             ScriptLanguage = ScriptLanguageCatalog.ParseStorageValue(reader.GetString(24)),
             PreferredCommandShell = CommandShellResolver.Parse(reader.GetString(25)),
-            UseNerdFontIcons = reader.GetInt32(26) == 1
+            UseNerdFontIcons = reader.GetInt32(26) == 1,
+            AssistantName = AssistantNamePolicy.Normalize(reader.GetString(27), _redactor)
         };
         var normalizedPreamble = _promptProtection.Protect(settings.CustomInstruction).SanitizedText;
         var safePreamble = _redactor.Redact(normalizedPreamble);
@@ -273,7 +274,11 @@ public sealed class SqliteDatabaseService : IDatabaseService
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        settings = settings with { PreferredName = PreferredNamePolicy.Normalize(settings.PreferredName, _redactor) };
+        settings = settings with
+        {
+            PreferredName = PreferredNamePolicy.Normalize(settings.PreferredName, _redactor),
+            AssistantName = AssistantNamePolicy.Normalize(settings.AssistantName, _redactor)
+        };
         ValidateSettings(settings);
         var protectedPreamble = _promptProtection.Protect(settings.CustomInstruction);
 
@@ -288,6 +293,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                     language = $language,
                     theme = $theme,
                     preferred_name = $preferredName,
+                    assistant_name = $assistantName,
                     ai_enabled = $aiEnabled,
                     model = $model,
                     reasoning_effort = $reasoning,
@@ -317,6 +323,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.Parameters.AddWithValue("$language", settings.Language);
             command.Parameters.AddWithValue("$theme", settings.Theme);
             command.Parameters.AddWithValue("$preferredName", settings.PreferredName);
+            command.Parameters.AddWithValue("$assistantName", settings.AssistantName);
             command.Parameters.AddWithValue("$aiEnabled", settings.AiEnabled ? 1 : 0);
             command.Parameters.AddWithValue("$model", settings.Model);
             command.Parameters.AddWithValue("$reasoning", settings.ReasoningEffort);
@@ -949,6 +956,10 @@ public sealed class SqliteDatabaseService : IDatabaseService
             {
                 await WidenCommandShellColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             }
+            if (currentVersion < 11)
+            {
+                await EnsureAssistantNameColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
             await EnsureLegacySkillsSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             await EnsureDefaultSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             if (currentVersion != SqliteSchema.Version)
@@ -1020,6 +1031,27 @@ public sealed class SqliteDatabaseService : IDatabaseService
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Adds and assigns a local assistant name to an existing profile without replacing any preferences.</summary>
+    private static async Task EnsureAssistantNameColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'assistant_name';";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            return;
+        }
+
+        command.CommandText = """
+            ALTER TABLE app_settings ADD COLUMN assistant_name TEXT NOT NULL DEFAULT 'Jack Smith'
+                CHECK (length(assistant_name) BETWEEN 1 AND 80);
+            UPDATE app_settings SET assistant_name = $assistantName WHERE id = 1;
+            """;
+        command.Parameters.AddWithValue("$assistantName", AssistantNamePolicy.Generate());
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Adds the owner's default-on direct preference atomically without replacing saved local data.</summary>
@@ -1211,12 +1243,12 @@ public sealed class SqliteDatabaseService : IDatabaseService
                 output_detail, custom_instruction, include_windows_location, review_commands_with_ai,
                 prompt_caching_enabled, max_conversation_turns, max_message_characters,
                 max_context_percent, max_command_output_characters, command_timeout_seconds, endpoint,
-                api_key_variable, admin_key_variable, updated_unix, script_language)
+                api_key_variable, admin_key_variable, updated_unix, script_language, assistant_name)
             VALUES (
                 1, 0, $language, 1, $model, $reasoning, $detail, '', 0, 1,
                 1, $maxConversationTurns, $maxMessageCharacters, $maxContextPercent,
                 $maxCommandOutputCharacters, $commandTimeoutSeconds, $endpoint,
-                $apiKeyVariable, $adminKeyVariable, $updated, $scriptLanguage);
+                $apiKeyVariable, $adminKeyVariable, $updated, $scriptLanguage, $assistantName);
             """;
         command.Parameters.AddWithValue("$language", SupportedLanguages.ResolveSystemLanguage());
         command.Parameters.AddWithValue("$model", settings.Model);
@@ -1232,6 +1264,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
         command.Parameters.AddWithValue("$adminKeyVariable", settings.AdminKeyVariable);
         command.Parameters.AddWithValue("$updated", settings.UpdatedAt.ToUnixTimeSeconds());
         command.Parameters.AddWithValue("$scriptLanguage", DetectDefaultScriptLanguage());
+        command.Parameters.AddWithValue("$assistantName", AssistantNamePolicy.Generate());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 

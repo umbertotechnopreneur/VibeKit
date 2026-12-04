@@ -46,7 +46,7 @@ public interface IFirstRunView
     Task<FirstRunAction> ReadConnectionFailureAsync(string errorKey, CancellationToken ct);
 
     /// <summary>Collects the optional name, independent learning consent, command mode, and reviewed skills.</summary>
-    Task<FirstRunInput<FirstRunPreferences>> ReadPreferencesAsync(string currentName,
+    Task<FirstRunInput<FirstRunPreferences>> ReadPreferencesAsync(string currentName, string assistantName,
         SettingsFeatureOverview overview, CancellationToken ct);
 
     /// <summary>Offers an unchecked desktop shortcut option after the privacy choices.</summary>
@@ -247,21 +247,21 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     }
 
     /// <summary>Collects the optional name, independent learning consent, command mode, and reviewed skills.</summary>
-    public async Task<FirstRunInput<FirstRunPreferences>> ReadPreferencesAsync(string currentName,
+    public async Task<FirstRunInput<FirstRunPreferences>> ReadPreferencesAsync(string currentName, string assistantName,
         SettingsFeatureOverview overview, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(overview);
         Step(3, "Personalize");
         Section("👋", "Name");
         Write("NameHelp");
-        var prompt = new TextPrompt<string>($"{Markup.Escape(text.Text("Oobe.NameLabel").PadLeft(18))}  ")
-            .AllowEmpty().Validate(ValidateName);
+        var nameLabel = text.Text("Oobe.NameLabel");
+        var assistantLabel = text.Text("Settings.AssistantName");
+        var labelWidth = Math.Max(TerminalText.Width(nameLabel), TerminalText.Width(assistantLabel));
+        var name = await ReadNameAsync(nameLabel, labelWidth, currentName, ct).ConfigureAwait(false);
 
-        if (!string.IsNullOrEmpty(currentName)) { prompt.DefaultValue(currentName); }
-
-        var name = await prompt.ShowAsync(console, ct).ConfigureAwait(false);
-
-        name = PreferredNamePolicy.Normalize(name, redactor);
+        Write("AssistantNameHelp");
+        var selectedAssistantName = await ReadNameAsync(assistantLabel, labelWidth, assistantName, ct).ConfigureAwait(false);
+        if (selectedAssistantName.Length == 0) selectedAssistantName = assistantName;
 
         Section("🧠", "Memory");
         Write("MemoryHelp");
@@ -286,7 +286,7 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
             if (!await YesNoAsync("ConfirmClear", false, ct).ConfigureAwait(false))
             {
-                return new(FirstRunAction.Back, new(name, enabled, capture, false, []));
+                return new(FirstRunAction.Back, new(name, selectedAssistantName, enabled, capture, false, []));
             }
         }
 
@@ -317,7 +317,7 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
             new(true, text.Text("Oobe.ManualCommands"))
         ], ct).ConfigureAwait(false);
 
-        return new(FirstRunAction.Next, new(name, enabled, capture, confirmCommands, selectedSkills));
+        return new(FirstRunAction.Next, new(name, selectedAssistantName, enabled, capture, confirmCommands, selectedSkills));
     }
 
     #endregion
@@ -492,6 +492,18 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     #endregion
 
     #region Implementation
+
+    /// <summary>Reads a name next to a label aligned by visible terminal cells.</summary>
+    private async Task<string> ReadNameAsync(string label, int labelWidth, string currentValue, CancellationToken ct)
+    {
+        var padding = new string(' ', labelWidth - TerminalText.Width(label));
+        var prompt = new TextPrompt<string>($"{padding}{Markup.Escape(label)}: ")
+            .AllowEmpty().Validate(ValidateName);
+        if (!string.IsNullOrEmpty(currentValue)) prompt.DefaultValue(currentValue);
+
+        var value = await prompt.ShowAsync(console, ct).ConfigureAwait(false);
+        return PreferredNamePolicy.Normalize(value, redactor);
+    }
 
     /// <summary>Validates a nickname without echoing rejected text.</summary>
     private ValidationResult ValidateName(string value)

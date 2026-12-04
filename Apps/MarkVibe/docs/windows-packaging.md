@@ -128,8 +128,9 @@ installs for the current user under LocalAppData, and creates a Start menu short
 WebView2 Runtime remains a prerequisite. It is not installed by the MSI.
 
 Double-click the MSI to start installation. The progress window shows MarkVibe,
-the application version, the per-user installation scope and **Cancel**. Setup
-closes the window when installation succeeds. If the matching .NET 10 runtime is
+the application version, the per-user installation scope and **Cancel**. When
+the installation succeeds, the full installer shows **Installation completed
+successfully**. Select **Finish** to close it. If the matching .NET 10 runtime is
 missing, use the link in the installer to open the Microsoft download page.
 Install the runtime, then reopen the MSI. Basic and silent modes verify the same
 prerequisite.
@@ -149,10 +150,8 @@ msiexec.exe /i "MarkVibe-<version>-release-win-x64.msi"
 
 MSI upgrades replace the same channel/architecture; uninstall removes installed
 payload files and shortcuts, retaining the separate user profile and source
-documents. MSI and MSIX are separate products and can coexist. Local Release x64
-delivery on this workstation continues to replace the existing MSIX; generating
-an MSI does not establish its installation, upgrade or uninstall acceptance.
-Do not install a second distribution implicitly.
+documents. MSI and MSIX have separate registrations and can coexist. An upgrade
+applies to the installation format selected for that delivery.
 
 The native authoring script and table definitions live under `packaging/windows/`.
 Keep component identities stable across upgrades and never add wildcard deletion

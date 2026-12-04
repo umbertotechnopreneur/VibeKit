@@ -4,13 +4,12 @@
 
 # Latest delivery
 
-MarkVibe **0.1.0.69** was installed and launched on 2026-11-26 using the
-per-user Windows Release x64 MSI. About opens after the command menu closes
-and groups version, author, project links and diagnostics around the MarkVibe
-illustration. Settings includes font previews, installed Nerd Font Mono
-families and descriptions of both workspace options.
+The 2026-12-04 local delivery is **MarkVibe 0.1.0.115** for Windows x64.
+The per-user MSI was installed and launched. The reader zoom bar includes paper,
+reading appearance and file actions. The assistant transcript, API key field,
+preview frame and map inspector use reusable WinUI controls.
 
-The MSI and portable ZIP run immediately with a compatible x64 Microsoft
+The Release MSI, MSIX and portable ZIP use a compatible x64 Microsoft
 .NET Runtime 10.0. If needed, install the x64 runtime separately from
 [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
 

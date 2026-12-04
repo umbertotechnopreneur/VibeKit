@@ -89,7 +89,7 @@ VBWR E -->
       <Dialog Id="ThermalrightVibeWareComplete" Width="320" Height="205" Title="[ProductName] Setup" NoMinimize="yes">
         <Control Id="Logo" Type="Icon" X="18" Y="23" Width="44" Height="44" Text="VibeWareSetupIcon" />
         <Control Id="Heading" Type="Text" X="76" Y="21" Width="226" Height="24" NoPrefix="yes"
-                 Text="{\VibeWareInstallerHeading}Installation complete" />
+                 Text="{\VibeWareInstallerHeading}Installation successful" />
         <Control Id="Details" Type="Text" X="76" Y="51" Width="226" Height="16" NoPrefix="yes"
                  Text="{\VibeWareInstallerFont}Version [ProductVersion] · [VibeWareInstallScope]" />
         <Control Id="Description" Type="Text" X="76" Y="73" Width="226" Height="46" NoPrefix="yes"

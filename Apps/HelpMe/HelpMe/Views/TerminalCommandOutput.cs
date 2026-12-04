@@ -17,7 +17,6 @@
  * VBWR E */
 
 
-using System.Diagnostics;
 using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
@@ -39,6 +38,9 @@ public interface ICommandOutputSession : IDisposable
     /// <summary>Appends new text or redraws only a simple line owned by this command.</summary>
     void Write(CommandOutputUpdate update);
 
+    /// <summary>Closes live status reporting once the process has returned its observed result.</summary>
+    void Complete(CommandExecutionResult result);
+
     #endregion
 }
 
@@ -53,13 +55,15 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     private readonly TimeSpan _silenceNoticeInterval;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly CancellationTokenSource _stop = new();
-    private readonly Stopwatch _elapsed = Stopwatch.StartNew();
+    private readonly TimeProvider _clock;
+    private readonly long _started;
+    private CommandRunState _state = CommandRunState.Running;
     private readonly object _gate = new();
     private readonly Task _monitor;
     private string _rendered = "";
     private bool? _stream;
     private int _renderWidth;
-    private long _lastOutput;
+    private long? _lastOutput;
     private long _lastNotice;
     private bool _disposed;
 
@@ -71,8 +75,11 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <param name="console">The terminal receiving live output.</param>
     /// <param name="text">Localized status messages.</param>
     /// <param name="silenceNoticeInterval">Delay before a status notice when the child has no new output.</param>
-    internal TerminalCommandOutput(IAnsiConsole console, ILocalizationService text, TimeSpan silenceNoticeInterval)
+    internal TerminalCommandOutput(IAnsiConsole console, ILocalizationService text, TimeSpan silenceNoticeInterval, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
+        _started = _clock.GetTimestamp();
+        _lastNotice = _started;
         _console = console;
         _text = text;
         _silenceNoticeInterval = silenceNoticeInterval;
@@ -140,10 +147,16 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             _stream = update.IsError;
             _rendered = plain;
             _renderWidth = _console.Profile.Width;
-            _lastOutput = _elapsed.ElapsedMilliseconds;
+            _lastOutput = _clock.GetTimestamp();
 
             if (update.CompleteLine) FinishLine();
         }
+    }
+
+    /// <summary>Stops running or stopping notices after process completion.</summary>
+    public void Complete(CommandExecutionResult result)
+    {
+        lock (_gate) _state = result.State;
     }
 
     /// <summary>Stops polling before the next prompt can acquire terminal input.</summary>
@@ -187,25 +200,20 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
 
                         if (key is { Key: ConsoleKey.Escape })
                         {
+                            lock (_gate)
+                            {
+                                if (_state != CommandRunState.Running) break;
+                                _state = CommandRunState.StopRequested;
+                                if (_stream.HasValue) FinishLine();
+                                _console.WriteLine(_text.Text("Command.Stopping"));
+                            }
                             await _stop.CancelAsync().ConfigureAwait(false);
                             break;
                         }
                     }
                 }
 
-                lock (_gate)
-                {
-                    var milliseconds = _elapsed.ElapsedMilliseconds;
-
-                    if (milliseconds - _lastOutput >= _silenceNoticeInterval.TotalMilliseconds
-                        && milliseconds - _lastNotice >= _silenceNoticeInterval.TotalMilliseconds)
-                    {
-                        if (_stream.HasValue) FinishLine();
-
-                        _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Command.Quiet", _elapsed.Elapsed.ToString(@"hh\:mm\:ss")))}[/]");
-                        _lastNotice = milliseconds;
-                    }
-                }
+                ReportSilence();
                 await Task.Delay(50, _shutdown.Token).ConfigureAwait(false);
             }
         }
@@ -214,6 +222,26 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         {
             await _stop.CancelAsync().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>Prints elapsed and idle durations at most once per interval while the process is running.</summary>
+    internal void ReportSilence()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _state != CommandRunState.Running) return;
+            var now = _clock.GetTimestamp();
+            var idle = _clock.GetElapsedTime(_lastOutput ?? _started, now);
+            if (idle < _silenceNoticeInterval || _clock.GetElapsedTime(_lastNotice, now) < _silenceNoticeInterval) return;
+            if (_stream.HasValue) FinishLine();
+            var elapsed = TimeSpan.FromSeconds((long)_clock.GetElapsedTime(_started, now).TotalSeconds).ToString("c");
+            var idleText = TimeSpan.FromSeconds((long)idle.TotalSeconds).ToString("c");
+            var label = _lastOutput.HasValue ? _text.Text("Command.Quiet", elapsed, idleText)
+                : _text.Text("Command.NoOutputYet", elapsed);
+            if (_console.Profile.Capabilities.Interactive) label += " · " + _text.Text("Command.StopKey");
+            _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(label)}[/]");
+            _lastNotice = now;
         }
     }
 

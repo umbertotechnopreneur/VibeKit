@@ -46,6 +46,9 @@ public interface IConsoleShellView
     /// <summary>Draws a compact product and invocation header while preserving prior terminal output.</summary>
     void RenderHeader(string command, AppSettings? settings, bool hasApiKey);
 
+    /// <summary>Updates the status consumed by inline menus and editors without writing to the terminal.</summary>
+    void UpdatePromptStatus(ShellRuntimeStatus status);
+
     /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
     void RenderRuntimeStatus(ShellRuntimeStatus status);
 
@@ -177,11 +180,35 @@ public sealed class ConsoleShellView : IConsoleShellView
 
     #region Methods
 
-    /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
-    public void RenderRuntimeStatus(ShellRuntimeStatus status)
+    /// <summary>Retains the active turn context for subsequent input and command choices.</summary>
+    public void UpdatePromptStatus(ShellRuntimeStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
         TerminalSession.For(_console).LastStatus = status;
+    }
+
+    /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
+    public void RenderRuntimeStatus(ShellRuntimeStatus status)
+    {
+        UpdatePromptStatus(status);
+        if (status.FinalCommands is { } commands)
+        {
+            var summary = commands.Executed == 0 && commands.Cancelled == 0
+                ? _text.Text("Chat.NoCommands")
+                : _text.Text("Shell.FinalCommands", commands.Executed, commands.Cancelled);
+            var line = new Paragraph();
+            line.Append(summary, Style.Parse(TerminalTheme.Primary));
+            if (status.RunningCostUsd > 0m || !status.SessionCostKnown)
+            {
+                var cost = status.SessionCostKnown
+                    ? status.RunningCostUsd.ToString("0.00####", _text.Culture) + " USD"
+                    : _text.Text("Costs.Unavailable");
+                line.Append(" · " + _text.Text("Shell.FinalCost", cost), Style.Parse(TerminalTheme.Muted));
+            }
+            ConversationText.Write(_console, line);
+            return;
+        }
+
         var turnCost = status.HasTurnCost
             ? status.TurnCostUsd.HasValue ? FormatCost(status.TurnCostUsd.Value) : _text.Text("Costs.Unavailable")
             : status.PromptCostUsd.HasValue || status.ResponseCostUsd.HasValue

@@ -106,7 +106,7 @@ public sealed partial class CommandRiskAssessmentService : ICommandRiskAssessmen
                 ? Translate(language, "Risk.LocalWins")
                 : Translate(language, "Risk.Advisory");
 
-            return new CommandRiskAssessment(score, level, ai.DescriptionMarkdown, true, advisory) { Shell = shell };
+            return ai with { Score = score, Level = level, Advisory = advisory, Shell = shell };
         }
         catch (Exception exception) when (exception is OpenAiRequestException or HttpRequestException or JsonException)
         {

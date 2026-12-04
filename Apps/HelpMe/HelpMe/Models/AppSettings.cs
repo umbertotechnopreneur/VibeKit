@@ -66,6 +66,10 @@ public sealed record AppSettings(
     [System.Text.Json.Serialization.JsonIgnore]
     public CommandShell CommandShell { get; init; } = CommandShell.PowerShell;
 
+    /// <summary>Captures the local working directory for this invocation or conversation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
+
     /// <summary>Preserves an explicit CLI override when a settings form changes the saved shell preference.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public CommandShell? CommandShellOverride { get; init; }

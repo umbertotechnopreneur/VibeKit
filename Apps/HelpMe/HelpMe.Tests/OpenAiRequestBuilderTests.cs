@@ -249,6 +249,43 @@ public sealed class OpenAiRequestBuilderTests
         Assert.Equal(AppGuideService.MaxTopics, topics.GetProperty("maxItems").GetInt32());
     }
 
+    /// <summary>Requests a verification excerpt only for real command output with a current goal.</summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void BuildBody_RequestsGoalEvidenceOnlyForAnActiveGoalAndToolResult(bool goal, bool output, bool expected)
+    {
+        using var body = BuildJson(CreateGuidePrompt(), AppSettings.Default,
+            [new ChatMessage("user", "/goal Find the report") { IsActiveGoal = goal },
+             new ChatMessage("user", "Report found") { IsToolOutput = output }], "instruction");
+        var schema = body.RootElement.GetProperty("text").GetProperty("format").GetProperty("schema");
+        Assert.Equal(expected, schema.GetProperty("properties").TryGetProperty("goal_evidence", out _));
+        Assert.Equal(expected, schema.GetProperty("required").EnumerateArray().Any(item => item.GetString() == "goal_evidence"));
+    }
+
+    /// <summary>Shares the ordinary answer schema across other clients without giving their output a goal field.</summary>
+    [Theory]
+    [InlineData("query-system", "helpme-console-response-v2")]
+    [InlineData("explain-system", "helpme-console-response-v1")]
+    [InlineData("diagnose-system", "helpme-console-response-v1")]
+    [InlineData("app-guide-conversation", "")]
+    public void BuildBody_OtherPromptsNeverRequestGoalEvidence(string promptId, string contract)
+    {
+        var prompt = CreatePrompt(promptId) with { Metadata = new Dictionary<string, string> { ["response-format"] = contract } };
+        using var body = BuildJson(prompt, AppSettings.Default,
+            [new ChatMessage("user", "/goal Find the report") { IsActiveGoal = true },
+             new ChatMessage("user", "Found") { IsToolOutput = true }], "instruction");
+        var text = body.RootElement.GetProperty("text");
+        Assert.Equal(contract.Length > 0, text.TryGetProperty("format", out var format));
+        if (contract.Length > 0)
+        {
+            var properties = format.GetProperty("schema").GetProperty("properties");
+            Assert.False(properties.TryGetProperty("goal_evidence", out _));
+            Assert.Equal(contract.EndsWith("v2", StringComparison.Ordinal), properties.TryGetProperty("guide_topics", out _));
+        }
+    }
+
     /// <summary>Verifies that trusted guide content contributes once to system context while recalled user notes remain user text.</summary>
     [Fact]
     public void EstimateContext_GuideAndMixedRoles_AccountsForAllInputExactlyOnce()

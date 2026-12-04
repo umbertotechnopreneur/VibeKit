@@ -27,6 +27,9 @@ public sealed record ChatMessage(string Role, string Content)
     /// <summary>Marks command results that retain the provider's user role but need separate context accounting.</summary>
     public bool IsToolOutput { get; init; }
 
+    /// <summary>Identifies the goal supplied by the active chat outside its retained message history.</summary>
+    public bool IsActiveGoal { get; init; }
+
     #endregion
 
 }
@@ -117,6 +120,9 @@ public sealed record AiResponse(
     public IReadOnlyList<SuggestedCommand> SuggestedCommands { get; init; } = [];
 
     public IReadOnlyList<string> GuideTopics { get; init; } = [];
+
+    /// <summary>Carries a proposed verbatim excerpt until the local workflow verifies it against command output.</summary>
+    public string? GoalEvidence { get; init; }
 
     public decimal? TurnCostUsd { get; init; }
 

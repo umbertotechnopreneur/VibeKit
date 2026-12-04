@@ -74,8 +74,34 @@ internal sealed class TerminalPromptBar(
                 _ => string.Empty
             }
             : string.Empty;
-        var identity = TerminalText.Clip(logo + platform + (unicode ? " · " : " / ") + shellLogo + shell, width);
-        var rows = new List<string> { $"[bold {TerminalTheme.Accent}]{Markup.Escape(identity)}[/]" };
+        var separator = unicode ? " · " : " / ";
+        var identity = logo + platform + separator + shellLogo + shell;
+        var rows = new List<string>();
+        var row = $"[bold {TerminalTheme.Accent}]{Markup.Escape(TerminalText.Clip(identity, width))}[/]";
+        var used = TerminalText.Width(identity);
+        if (status.WorkingDirectory is { } directory)
+        {
+            var path = TerminalText.Safe(directory).Replace('\n', ' ');
+            var mode = status.ActiveShell is CommandShell.Cmd or CommandShell.Auto ? string.Empty
+                : text.Text(status.ExecutionMode == CommandExecutionMode.Direct ? "Chat.ModeAuto" : "Chat.ModeAsk");
+            var modeStyle = status.ExecutionMode == CommandExecutionMode.Direct ? TerminalTheme.Warning : TerminalTheme.Primary;
+            var modeWidth = mode.Length == 0 ? 0 : TerminalText.Width(mode + separator);
+            var remaining = width - used - modeWidth - TerminalText.Width(separator);
+            if (remaining < 12)
+            {
+                rows.Add(row);
+                row = string.Empty;
+                remaining = width - modeWidth;
+            }
+            if (remaining > 0)
+            {
+                var display = TerminalText.Clip(TerminalText.ClipMiddle(path, remaining), remaining);
+                row += (row.Length > 0 ? separator : string.Empty) + $"[{TerminalTheme.Muted}]{Markup.Escape(display)}[/]";
+            }
+            if (mode.Length > 0)
+                row += (row.Length > 0 ? separator : string.Empty) + $"[bold {modeStyle}]{Markup.Escape(TerminalText.Clip(mode, width))}[/]";
+        }
+        rows.Add(row);
         if (status.Goal is { } goal)
         {
             var label = text.Text("Chat.Goal", TerminalText.Safe(goal).Replace('\n', ' '));

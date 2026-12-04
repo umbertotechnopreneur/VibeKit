@@ -16,6 +16,7 @@
  *
  * VBWR E */
 
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using HelpMe.Infrastructure;
@@ -40,6 +41,9 @@ public interface IDatabaseService
 
     /// <summary>Saves validated application settings to the local database.</summary>
     Task SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken);
+
+    /// <summary>Changes only chat preferences explicitly saved by the user.</summary>
+    Task UpdateChatPreferencesAsync(bool? showSummary, bool? direct, CancellationToken cancellationToken);
 
     /// <summary>Appends provider request accounting and response metadata.</summary>
     Task AppendAiRequestAsync(AiRequestLog request, CancellationToken cancellationToken);
@@ -67,6 +71,15 @@ public interface IDatabaseService
 
     /// <summary>Returns typed token usage and cost accounting for a session.</summary>
     Task<AiSessionAccounting> GetSessionAccountingAsync(string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Counts completed and cancelled command attempts for the closing session.</summary>
+    Task<SessionCommandCounts> GetSessionCommandCountsAsync(string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Reads the most recently suspended chat from the local ledger.</summary>
+    Task<ChatCheckpoint?> GetLatestChatCheckpointAsync(CancellationToken cancellationToken);
+
+    /// <summary>Reads the latest observed results in chronological order for the given session.</summary>
+    Task<IReadOnlyList<CommandExecutionResult>> GetChatResultsAsync(string sessionId, int limit, CancellationToken cancellationToken);
 
     /// <summary>Returns cached organization costs for the current month.</summary>
     Task<decimal?> GetOrganizationCostCurrentMonthAsync(CancellationToken cancellationToken);
@@ -331,6 +344,33 @@ public sealed class SqliteDatabaseService : IDatabaseService
             {
                 throw new InvalidOperationException("HelpMe settings update did not affect the expected row.");
             }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Writes both chat defaults atomically while preserving unrelated settings.</summary>
+    public async Task UpdateChatPreferencesAsync(bool? showSummary, bool? direct, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE app_settings
+                SET show_session_summary_during_work = COALESCE($summary, show_session_summary_during_work),
+                    direct_mode_enabled = COALESCE($direct, direct_mode_enabled),
+                    updated_unix = $updated
+                WHERE id = 1;
+                """;
+            command.Parameters.AddWithValue("$summary", (object?)showSummary ?? DBNull.Value);
+            command.Parameters.AddWithValue("$direct", (object?)direct ?? DBNull.Value);
+            command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("HelpMe settings row was unavailable.");
         }
         finally
         {
@@ -628,6 +668,62 @@ public sealed class SqliteDatabaseService : IDatabaseService
             new AiUsageMetrics(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
                 reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5)),
             reader.GetInt64(7) == 0 ? FromMicroUsd(reader.GetInt64(6)) : null);
+    }
+
+    /// <summary>Reads only aggregate outcomes from the authorization and command-output ledgers.</summary>
+    public async Task<SessionCommandCounts> GetSessionCommandCountsAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FILTER (WHERE event_type = 'command_output' AND COALESCE(json_extract(payload_json, '$.Cancelled'), 0) = 0),
+                   COUNT(*) FILTER (WHERE event_type = 'command_interrupted' OR json_extract(payload_json, '$.Cancelled') = 1) +
+                   (SELECT COUNT(*) FROM activity_audit
+                    WHERE session_id = $session AND activity_type = 'command_authorization' AND outcome = 'denied')
+            FROM ai_session_events WHERE session_id = $session AND event_type IN ('command_output', 'command_interrupted');
+            """;
+        command.Parameters.AddWithValue("$session", sessionId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new SessionCommandCounts(reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    /// <summary>Loads the newest explicit suspension without altering the stored checkpoint.</summary>
+    public async Task<ChatCheckpoint?> GetLatestChatCheckpointAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM ai_session_events WHERE event_type = 'chat_suspended'
+            ORDER BY occurred_unix DESC, rowid DESC LIMIT 1;
+            """;
+        var payload = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return payload is string json ? JsonSerializer.Deserialize<ChatCheckpoint>(json) : null;
+    }
+
+    /// <summary>Reads redacted records from executions observed by HelpMe.</summary>
+    public async Task<IReadOnlyList<CommandExecutionResult>> GetChatResultsAsync(string sessionId, int limit, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM ai_session_events
+            WHERE session_id = $id AND event_type = 'command_output'
+            ORDER BY sequence DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$id", sessionId);
+        command.Parameters.AddWithValue("$limit", limit);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<CommandExecutionResult>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var result = JsonSerializer.Deserialize<CommandExecutionResult>(reader.GetString(0), JsonSerializerOptions.Web);
+            if (result is not null) results.Add(result);
+        }
+
+        results.Reverse();
+        return results;
     }
 
     /// <summary>Aggregates downloaded organization cost buckets for the current local month.</summary>

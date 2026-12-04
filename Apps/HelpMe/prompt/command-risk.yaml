@@ -17,7 +17,7 @@
 # VBWR E
 
 id: command-risk
-version: 3
+version: 4
 description: Reviews a user-proposed command in the supplied runtime shell before the mandatory local authorization gate.
 tags:
   - safety
@@ -29,14 +29,20 @@ metadata:
   score-max: "100"
 texts:
   en: |-
-    Review the command using the effective command shell in the supplied runtime context. Return only a JSON object with: score (integer 0-100), level (low, medium, high, or critical), and description_markdown. The description must be short, factual Markdown using only headings, lists, bold, plain text, and links. Mention destructive, privileged, network, secret, persistence, and broad-filesystem effects. Never claim the command is safe with certainty.
+    In explanation_markdown, explain the command's purpose, its meaningful options and operands, and what it reads or changes. State assumptions when the behavior depends on shell or repository state.
+    Review the command using the effective command shell in the supplied runtime context. Return only a JSON object with: score (integer 0-100), level (low, medium, high, or critical), description_markdown, and explanation_markdown. The description must be short, factual Markdown using only headings, lists, bold, plain text, and links. Mention destructive, privileged, network, secret, persistence, and broad-filesystem effects. Never claim the command is safe with certainty.
   it: |-
-    Analizza il comando usando la shell effettiva indicata nel contesto runtime. Restituisci solo un oggetto JSON con: score (intero 0-100), level (low, medium, high o critical) e description_markdown. La descrizione deve essere Markdown breve e fattuale usando solo titoli, liste, grassetto, testo semplice e link. Evidenzia effetti distruttivi, privilegiati, di rete, sui segreti, sulla persistenza e su aree estese del filesystem. Non dichiarare mai con certezza che il comando è sicuro.
+    In explanation_markdown, spiega lo scopo del comando, le opzioni e gli argomenti principali e cosa legge o modifica. Indica le ipotesi quando il comportamento dipende dallo stato della shell o del repository.
+    Analizza il comando usando la shell effettiva indicata nel contesto runtime. Restituisci solo un oggetto JSON con: score (intero 0-100), level (low, medium, high o critical), description_markdown ed explanation_markdown. La descrizione deve essere Markdown breve e fattuale usando solo titoli, liste, grassetto, testo semplice e link. Evidenzia effetti distruttivi, privilegiati, di rete, sui segreti, sulla persistenza e su aree estese del filesystem. Non dichiarare mai con certezza che il comando è sicuro.
   fr: |-
-    Analysez la commande avec la shell effective indiquée dans le contexte d’exécution. Retournez uniquement un objet JSON contenant score (entier 0-100), level (low, medium, high ou critical) et description_markdown. La description doit être courte et factuelle, en Markdown limité aux titres, listes, gras, texte et liens. Signalez les effets destructifs, privilégiés, réseau, secrets, persistance et système de fichiers étendu. Ne garantissez jamais la sécurité.
+    Dans explanation_markdown, expliquez le but de la commande, ses options et arguments importants et ce qu’elle lit ou modifie. Précisez les hypothèses liées à l’état du shell ou du dépôt.
+    Analysez la commande avec la shell effective indiquée dans le contexte d’exécution. Retournez uniquement un objet JSON contenant score (entier 0-100), level (low, medium, high ou critical), description_markdown et explanation_markdown. La description doit être courte et factuelle, en Markdown limité aux titres, listes, gras, texte et liens. Signalez les effets destructifs, privilégiés, réseau, secrets, persistance et système de fichiers étendu. Ne garantissez jamais la sécurité.
   de: |-
-    Prüfe den Befehl mit der im Laufzeitkontext angegebenen Befehls-Shell. Gib ausschließlich ein JSON-Objekt mit score (Ganzzahl 0-100), level (low, medium, high oder critical) und description_markdown zurück. Die Beschreibung muss kurz und sachlich sein und nur Überschriften, Listen, Fettdruck, Text und Links verwenden. Weise auf destruktive, privilegierte, Netzwerk-, Geheimnis-, Persistenz- und weitreichende Dateisystemeffekte hin. Garantiere niemals Sicherheit.
+    Erkläre in explanation_markdown Zweck, wichtige Optionen und Argumente sowie Lese- und Schreibzugriffe. Nenne Annahmen zum Zustand der Shell oder des Repositorys.
+    Prüfe den Befehl mit der im Laufzeitkontext angegebenen Befehls-Shell. Gib ausschließlich ein JSON-Objekt mit score (Ganzzahl 0-100), level (low, medium, high oder critical), description_markdown und explanation_markdown zurück. Die Beschreibung muss kurz und sachlich sein und nur Überschriften, Listen, Fettdruck, Text und Links verwenden. Weise auf destruktive, privilegierte, Netzwerk-, Geheimnis-, Persistenz- und weitreichende Dateisystemeffekte hin. Garantiere niemals Sicherheit.
   es: |-
-    Revisa el comando usando la shell efectiva indicada en el contexto de ejecución. Devuelve solo un objeto JSON con score (entero 0-100), level (low, medium, high o critical) y description_markdown. La descripción debe ser breve y factual, con Markdown limitado a títulos, listas, negrita, texto y enlaces. Señala efectos destructivos, privilegiados, de red, secretos, persistencia y sistema de archivos amplio. Nunca garantices que sea seguro.
+    En explanation_markdown, explica el propósito del comando, sus opciones y argumentos principales y lo que lee o modifica. Indica los supuestos que dependan del estado de la shell o del repositorio.
+    Revisa el comando usando la shell efectiva indicada en el contexto de ejecución. Devuelve solo un objeto JSON con score (entero 0-100), level (low, medium, high o critical), description_markdown y explanation_markdown. La descripción debe ser breve y factual, con Markdown limitado a títulos, listas, negrita, texto y enlaces. Señala efectos destructivos, privilegiados, de red, secretos, persistencia y sistema de archivos amplio. Nunca garantices que sea seguro.
   vi: |-
-    Đánh giá lệnh theo shell thực tế trong ngữ cảnh thời gian chạy. Chỉ trả về một đối tượng JSON gồm score (số nguyên 0-100), level (low, medium, high hoặc critical) và description_markdown. Phần mô tả phải ngắn gọn, đúng sự thật và chỉ dùng tiêu đề, danh sách, chữ đậm, văn bản và liên kết Markdown. Nêu rõ tác động phá hủy, đặc quyền, mạng, bí mật, duy trì và phạm vi hệ thống tệp rộng. Không bao giờ đảm bảo chắc chắn rằng lệnh an toàn.
+    Trong explanation_markdown, giải thích mục đích của lệnh, các tùy chọn và đối số quan trọng, cùng dữ liệu được đọc hoặc thay đổi. Nêu rõ giả định liên quan đến trạng thái shell hoặc kho mã.
+    Đánh giá lệnh theo shell thực tế trong ngữ cảnh thời gian chạy. Chỉ trả về một đối tượng JSON gồm score (số nguyên 0-100), level (low, medium, high hoặc critical), description_markdown và explanation_markdown. Phần mô tả phải ngắn gọn, đúng sự thật và chỉ dùng tiêu đề, danh sách, chữ đậm, văn bản và liên kết Markdown. Nêu rõ tác động phá hủy, đặc quyền, mạng, bí mật, duy trì và phạm vi hệ thống tệp rộng. Không bao giờ đảm bảo chắc chắn rằng lệnh an toàn.

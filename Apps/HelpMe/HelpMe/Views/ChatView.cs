@@ -35,6 +35,12 @@ public interface IChatView
     /// <summary>Shows every chat command and the session-summary explanation when the user asks for help.</summary>
     void RenderCommandGuide();
 
+    /// <summary>Opens the same local editor used by the authorization preview, seeded with a failed command.</summary>
+    string EditCommand(string command, int limit);
+
+    /// <summary>Shows recent command results or the selected entry's captured output.</summary>
+    void RenderCommandHistory(IReadOnlyList<CommandExecutionResult> results, int? selected = null);
+
     /// <summary>Shows a compact reminder of saved-memory commands available inside chat.</summary>
     void RenderMemoryHint();
 
@@ -94,7 +100,7 @@ public sealed class ChatView : IChatView
         var icon = TerminalTheme.IconPrefix(_shell.Options, "💬", ">");
 
         TerminalTheme.WriteRule(_console, $"{icon}{_text.Text("Chat.Title")}", TerminalTheme.Accent);
-        var shortcuts = new[] { "/goal", "/shell", _text.Text("Chat.Command.RunSyntax"), "/help" };
+        var shortcuts = new[] { "/run", "/results", "/suspend", "/resume", "/help" };
 
         _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.CommandsHeading"))}[/] " +
             string.Join($" [{TerminalTheme.Divider}]·[/] ", shortcuts.Select(shortcut =>
@@ -110,7 +116,13 @@ public sealed class ChatView : IChatView
         _console.WriteLine();
         RenderCommandHint("/help", "Chat.Command.Help");
         RenderCommandHint(_text.Text("Chat.Command.RunSyntax"), "Chat.Command.Run");
+        RenderCommandHint("/retry", "Command.RetryHint");
+        RenderCommandHint("/results [N]", "Chat.ResultsHelp");
+        RenderCommandHint("/suspend", "Chat.SuspendHelp");
+        RenderCommandHint("/resume", "Chat.ResumeHelp");
         RenderCommandHint("/goal", "Chat.GoalHelp");
+        RenderCommandHint("/cd", "Chat.DirectoryHelp");
+        RenderCommandHint("/mode", "Chat.ModeHelp");
         RenderCommandHint("/done", "Chat.DoneHelp");
         RenderCommandHint($"/shell [{CommandShellResolver.ChatChoices}]", "Shell.ChatHelp");
         RenderCommandHint("/clear", "Chat.Command.Clear");
@@ -133,6 +145,68 @@ public sealed class ChatView : IChatView
 
         _console.MarkupLine($"  [{TerminalTheme.Muted}]{_text.Text("Chat.MemoryHint", remember, memories, forget)}[/]");
         _console.WriteLine();
+    }
+
+    /// <summary>Uses semantic accents for command outcomes and keeps the literal output in terminal scrollback.</summary>
+    public void RenderCommandHistory(IReadOnlyList<CommandExecutionResult> results, int? selected = null)
+    {
+        TerminalTheme.WriteRule(_console, _text.Text("Chat.ResultsTitle"), TerminalTheme.Accent);
+        if (results.Count == 0)
+        {
+            _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.ResultsEmpty"))}[/]");
+            return;
+        }
+
+        var start = selected is int number ? number - 1 : 0;
+        var end = selected ?? results.Count;
+        for (var index = start; index < end; index++)
+        {
+            var result = results[index];
+            var tone = result.State == CommandRunState.Completed ? TerminalTheme.Success
+                : result.State == CommandRunState.Interrupted ? TerminalTheme.Warning : TerminalTheme.Error;
+            var exit = result.Cancelled ? _text.Text("Command.Interrupted") : result.TimedOut ? _text.Text("Command.Timeout")
+                : result.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+            _console.MarkupLine($"[bold {tone}]{index + 1}[/]  [bold {TerminalTheme.Primary}]{Markup.Escape(
+                TerminalText.ClipMiddle(result.Command, Math.Max(20, _console.Profile.Width - 8)).Replace('\n', ' '))}[/]");
+            _console.MarkupLine($"   [{TerminalTheme.Muted}]{Markup.Escape(CommandShellResolver.Describe(result.Shell))} · " +
+                $"{Markup.Escape(_text.Text("Command.ExitCode"))}[/] [{tone}]{Markup.Escape(exit)}[/]");
+
+            if (selected is not null)
+            {
+                var streams = new[] { (Label: "STDOUT", Text: result.StandardOutput), (Label: "STDERR", Text: result.StandardError) };
+                foreach (var stream in streams.Where(stream => !string.IsNullOrWhiteSpace(stream.Text)))
+                {
+                    _console.WriteLine();
+                    _console.MarkupLine($"[underline {TerminalTheme.Info}]{stream.Label}[/]");
+                    _console.Write(new Text(TerminalText.Safe(stream.Text), Style.Parse(TerminalTheme.Primary)));
+                    _console.WriteLine();
+                }
+                if (streams.All(stream => string.IsNullOrWhiteSpace(stream.Text)))
+                    _console.WriteLine(_text.Text("Command.NoOutput"));
+                if (result.OutputTruncated) _console.WriteLine(_text.Text("Command.OutputTruncated"));
+            }
+        }
+
+        if (selected is null)
+        {
+            _console.WriteLine();
+            _console.MarkupLine($"[bold {TerminalTheme.Info}]/results N[/]  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.ResultsHelp"))}[/]");
+        }
+        _console.WriteLine();
+    }
+
+    /// <summary>Edits a retry draft and shows both revisions locally before a new review.</summary>
+    public string EditCommand(string command, int limit)
+    {
+        var edited = new MultilineChatPrompt(_console, _text).ReadCommand(command, limit);
+        if (!string.IsNullOrWhiteSpace(edited) && !string.Equals(edited, command, StringComparison.Ordinal))
+        {
+            _console.Write(new Text("− " + TerminalText.VisibleControls(command), Style.Parse(TerminalTheme.Muted)));
+            _console.WriteLine();
+            _console.Write(new Text("+ " + TerminalText.VisibleControls(edited), Style.Parse(TerminalTheme.Primary)));
+            _console.WriteLine();
+        }
+        return edited;
     }
 
     /// <summary>Reads one bounded message while showing the full editing guide only on the first prompt.</summary>

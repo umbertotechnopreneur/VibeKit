@@ -34,6 +34,15 @@ internal static class TerminalText
         .Replace("\t", "    ", StringComparison.Ordinal)
         .Where(character => character == '\n' || !char.IsControl(character)).ToArray());
 
+    /// <summary>Displays terminal control characters as readable values while preserving the underlying command or draft.</summary>
+    internal static string VisibleControls(string value) => string.Concat(value.Select(character => character switch
+    {
+        '\n' => "\n",
+        '\t' => "    ",
+        _ when char.IsControl(character) => $"<{(int)character:X2}>",
+        _ => character.ToString()
+    }));
+
     /// <summary>Measures visible cells instead of UTF-16 code units.</summary>
     internal static int Width(string value) => new Segment(value).CellCount();
 

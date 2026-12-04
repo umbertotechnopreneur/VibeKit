@@ -82,6 +82,30 @@ public sealed class ShellBannerTests
         Assert.All(lines, line => Assert.StartsWith("  ", line, StringComparison.Ordinal));
     }
 
+    /// <summary>Closing a session shows its command outcomes and only a relevant cost, without detailed token accounting.</summary>
+    [Theory]
+    [InlineData(0, 0, 0, true)]
+    [InlineData(2, 1, 12, true)]
+    [InlineData(0, 1, 0, false)]
+    public void RuntimeStatus_FinalSummary_IsProportionate(int executed, int cancelled, int cents, bool costKnown)
+    {
+        var (_, output, text, shell) = CreateConsole(80, noEmoji: true);
+        shell.RenderRuntimeStatus(ShellRuntimeStatus.FromSettings(AppSettings.Default) with
+        {
+            FinalCommands = new SessionCommandCounts(executed, cancelled),
+            RunningCostUsd = cents / 100m,
+            SessionCostKnown = costKnown
+        });
+        var rendered = output.ToString();
+        Assert.Contains(executed == 0 && cancelled == 0 ? text.Text("Chat.NoCommands")
+            : text.Text("Shell.FinalCommands", executed, cancelled), rendered, StringComparison.Ordinal);
+        if (cents > 0 || !costKnown)
+            Assert.Contains(text.Text("Shell.FinalCost", costKnown ? "0,12 USD" : text.Text("Costs.Unavailable")), rendered, StringComparison.Ordinal);
+        else
+            Assert.Equal(text.Text("Chat.NoCommands"), rendered.Trim());
+        Assert.DoesNotContain(text.Text("Shell.ContextBudget"), rendered, StringComparison.Ordinal);
+    }
+
     /// <summary>Verifies active context and operating budgets remain distinct from last-call and cumulative usage.</summary>
     [Theory]
     [InlineData(48, true)]

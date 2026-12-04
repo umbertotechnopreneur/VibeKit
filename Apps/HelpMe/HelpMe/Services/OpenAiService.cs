@@ -398,7 +398,8 @@ public sealed class OpenAiService : IOpenAiService
                 stopwatch.ElapsedMilliseconds,
                 providerRequestId,
                 IsStructuredAssistantPrompt(prompt),
-                OpenAiRequestBuilder.SupportsAppGuide(prompt));
+                OpenAiRequestBuilder.SupportsAppGuide(prompt),
+                OpenAiRequestBuilder.ChecksActiveGoal(prompt, messages));
             var final = parsed with
             {
                 ContextUsage = estimatedContext with
@@ -545,7 +546,7 @@ public sealed class OpenAiService : IOpenAiService
             prompt,
             settings,
             language,
-            _runtimeContext.GetCurrent(settings.ScriptLanguage, CommandShellResolver.ForGeneration(settings.CommandShell, language)),
+            _runtimeContext.GetCurrent(settings.ScriptLanguage, CommandShellResolver.ForGeneration(settings.CommandShell, language), settings.WorkingDirectory),
             _limits,
             guide,
             preferredNamePrompt);

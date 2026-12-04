@@ -67,6 +67,65 @@ public sealed class TerminalViewTests
         Assert.Empty(keys);
     }
 
+    /// <summary>Renders a quiet build at 80 columns using simulated elapsed time and an in-memory output stream.</summary>
+    [Fact]
+    public void OfflineScenario_QuietBuild_ShowsElapsedAndIdleTimes()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 80;
+        console.Profile.Capabilities.Interactive = false;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+        var clock = new ManualExecutionClock();
+        using var live = new TerminalCommandOutput(console, text, TimeSpan.FromSeconds(30), clock);
+
+        clock.Advance(34);
+        live.ReportSilence();
+        live.Write(new CommandOutputUpdate([new("Compiling", -1, false)], false, true));
+        clock.Advance(38);
+        live.ReportSilence();
+        live.ReportSilence();
+        live.Complete(new CommandExecutionResult("build", 0, "Compiled", "", false, false, 72_000));
+        clock.Advance(90);
+        live.ReportSilence();
+
+        var lines = output.ToString().Split(Environment.NewLine);
+        Assert.Contains(text.Text("Command.NoOutputYet", "00:00:34"), lines);
+        Assert.Single(lines, line => line == text.Text("Command.Quiet", "00:01:12", "00:00:38"));
+        Assert.All(lines, line => Assert.True(line.Length <= 80));
+    }
+
+    /// <summary>Shows one selected command result without interpreting stdout as Spectre markup.</summary>
+    [Fact]
+    public void OfflineScenario_CommandHistory_RendersLiteralOutput()
+    {
+        var (console, writer) = CreateConsole();
+        console.Profile.Width = 80;
+        var text = new LocalizationService();
+        var shell = new ConsoleShellView(console, text, new AlwaysShowProjectBannerSchedule());
+        var view = new ChatView(console, text, new PoorMarkdownRenderer(console), shell);
+        view.RenderCommandHistory([new("git status -sb", 1, "[red] literal output", "fatal: sample", false, false, 15)], 1);
+        var rendered = writer.ToString();
+        Assert.Contains(text.Text("Chat.ResultsTitle"), rendered);
+        Assert.Contains("git status -sb", rendered);
+        Assert.Contains("[red] literal output", rendered);
+        Assert.Contains("fatal: sample", rendered);
+        Assert.Contains("STDERR", rendered);
+    }
+
+    /// <summary>Provides a manually advanced monotonic clock for a command's status monitor.</summary>
+    private sealed class ManualExecutionClock : TimeProvider
+    {
+        private long _seconds;
+        public override long TimestampFrequency => 1;
+
+        /// <summary>Returns the injected elapsed time without changing it.</summary>
+        public override long GetTimestamp() => Interlocked.Read(ref _seconds);
+
+        /// <summary>Advances the simulated process without waiting on a real timer.</summary>
+        public void Advance(int seconds) => Interlocked.Add(ref _seconds, seconds);
+    }
+
     /// <summary>Keeps the supplied branding and URL readable without requiring terminal image support.</summary>
     /// <param name="width">Terminal width covering narrow fallback and full color artwork.</param>
     /// <param name="color">Whether ANSI color output is supported.</param>
@@ -360,7 +419,7 @@ public sealed class TerminalViewTests
 
         var authorized = await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None);
 
-        Assert.False(authorized);
+        Assert.Equal(CommandReviewAction.Cancel, authorized.Action);
         Assert.Equal(command, copied);
     }
 
@@ -393,7 +452,7 @@ public sealed class TerminalViewTests
         }
         else
         {
-            Assert.False(await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None));
+            Assert.Equal(CommandReviewAction.Cancel, (await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None)).Action);
             Assert.Contains(text.Text("Command.CopyFailed"), output.ToString(), StringComparison.Ordinal);
         }
         Assert.Equal(command, copied);

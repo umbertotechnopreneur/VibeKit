@@ -95,38 +95,39 @@ public sealed class CommandExecutionService : ICommandExecutionService
     internal static ProcessStartInfo BuildStartInfo(ApprovedCommand approved)
     {
         var command = approved.Text;
+        var startInfo = new ProcessStartInfo
+        {
+            WorkingDirectory = approved.Assessment.WorkingDirectory,
+            Environment = { ["GIT_TERMINAL_PROMPT"] = "0", ["GCM_INTERACTIVE"] = "0" }
+        };
         if (approved.Shell == CommandShell.Bash)
         {
             var executable = CommandShellResolver.BashExecutable
                 ?? throw new PlatformNotSupportedException("Native Git Bash is unavailable on this host.");
-            var bash = new ProcessStartInfo(executable) { WorkingDirectory = Environment.CurrentDirectory };
+            startInfo.FileName = executable;
             if (OperatingSystem.IsWindows())
             {
                 // Without profile scripts, Git Bash needs its own native tools at the front of PATH.
                 var bin = Path.GetDirectoryName(executable)!;
                 var gitCmd = Path.GetFullPath(Path.Combine(bin, "..", "..", "cmd"));
                 var path = string.Join(Path.PathSeparator, bin, gitCmd);
-                bash.Environment["PATH"] = bash.Environment.TryGetValue("PATH", out var inherited) && !string.IsNullOrEmpty(inherited)
+                startInfo.Environment["PATH"] = startInfo.Environment.TryGetValue("PATH", out var inherited) && !string.IsNullOrEmpty(inherited)
                     ? path + Path.PathSeparator + inherited : path;
             }
-            bash.ArgumentList.Add("--noprofile");
-            bash.ArgumentList.Add("--norc");
+            startInfo.ArgumentList.Add("--noprofile");
+            startInfo.ArgumentList.Add("--norc");
             // Privileged mode ignores imported shell functions, BASH_ENV and inherited shell options.
             // It does not request elevation or change the user's identity.
-            bash.ArgumentList.Add("-p");
-            bash.ArgumentList.Add(command.Length > 8_000 ? "-s" : "-c");
-            if (command.Length <= 8_000) bash.ArgumentList.Add(command);
-            foreach (var name in bash.Environment.Keys.Where(name => name.StartsWith("BASH_FUNC_", StringComparison.Ordinal)
+            startInfo.ArgumentList.Add("-p");
+            startInfo.ArgumentList.Add(command.Length > 8_000 ? "-s" : "-c");
+            if (command.Length <= 8_000) startInfo.ArgumentList.Add(command);
+            foreach (var name in startInfo.Environment.Keys.Where(name => name.StartsWith("BASH_FUNC_", StringComparison.Ordinal)
                          || name is "BASH_ENV" or "ENV" or "SHELLOPTS" or "BASHOPTS" or "CDPATH" or "GLOBIGNORE" or "PS4" or "PROMPT_COMMAND").ToArray())
-                bash.Environment.Remove(name);
-            return bash;
+                startInfo.Environment.Remove(name);
+            return startInfo;
         }
         if (approved.Shell != CommandShell.PowerShell) throw new InvalidOperationException("Unsupported approved shell.");
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "pwsh",
-            WorkingDirectory = Environment.CurrentDirectory
-        };
+        startInfo.FileName = "pwsh";
         startInfo.ArgumentList.Add("-NoLogo");
         startInfo.ArgumentList.Add("-NoProfile");
         startInfo.ArgumentList.Add("-NonInteractive");

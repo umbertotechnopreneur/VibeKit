@@ -43,17 +43,13 @@ hm how do I list running dotnet processes?
 
 Put the question in quotes if it contains shell characters such as `|`, `>`, `$`, or `*`. This keeps your shell from treating them as part of a command.
 
-If `hm` needs more detail, it asks before suggesting a command. Choose
-**Clarify the request or continue in chat** to reply in the same conversation.
-If there are no commands and you're done, choose **Finish here**. Already in chat?
-Just type your reply, or `/exit` to leave. When input or output is piped or saved
-to a file, this follow-up menu doesn't open.
+An interactive question opens a chat in the same terminal. Reply at the next prompt, or type `/exit` to leave. A redirected question prints its answer and exits.
 
 ## Commands
 
 | Command | Aliases | Behavior |
 | --- | --- | --- |
-| `--query <text>` | `-q` or positional text | Answers one question. In a live terminal, you can continue in chat or review a suggested command. |
+| `--query <text>` | `-q` or positional text | Starts a conversation in a live terminal. A redirected question prints one answer. |
 | `--chat` | — | Starts a conversation about terminal work. |
 | `--remember <text>` | `/remember <text>` | Saves a note for future conversations. |
 | `--forget <id or description>` | `/forget <id or description>` | Finds a saved note and asks before deleting it. Descriptions may use AI to find matches. |
@@ -428,25 +424,32 @@ Each proposed command goes through the same pipeline:
 3. For an eligible command, show a progress bar counting down from five seconds.
    **Enter** runs it immediately. **Esc** cancels the current command chain;
    **Ctrl+C** cancels the application. The countdown remains active with `--no-animation`.
-4. Run the command with the existing timeout and output limits, then send bounded,
-   redacted output back to the AI to analyze the result in the same conversation.
+4. Show live output. During silence the status reports elapsed time and how long ago output arrived. Esc requests a stop. After the process exits, the AI receives bounded, redacted output.
    Any next command must pass its own review and countdown.
+
+In chat and one-off questions, choose **Edit command** during manual review or press **E** during the direct countdown. The editor opens with the exact command. Press **Enter** to review your draft again, or **Esc** to cancel it. Every revision receives a fresh risk assessment and approval or countdown in the same shell and working directory.
+
+Choose **Explain command** or press **?** during the countdown to read what the command and its options do. The timer stops while you read. Return to the preview to start a fresh countdown. A detailed explanation can request an AI review when one is unavailable locally.
+
+Choose **Use my terminal** or press **T** to run a reviewed command yourself. HelpMe also recognizes common editors, interactive Git commands and terminal-prompt errors. It offers to copy the command and shows the shell and folder. Enter credentials in that terminal. Return to the chat and ask for a verification command. HelpMe only observes commands run through its own execution gate.
 
 A single command proposal goes straight to review. If the AI offers multiple
 alternatives, choose one first; there is no extra execution confirmation afterward.
-When the answer needs clarification or has no command, the usual finish/continue
-choices remain available. A chain stops after eight executed commands and returns
+When the answer needs clarification or has no command, type your reply directly. A chain stops after eight executed commands and returns
 to chat so you can review the result before sending another request.
 
-Direct mode needs an interactive terminal. Turn it off in setup before redirecting
-ordinary question output. `--yes` does not authorize commands or bypass a risk block.
+Explicit `--direct` needs an interactive terminal. Redirected ordinary questions return a single answer with execution disabled. `--yes` does not authorize commands or bypass a risk block.
 Plans and skill actions retain their existing individual approvals.
 
 ### Session summary
 
-The session summary is hidden by default between answers and commands. It appears
-once when the question, command chain, or chat ends. `/status` and `/context` show it
-on demand. You can still ask to show it after each answer.
+When a question, command chain, or chat ends, HelpMe shows how many commands
+ran and how many you declined or interrupted. If none ran, you see one short
+message. The closing line includes an estimated cost when the session incurred a
+charge, or shows that pricing is unavailable for recorded usage.
+
+Use `/status` or `/context` for detailed usage and context. You can also ask
+to see those details after each answer.
 
 At **80% of the operating context budget**, the summary appears even if you asked
 to hide it. The threshold uses the conversation's effective budget, not the model's
@@ -459,9 +462,15 @@ commands. The reminder appears once, including when a question continues into ch
 
 | Control | Behavior |
 | --- | --- |
+| `/cd` or `/cd <path>` | Shows or changes this chat’s working directory. Relative paths start in the last selected folder. Paths may contain spaces. |
+| `/mode ask` or `/mode auto` | Selects manual confirmation or the five-second countdown for this chat. Add `default` to save the choice for future chats. |
 | `/goal <text>` | Sets the goal for the current chat. |
 | `/goal` | Shows the current goal. |
 | `/done` | Closes the current goal. |
+| `/results` or `/results N` | Lists the 12 most recent command results or opens the captured output for result N. |
+| `/suspend` | Saves the current conversation and recent results locally, then exits. |
+| `/resume` | Restores the last suspended session in a fresh `hm --chat`. |
+| `/retry` | Opens the last failed command for editing in its original shell and folder. Review the edited command before running it. `/clear` discards the draft. |
 | `/run <command>` | Shows the exact command and checks risks. Uses the active session's direct countdown or manual approval. Captured output is analyzed in a follow-up. |
 | `/remember <text>` | Saves a note for future conversations. |
 | `/memories` | Lists saved notes and their IDs. |
@@ -472,6 +481,8 @@ commands. The reminder appears once, including when a question continues into ch
 | `/exit` | Ends the conversation. |
 | `Esc` | Closes help or cancels the current interactive command without saving unfinished settings. |
 | `Ctrl+C` | Cancels the whole application and returns exit code `130`. |
+
+Use `/suspend` when you want to leave the terminal and return later. In a fresh `hm --chat`, use `/resume` to recover your context, active goal, shell, working directory and the latest 12 results. Use `/results` to browse or `/results 1` to read an entry. HelpMe redacts recognized credentials from saved context and output. The checkpoint stays in the local session ledger. Each new command uses your current approval mode.
 
 Every `/run` command requires a live terminal and the active session's authorization gate.
 

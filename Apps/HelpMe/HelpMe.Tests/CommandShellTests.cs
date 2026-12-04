@@ -8,6 +8,32 @@ namespace HelpMe.Tests;
 /// <summary>Protects the interpreter boundary and conservative Bash review without starting processes.</summary>
 public sealed class CommandShellTests
 {
+    /// <summary>Recognizes literal chat navigation without consuming questions or multi-step tasks.</summary>
+    [Theory]
+    [InlineData("spostiamoci in src", true)]
+    [InlineData("entra in \"My Project\"", true)]
+    [InlineData("/cd ../My Project", true)]
+    [InlineData("entra in src e dimmi quali file contiene", false)]
+    [InlineData("come posso entrare in src?", false)]
+    public void WorkingDirectory_RecognizesOneLocalRequest(string input, bool expected)
+    {
+        Assert.Equal(expected, ChatWorkingDirectory.TryReadRequest(input, out _));
+    }
+
+    /// <summary>Passes the reviewed directory into PowerShell without changing the parent directory.</summary>
+    [Fact]
+    public void PowerShell_StartInfo_UsesReviewedDirectory()
+    {
+        using var fixture = new RegressionFixture();
+        var assessment = CommandRiskAssessmentService.AssessLocally("Get-Location", "en", CommandShell.PowerShell)
+            with
+        { WorkingDirectory = fixture.Paths.DataDirectory };
+        var start = CommandExecutionService.BuildStartInfo(ApprovedCommand.Create("Get-Location", assessment));
+        Assert.Equal("0", start.Environment["GIT_TERMINAL_PROMPT"]);
+        Assert.Equal("0", start.Environment["GCM_INTERACTIVE"]);
+        Assert.Equal(fixture.Paths.DataDirectory, start.WorkingDirectory);
+    }
+
     /// <summary>Persists the user's shell choice without saving an invocation override.</summary>
     [Fact]
     public async Task Settings_ShellPreference_PersistsIndependentlyOfEffectiveShell()

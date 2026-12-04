@@ -113,6 +113,8 @@ public sealed record ShellRuntimeStatus(
     public long? ActiveContextTokens { get; init; }
 
     public CommandShell ActiveShell { get; init; }
+    public string? WorkingDirectory { get; init; }
+    public CommandExecutionMode ExecutionMode { get; init; }
 
     public string? Goal { get; init; }
 
@@ -148,6 +150,8 @@ public sealed record ShellRuntimeStatus(
 
     public bool HasSessionUsage { get; init; }
 
+    public SessionCommandCounts? FinalCommands { get; init; }
+
     #endregion
 
     #region Methods
@@ -176,7 +180,6 @@ public sealed record ShellRuntimeStatus(
 public enum CommandSuggestionAction
 {
     DoNotExecute,
-    StartChat,
     SelectCommand,
     Copy,
     CopyAndExit

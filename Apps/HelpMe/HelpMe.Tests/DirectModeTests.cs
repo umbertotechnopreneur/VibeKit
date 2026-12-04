@@ -158,8 +158,9 @@ public sealed class DirectModeTests
         var workflow = CreateWorkflow(new(15, CommandRiskLevel.Low, "Read-only", true, null), calls);
         var followUp = await workflow.RunAsync("direct-test", "Get-Location", AppSettings.Default, default, CommandExecutionMode.Direct);
         Assert.NotNull(followUp);
-        Assert.Contains("Analyze this result", followUp);
-        Assert.DoesNotContain("synthetic-secret", followUp);
+        Assert.Contains("Analyze this result", followUp.Text);
+        Assert.DoesNotContain("synthetic-secret", followUp.Text);
+        Assert.DoesNotContain("synthetic-secret", followUp.Result.StandardOutput);
         Assert.Equal(new[] { "risk:True", "command_preview", "preview", "authorize:Direct", "approved", "execute", "result", "command_output" }, calls);
     }
 
@@ -197,7 +198,7 @@ public sealed class DirectModeTests
     [InlineData(10, "unexpected")]
     public void RiskParser_InvalidContract_Fails(int score, string level) =>
         Assert.Throws<OpenAiRequestException>(() => OpenAiResponseParser.ParseRiskAssessment(
-            $$"""{"score":{{score}},"level":"{{level}}","description_markdown":"Review"}"""));
+            $$"""{"score":{{score}},"level":"{{level}}","description_markdown":"Review","explanation_markdown":"Describes the command options."}"""));
 
     /// <summary>Shows the context override exactly at eighty percent and never for an unavailable budget.</summary>
     [Theory]
@@ -230,7 +231,10 @@ public sealed class DirectModeTests
         {
             calls.Add("execute");
             var approvedCommand = (ApprovedCommand)args[0]!;
-            var result = new CommandExecutionResult(approvedCommand.Text, 0, "password=synthetic-secret", "", false, false, 1);
+            var result = new CommandExecutionResult(approvedCommand.Text, 0, "password=synthetic-secret", "", false, false, 1)
+            {
+                Shell = approvedCommand.Shell
+            };
 
             return Task.FromResult(result);
         });
@@ -254,7 +258,7 @@ public sealed class DirectModeTests
             {
                 calls.Add($"authorize:{args[0]}");
                 onApproval?.Invoke();
-                return Task.FromResult(true);
+                return Task.FromResult(new CommandReviewDecision(CommandReviewAction.Execute));
             }
 
             calls.Add(method.Name == "RenderPreview" ? "preview" : "result");

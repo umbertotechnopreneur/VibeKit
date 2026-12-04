@@ -46,10 +46,17 @@ public sealed record CommandRiskAssessment(
 
     #region Properties
 
+    /// <summary>Explains the command's purpose and arguments separately from its short risk summary.</summary>
+    public string? ExplanationMarkdown { get; init; }
+
     public bool CanRunDirect => UsedAi && Score is >= 0 and < 60
         && Level is CommandRiskLevel.Low or CommandRiskLevel.Medium;
 
     public CommandShell Shell { get; init; } = CommandShell.PowerShell;
+
+    /// <summary>Binds local execution to the directory shown during review.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
 
     #endregion
 
@@ -114,6 +121,10 @@ public sealed record CommandExecutionResult(
 
     public bool Cancelled { get; init; }
 
+    /// <summary>Classifies the observed process outcome independently of a request to stop it.</summary>
+    public CommandRunState State => Cancelled ? CommandRunState.Interrupted
+        : ExitCode == 0 && !TimedOut ? CommandRunState.Completed : CommandRunState.Failed;
+
     public bool OutputWasStreamed { get; init; }
 
     public CommandShell Shell { get; init; } = CommandShell.PowerShell;
@@ -121,6 +132,26 @@ public sealed record CommandExecutionResult(
     #endregion
 
 }
+
+/// <summary>Pairs the bounded AI message with its redacted execution result for local evidence checks.</summary>
+public sealed record CommandFollowUp(string Text, CommandExecutionResult Result)
+{
+    /// <summary>Retains an exact retry draft only in local session memory.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FailedCommand? Failure { get; init; }
+
+    /// <summary>Returns control to the user after a terminal handoff instead of chaining suggestions.</summary>
+    public bool AwaitingTerminal { get; init; }
+}
+
+/// <summary>Binds a local retry draft to the interpreter and directory used by the failed attempt.</summary>
+public sealed record FailedCommand(
+    [property: System.Text.Json.Serialization.JsonIgnore] string Command,
+    CommandShell Shell,
+    [property: System.Text.Json.Serialization.JsonIgnore] string WorkingDirectory);
+
+/// <summary>Distinguishes a running process, a pending stop and the process's observed outcome.</summary>
+public enum CommandRunState { Running, StopRequested, Completed, Failed, Interrupted }
 
 /// <summary>Describes one styled segment of streamed terminal output.</summary>
 public sealed record CommandOutputSpan(string Text, int Foreground, bool Bold);

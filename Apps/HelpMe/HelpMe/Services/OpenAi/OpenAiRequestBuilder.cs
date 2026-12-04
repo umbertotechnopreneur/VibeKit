@@ -48,7 +48,7 @@ internal static class OpenAiRequestBuilder
         };
         if (IsStructuredAssistantPrompt(prompt))
         {
-            text["format"] = BuildChatResponseFormat(SupportsAppGuide(prompt));
+            text["format"] = BuildChatResponseFormat(SupportsAppGuide(prompt), ChecksActiveGoal(prompt, messages));
         }
         else if (prompt.Id == "script-system")
         {
@@ -307,7 +307,7 @@ internal static class OpenAiRequestBuilder
     }
 
     /// <summary>Builds the strict user-facing chat envelope without granting the model a command-execution capability.</summary>
-    private static object BuildChatResponseFormat(bool supportsGuide)
+    private static object BuildChatResponseFormat(bool supportsGuide, bool checksGoal)
     {
         var properties = new Dictionary<string, object>(StringComparer.Ordinal)
         {
@@ -337,18 +337,20 @@ internal static class OpenAiRequestBuilder
                 maxItems = AppGuideService.MaxTopics
             };
         }
+        if (checksGoal)
+        {
+            properties["goal_evidence"] = new { type = "string" };
+        }
         return new
         {
             type = "json_schema",
-            name = supportsGuide ? "helpme_chat_response_v2" : "helpme_chat_response_v1",
+            name = checksGoal ? "helpme_goal_result" : supportsGuide ? "helpme_chat_response_v2" : "helpme_chat_response_v1",
             strict = true,
             schema = new
             {
                 type = "object",
                 properties,
-                required = supportsGuide
-                    ? new[] { "answer_markdown", "commands", "guide_topics" }
-                    : ["answer_markdown", "commands"],
+                required = properties.Keys.ToArray(),
                 additionalProperties = false
             }
         };
@@ -401,6 +403,11 @@ internal static class OpenAiRequestBuilder
     #endregion
 
     #region Methods
+
+    /// <summary>Offers goal verification only when the latest chat input is an executed command result for an active goal.</summary>
+    internal static bool ChecksActiveGoal(PromptDefinition prompt, IReadOnlyList<ChatMessage> messages) =>
+        prompt.Id == "chat-system"
+        && messages is [{ Role: "user", IsActiveGoal: true }, .., { Role: "user", IsToolOutput: true }];
 
     /// <summary>Enables guide retrieval only for prompts declaring the versioned guide-aware response contract.</summary>
     internal static bool SupportsAppGuide(PromptDefinition prompt) =>

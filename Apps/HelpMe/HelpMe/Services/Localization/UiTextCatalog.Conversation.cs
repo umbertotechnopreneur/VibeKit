@@ -26,6 +26,76 @@ internal static partial class UiTextCatalog
     /// <summary>Adds the complete six-language conversation UI catalog.</summary>
     private static void AddConversationEntries(Dictionary<string, LocalizedText> entries)
     {
+        entries.Add("Chat.Suspended", new(
+            English: "Chat suspended. Start hm --chat and enter /resume to return.",
+            Italian: "Chat sospesa. Apri hm --chat e digita /resume per riprenderla.",
+            French: "Chat suspendu. Lancez hm --chat puis saisissez /resume pour reprendre.",
+            German: "Chat pausiert. Starte hm --chat und gib /resume ein, um fortzufahren.",
+            Spanish: "Chat en pausa. Abre hm --chat y escribe /resume para retomarlo.",
+            Vietnamese: "Đã tạm dừng. Mở hm --chat rồi nhập /resume để tiếp tục."));
+        entries.Add("Chat.ResumeFresh", new(
+            English: "Open a fresh chat to resume the saved session.",
+            Italian: "Apri una nuova chat per riprendere la sessione salvata.",
+            French: "Ouvrez un nouveau chat pour reprendre la session enregistrée.",
+            German: "Öffne einen neuen Chat, um die gespeicherte Sitzung fortzusetzen.",
+            Spanish: "Abre un chat nuevo para retomar la sesión guardada.",
+            Vietnamese: "Mở cuộc trò chuyện mới để tiếp tục phiên đã lưu."));
+        entries.Add("Chat.NoCheckpoint", new(
+            English: "No suspended chat found.",
+            Italian: "Non ci sono chat sospese.",
+            French: "Aucun chat suspendu.",
+            German: "Kein pausierter Chat gefunden.",
+            Spanish: "No hay chats en pausa.",
+            Vietnamese: "Chưa có cuộc trò chuyện tạm dừng."));
+        entries.Add("Chat.Resumed", new(
+            English: "Chat resumed · {0} saved results · /results to inspect",
+            Italian: "Chat ripresa · {0} esiti salvati · /results per consultarli",
+            French: "Chat repris · {0} résultats enregistrés · /results pour les voir",
+            German: "Chat fortgesetzt · {0} gespeicherte Ergebnisse · /results zum Anzeigen",
+            Spanish: "Chat retomado · {0} resultados guardados · consulta con /results",
+            Vietnamese: "Đã tiếp tục · {0} kết quả đã lưu · dùng /results để xem"));
+        entries.Add("Chat.SuspendHelp", new(
+            English: "Save the current context and recent results, then exit.",
+            Italian: "Salva il contesto e gli ultimi esiti, poi esci.",
+            French: "Enregistrer le contexte et les derniers résultats, puis quitter.",
+            German: "Kontext und letzte Ergebnisse speichern und beenden.",
+            Spanish: "Guarda el contexto y los últimos resultados, y sal.",
+            Vietnamese: "Lưu ngữ cảnh và kết quả gần đây rồi thoát."));
+        entries.Add("Chat.ResumeHelp", new(
+            English: "Resume the last suspended session in a new chat.",
+            Italian: "Riprendi l’ultima sessione sospesa da una nuova chat.",
+            French: "Reprendre la dernière session suspendue dans un nouveau chat.",
+            German: "Letzte pausierte Sitzung in einem neuen Chat fortsetzen.",
+            Spanish: "Retoma la última sesión en pausa desde un chat nuevo.",
+            Vietnamese: "Tiếp tục phiên tạm dừng gần nhất trong cuộc trò chuyện mới."));
+        entries.Add("Chat.ResultsTitle", new(
+            English: "Command results",
+            Italian: "Esiti dei comandi",
+            French: "Résultats des commandes",
+            German: "Befehlsergebnisse",
+            Spanish: "Resultados de comandos",
+            Vietnamese: "Kết quả lệnh"));
+        entries.Add("Chat.ResultsEmpty", new(
+            English: "No command results in this chat yet.",
+            Italian: "Questa chat non ha ancora esiti da mostrare.",
+            French: "Ce chat ne contient encore aucun résultat.",
+            German: "In diesem Chat gibt es noch keine Ergebnisse.",
+            Spanish: "Este chat aún no tiene resultados.",
+            Vietnamese: "Cuộc trò chuyện này chưa có kết quả lệnh."));
+        entries.Add("Chat.ResultsHelp", new(
+            English: "Enter a result number to see its output.",
+            Italian: "Digita il numero di un esito per vederne l’output.",
+            French: "Saisissez le numéro d’un résultat pour voir sa sortie.",
+            German: "Gib eine Ergebnisnummer ein, um die Ausgabe zu sehen.",
+            Spanish: "Escribe el número de un resultado para ver su salida.",
+            Vietnamese: "Nhập số của kết quả để xem đầu ra."));
+        entries.Add("Chat.ResultsSelection", new(
+            English: "Use /results to see which result numbers you can open.",
+            Italian: "Usa /results per vedere i numeri degli esiti disponibili.",
+            French: "Utilisez /results pour voir les numéros disponibles.",
+            German: "Mit /results siehst du die verfügbaren Ergebnisnummern.",
+            Spanish: "Usa /results para ver los números de resultados disponibles.",
+            Vietnamese: "Dùng /results để xem các số kết quả có thể mở."));
         entries.Add("Chat.Goal", new(
             English: "Goal · {0}",
             Italian: "Obiettivo · {0}",
@@ -40,6 +110,13 @@ internal static partial class UiTextCatalog
             German: "Gib /goal und dein Ziel ein. Mit /done schließt du es ab.",
             Spanish: "Escribe /goal seguido de tu objetivo. Termina con /done.",
             Vietnamese: "Nhập /goal và mục tiêu. Dùng /done khi hoàn thành."));
+        entries.Add("Chat.GoalDecision", new(
+            English: "Goal “{0}” · Result: {1}\nUse /done to close this goal, or type your next request to continue from this result.",
+            Italian: "Obiettivo «{0}» · Risultato: {1}\nScrivi /done per chiudere l’obiettivo, oppure dimmi come proseguire da questo risultato.",
+            French: "Objectif « {0} » · Résultat : {1}\nSaisissez /done pour clore cet objectif, ou indiquez comment poursuivre à partir de ce résultat.",
+            German: "Ziel „{0}“ · Ergebnis: {1}\nSchließe das Ziel mit /done ab oder gib ein, wie du mit diesem Ergebnis weiterarbeiten möchtest.",
+            Spanish: "Objetivo «{0}» · Resultado: {1}\nEscribe /done para cerrar el objetivo o indica cómo continuar a partir de este resultado.",
+            Vietnamese: "Mục tiêu “{0}” · Kết quả: {1}\nNhập /done để kết thúc mục tiêu hoặc cho biết bạn muốn tiếp tục thế nào từ kết quả này."));
         entries.Add("Chat.GoalDone", new(
             English: "Goal closed. You can keep chatting.",
             Italian: "Obiettivo chiuso. Puoi continuare la chat.",
@@ -261,13 +338,9 @@ internal static partial class UiTextCatalog
             German: "Die Anfrage überschreitet den verfügbaren Kontext. Kürzen Sie sie, nutzen Sie /clear oder entfernen Sie Notizen mit /forget; der Chat bleibt geöffnet.",
             Spanish: "La solicitud supera el contexto disponible. Acórtala, usa /clear o elimina notas con /forget; el chat sigue abierto.",
             Vietnamese: "Yêu cầu vượt quá ngữ cảnh hiện có. Hãy rút ngắn, dùng /clear hoặc xóa ghi chú bằng /forget; cuộc trò chuyện vẫn mở."));
-        entries.Add("Chat.Exit", new(
-            English: "Chat closed.",
-            Italian: "Chat chiusa.",
-            French: "Chat fermé.",
-            German: "Chat geschlossen.",
-            Spanish: "Chat cerrado.",
-            Vietnamese: "Đã đóng chat."));
+        entries.Add("Chat.NoCommands", new(
+            "No commands ran.", "Nessun comando eseguito.", "Aucune commande exécutée.",
+            "Kein Befehl ausgeführt.", "No se ejecutó ningún comando.", "Không có lệnh nào được chạy."));
         entries.Add("Chat.Hint", new(
             English: "Commands: /run <command>, /exit, /clear, /costs, /status",
             Italian: "Comandi: /run <comando>, /exit, /clear, /costs, /status",
@@ -457,6 +530,55 @@ internal static partial class UiTextCatalog
             German: "Verbindung in {0} ms bestätigt.",
             Spanish: "Conexión confirmada en {0} ms.",
             Vietnamese: "Kết nối thành công trong {0} ms."));
+        entries.Add("Chat.CurrentDirectory", new(
+            English: "Working directory · {0}",
+            Italian: "Cartella di lavoro · {0}",
+            French: "Dossier de travail · {0}",
+            German: "Arbeitsordner · {0}",
+            Spanish: "Directorio de trabajo · {0}",
+            Vietnamese: "Thư mục làm việc · {0}"));
+        entries.Add("Chat.DirectoryUnavailable", new(
+            English: "Can't open this directory: {0}",
+            Italian: "Impossibile aprire la cartella: {0}",
+            French: "Impossible d’ouvrir ce dossier : {0}",
+            German: "Ordner lässt sich nicht öffnen: {0}",
+            Spanish: "No se puede abrir el directorio: {0}",
+            Vietnamese: "Không mở được thư mục: {0}"));
+        entries.Add("Chat.DirectoryHelp", new(
+            English: "Show the current folder or change it with /cd <path>.",
+            Italian: "Mostra la cartella attuale o cambiala con /cd <percorso>.",
+            French: "Affichez le dossier courant ou changez-le avec /cd <chemin>.",
+            German: "Zeige den aktuellen Ordner oder wechsle mit /cd <Pfad>.",
+            Spanish: "Muestra el directorio actual o cámbialo con /cd <ruta>.",
+            Vietnamese: "Xem thư mục hiện tại hoặc đổi bằng /cd <đường dẫn>."));
+        entries.Add("Chat.ModeHelp", new(
+            English: "/mode ask or /mode auto applies to this chat. Add default to save it for future chats.",
+            Italian: "Usa /mode ask o /mode auto per questa chat. Aggiungi default per salvare la scelta per le prossime.",
+            French: "/mode ask ou /mode auto s’applique à cette discussion. Ajoutez default pour les prochaines.",
+            German: "/mode ask oder /mode auto gilt für diesen Chat. Mit default speicherst du die Auswahl für künftige Chats.",
+            Spanish: "Usa /mode ask o /mode auto para este chat. Añade default para guardar la opción para futuros chats.",
+            Vietnamese: "Dùng /mode ask hoặc /mode auto cho cuộc trò chuyện này. Thêm default để lưu cho các lần sau."));
+        entries.Add("Chat.ModeAsk", new(
+            English: "Ask every time",
+            Italian: "Chiedi sempre",
+            French: "Toujours demander",
+            German: "Immer fragen",
+            Spanish: "Preguntar siempre",
+            Vietnamese: "Luôn hỏi"));
+        entries.Add("Chat.ModeAuto", new(
+            English: "Automatic · 5 s",
+            Italian: "Automatico · 5 s",
+            French: "Automatique · 5 s",
+            German: "Automatisch · 5 s",
+            Spanish: "Automático · 5 s",
+            Vietnamese: "Tự động · 5 s"));
+        entries.Add("Chat.SessionMode", new(
+            English: "This chat · {0}",
+            Italian: "Questa chat · {0}",
+            French: "Cette discussion · {0}",
+            German: "Dieser Chat · {0}",
+            Spanish: "Este chat · {0}",
+            Vietnamese: "Cuộc trò chuyện này · {0}"));
         entries.Add("Test.Title", new(
             English: "AI connection test",
             Italian: "Test connessione AI",

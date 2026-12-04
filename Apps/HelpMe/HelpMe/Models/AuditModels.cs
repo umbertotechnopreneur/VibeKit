@@ -45,3 +45,6 @@ public sealed record ActivityAuditRecord(
     string ActivityType,
     string Outcome,
     string PayloadJson);
+
+/// <summary>Counts commands that finished and commands that the user declined or interrupted in one session.</summary>
+public sealed record SessionCommandCounts(long Executed, long Cancelled);

@@ -4,7 +4,7 @@
 
 # Latest completed task
 
-HelpMe now shows the active platform and shell throughout chat, keeps a goal across turns, and remembers command confirmation preferences. Home, first-run setup, and settings share clearer keyboard navigation and layouts for standard terminal sizes.
+Open a question and keep talking in the same terminal. Review and explain commands, edit failed attempts, or move interactive commands to your terminal. Quiet commands report elapsed and idle time. Suspend the chat and resume its context later. Browse recent command results in an open list and inspect stdout and stderr for each entry.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

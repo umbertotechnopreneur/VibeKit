@@ -97,13 +97,16 @@ public sealed partial class AiConversationWorkflow
         if (memory.ShowSessionSummaryDuringWork || force || IsContextWarning(snapshot))
         {
             _shell.RenderRuntimeStatus(snapshot);
-            memory.SummaryRenderedSinceLastResult = true;
+        }
+        else
+        {
+            _shell.UpdatePromptStatus(snapshot);
         }
     }
 
     /// <summary>Combines local context with the session ledger, including failed calls and risk reviews.</summary>
     private async Task<ShellRuntimeStatus> CreateSessionSnapshotAsync(
-        string sessionId, ConversationState memory, AppSettings settings, CancellationToken cancellationToken)
+        string sessionId, ConversationState memory, AppSettings settings, CancellationToken cancellationToken, bool closing = false)
     {
         if (memory.SessionShell is { } shell) settings = settings with { CommandShell = shell };
         var accounting = await _database.GetSessionAccountingAsync(sessionId, cancellationToken).ConfigureAwait(false);
@@ -121,6 +124,8 @@ public sealed partial class AiConversationWorkflow
             SessionOutputTokens = accounting.Usage.OutputTokens,
             HasSessionUsage = true,
             Goal = memory.Goal,
+            WorkingDirectory = settings.WorkingDirectory,
+            ExecutionMode = memory.ExecutionMode,
             ConversationMode = memory.PromptId switch
             {
                 "diagnose-system" => ConversationDisplayMode.Diagnose,
@@ -128,6 +133,12 @@ public sealed partial class AiConversationWorkflow
                 _ => ConversationDisplayMode.Chat
             }
         };
+
+        if (closing)
+        {
+            var counts = await _database.GetSessionCommandCountsAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            return status with { FinalCommands = counts };
+        }
 
         if (!CommandShellResolver.CanGenerate(settings.CommandShell)) return status;
         var context = await _openAi.EstimateContextAsync(
@@ -162,22 +173,17 @@ public sealed partial class AiConversationWorkflow
     /// <summary>Reads final totals with a short deadline without hiding the original flow failure.</summary>
     private async Task RenderFinalSnapshotAsync(string sessionId, ConversationState memory, AppSettings settings)
     {
-        if (memory.SummaryRenderedSinceLastResult)
-        {
-            return;
-        }
-
         ShellRuntimeStatus snapshot;
         using var finalRead = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
-            snapshot = await CreateSessionSnapshotAsync(sessionId, memory, settings, finalRead.Token).ConfigureAwait(false);
+            snapshot = await CreateSessionSnapshotAsync(sessionId, memory, settings, finalRead.Token, closing: true).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             _logger.LogWarning("Final session snapshot unavailable. ErrorType={ErrorType}", exception.GetType().Name);
             _shell.RenderWarning(_text.Text("Chat.SessionSummaryUnavailable"));
-            snapshot = ShellRuntimeStatus.FromSettings(settings) with { SessionCostKnown = false };
+            return;
         }
 
         _shell.RenderRuntimeStatus(snapshot);

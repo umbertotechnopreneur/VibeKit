@@ -1,0 +1,50 @@
+name: Retain CI artifacts
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      policy_sha:
+        description: Full VibeKit commit SHA pinned in the caller's uses entry
+        type: string
+        required: true
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: retain-actions-artifacts-${{ github.repository_id }}
+  cancel-in-progress: false
+
+jobs:
+  retain:
+    if: github.repository_owner == 'umbertotechnopreneur'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      POLICY_SHA: ${{ inputs.policy_sha || (github.repository == 'umbertotechnopreneur/VibeKit' && github.sha) || '' }}
+    steps:
+      - name: Require an immutable VibeKit commit
+        shell: bash
+        run: |
+          if [[ ! "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The artifact policy requires a full VibeKit commit SHA."
+            exit 1
+          fi
+
+      - name: Check out the pinned retention script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: umbertotechnopreneur/VibeKit
+          ref: ${{ env.POLICY_SHA }}
+          sparse-checkout: /.github/maintenance/prune_actions_artifacts.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Remove superseded CI artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/maintenance/prune_actions_artifacts.py --repo "$GITHUB_REPOSITORY" --apply

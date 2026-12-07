@@ -48,6 +48,9 @@ New-Item -ItemType Directory -Path $outPath,$objPath,(Join-Path $outPath 'Shader
 $env:INCLUDE = @((Join-Path $msvcPath 'include'), (Join-Path $sdk "Include\$sdkVersion\ucrt"), (Join-Path $sdk "Include\$sdkVersion\shared"), (Join-Path $sdk "Include\$sdkVersion\um"), (Join-Path $sdk "Include\$sdkVersion\winrt"), (Join-Path $sdk "Include\$sdkVersion\cppwinrt")) -join ';'
 $env:LIB = @((Join-Path $msvcPath "lib\$Architecture"), (Join-Path $sdk "Lib\$sdkVersion\ucrt\$Architecture"), (Join-Path $sdk "Lib\$sdkVersion\um\$Architecture")) -join ';'
 Write-Host "Building Ripple with MSVC $msvcPath and Windows SDK $sdkVersion"
+Write-Host 'Checking dedicated and shared GPU memory admission boundaries'
+& $compiler /nologo /std:c++20 /EHsc /W4 /Zs (Join-Path $projectRoot 'tests\GpuMemoryChecks.cpp')
+if ($LASTEXITCODE -ne 0) { throw 'GPU memory policy checks failed.' }
 $shaderSource = Join-Path $projectRoot 'Shaders\Ripple.hlsl'
 & $shaderCompiler /nologo /T vs_5_0 /E VSMain /O3 /Fo (Join-Path $outPath 'Shaders\RippleVS.cso') $shaderSource
 if ($LASTEXITCODE -ne 0) { throw 'Vertex shader compilation failed.' }

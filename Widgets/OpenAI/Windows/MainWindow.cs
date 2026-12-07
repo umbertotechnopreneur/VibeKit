@@ -19,7 +19,6 @@ namespace OpenAIUsage.Windows;
 public sealed partial class MainWindow : Window
 {
     private const string StartupTaskId = "OpenAIUsageStartup";
-    private const string UsageUrl = "https://chatgpt.com/settings/usage";
     private const string ProjectUrl = "https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/OpenAI";
     private const string ManifestoUrl = "https://umbertogiacobbi.biz/vibeware/manifesto";
     private static readonly int[] WindowOpacityOptions = [25, 50, 75, 100];
@@ -53,7 +52,7 @@ public sealed partial class MainWindow : Window
             Diagnostics.Record("settings.failed", error.Message);
         }
         settings = editableSettings.Settings;
-        detailsOpen = true;
+        detailsOpen = !settings.CompactMode;
         settingsError = editableSettings.RecoveryMessage;
         settingsWriter = new SettingsSaveQueue(storage.SaveSettings);
         settingsWriter.Saved += error => DispatcherQueue.TryEnqueue(() =>
@@ -90,7 +89,7 @@ public sealed partial class MainWindow : Window
         root.Children.Add(widgetBody);
         root.KeyDown += (_, args) =>
         {
-            if (args.Key != global::Windows.System.VirtualKey.Escape || !detailsOpen) return;
+            if (args.Key != global::Windows.System.VirtualKey.Escape || widgetMenu.IsOpen || !detailsOpen) return;
             args.Handled = true;
             SetDetailsOpen(false);
             menuButton.Focus(FocusState.Programmatic);
@@ -102,9 +101,11 @@ public sealed partial class MainWindow : Window
         root.Loaded+=async(_,_)=>
         {
             root.XamlRoot.Changed += (_, _) => QueueLayout();
+            RestoreWindowPlacement();
             double dpi = root.XamlRoot.RasterizationScale;
             int workWidth = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea.Width;
-            AppWindow.ResizeClient(new(Math.Min(workWidth - 16, (int)(1240 * dpi)), AppWindow.ClientSize.Height));
+            if (settings.WindowPlacement is null)
+                AppWindow.ResizeClient(new(Math.Min(workWidth - 16, (int)(1240 * dpi)), AppWindow.ClientSize.Height));
             ApplySize();
             try { ApplyOpacity(settings.WindowOpacityPercent); }
             catch (Win32Exception error) { Diagnostics.Record("window.opacity.failed", error.Message); }
@@ -115,6 +116,12 @@ public sealed partial class MainWindow : Window
             catch(Exception error) { Diagnostics.Record("tray.unavailable",error.Message); }
             ApplyTaskbarVisibility();
             RestorePreferredDock();
+            trackingPlacement = true;
+            AppWindow.Changed += (_, args) =>
+            {
+                if ((args.DidPositionChange || args.DidSizeChange) && trackingPlacement && !IsDocked && AppWindow.IsVisible)
+                    SaveWindowPlacement();
+            };
             clock.Start(); refresh.Start(); await RefreshAsync();
             QueueLayout();
         };

@@ -8,27 +8,59 @@ public sealed partial class MainWindow
 {
     private DesktopAppBar? desktopAppBar;
     private RectInt32? floatingBounds, dockBounds;
-    private bool? dockedBottom;
+    private string? dockedEdge;
     private string? dockError;
+    private bool trackingPlacement;
 
-    private bool IsDocked => dockedBottom.HasValue;
-    private bool DockedAtBottom => dockedBottom == true;
+    private void RestoreWindowPlacement()
+    {
+        if (settings.WindowPlacement is not { Width: > 0, Height: > 0 } saved) return;
+        var displays = WindowDisplays.GetAll();
+        var display = displays.FirstOrDefault(item => string.Equals(item.Id, saved.MonitorId, StringComparison.OrdinalIgnoreCase));
+        bool fallback = display is null;
+        display ??= displays.FirstOrDefault(item => item.Primary) ?? displays.FirstOrDefault();
+        if (display is null) return;
+        AppWindow.MoveAndResize(WindowDisplays.Restore(saved, display, fallback));
+        if (fallback) SaveWindowPlacement();
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var display = WindowDisplays.ForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (display is null) return;
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (size.Width <= 0 || size.Height <= 0) return;
+        var placement = new WindowPlacement(display.Id, position.X - display.WorkArea.X,
+            position.Y - display.WorkArea.Y, size.Width, size.Height);
+        if (placement == settings.WindowPlacement) return;
+        var next = settings.Copy();
+        next.WindowPlacement = placement;
+        settings = next;
+        settingsWriter.Queue(next);
+    }
+
+    private bool IsDocked => dockedEdge is not null;
+    private bool DockedVertically => dockedEdge is "left" or "right";
 
     private void RestorePreferredDock()
     {
-        if (!IsDocked && dockError is null && settings.DockPosition is "top" or "bottom")
-            DockWidget(settings.DockPosition == "bottom");
+        if (!IsDocked && dockError is null && settings.DockPosition is "top" or "bottom" or "left" or "right")
+            DockWidget(settings.DockPosition);
     }
 
-    private void DockWidget(bool bottom)
+    private void DockWidget(string edge)
     {
-        if (closed || exitPending || !root.IsLoaded || dockedBottom == bottom) return;
+        if (closed || exitPending || !root.IsLoaded || dockedEdge == edge) return;
         dockError = null;
+        bool wasTracking = trackingPlacement;
+        trackingPlacement = false;
         try
         {
             desktopAppBar ??= new DesktopAppBar(WinRT.Interop.WindowNative.GetWindowHandle(this), DispatcherQueue, QueueLayout);
             if (!IsDocked)
             {
+                SaveWindowPlacement();
                 if (!desktopAppBar.TryGetMonitorBounds(out _))
                 {
                     DockFailed("Windows could not find a display for the docked widget.");
@@ -37,27 +69,32 @@ public sealed partial class MainWindow
                 var position = AppWindow.Position;
                 var size = AppWindow.Size;
                 floatingBounds = new RectInt32(position.X, position.Y, size.Width, size.Height);
-                if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsResizable = false;
+                if (AppWindow.Presenter is OverlappedPresenter presenter)
+                {
+                    presenter.IsResizable = false;
+                    presenter.SetBorderAndTitleBar(false, false);
+                }
             }
-            dockedBottom = bottom;
+            dockedEdge = edge;
+            dockBounds = null;
             FitWindow();
         }
         catch (Win32Exception error)
         {
             DockFailed(error.Message);
         }
+        finally { trackingPlacement = wasTracking; }
         if (IsDocked)
         {
-            string edge = bottom ? "bottom" : "top";
             if (settings.DockPosition != edge) UpdateSettings(next => next.DockPosition = edge);
         }
         RefreshMenuState();
         UpdateMenuStatus();
     }
 
-    private bool ApplyDockBounds(int outerHeight)
+    private bool ApplyDockBounds(int thickness)
     {
-        if (!desktopAppBar!.TryReserve(DockedAtBottom, outerHeight, out var bounds))
+        if (!desktopAppBar!.TryReserve(dockedEdge!, thickness, out var bounds))
         {
             DockFailed("Windows could not reserve space for the widget.");
             return false;
@@ -68,6 +105,7 @@ public sealed partial class MainWindow
             return false;
         }
         dockBounds = bounds;
+        ApplyDockWindowShape(bounds.Width, bounds.Height);
         return true;
     }
 
@@ -75,6 +113,7 @@ public sealed partial class MainWindow
     {
         LeaveDock();
         dockError = null;
+        SaveWindowPlacement();
         if (settings.DockPosition is not null) UpdateSettings(next => next.DockPosition = null);
         RefreshMenuState();
         UpdateMenuStatus();
@@ -83,10 +122,17 @@ public sealed partial class MainWindow
     private void LeaveDock()
     {
         if (!IsDocked) return;
+        bool wasTracking = trackingPlacement;
+        trackingPlacement = false;
         desktopAppBar!.Release();
-        dockedBottom = null;
+        dockedEdge = null;
         dockBounds = null;
-        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsResizable = true;
+        ClearDockWindowShape();
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.SetBorderAndTitleBar(true, false);
+            presenter.IsResizable = true;
+        }
         ApplyTopmost();
         if (floatingBounds is { } bounds)
         {
@@ -98,6 +144,7 @@ public sealed partial class MainWindow
             AppWindow.MoveAndResize(bounds);
         }
         floatingBounds = null;
+        trackingPlacement = wasTracking;
         RequestWidgetFit();
     }
 

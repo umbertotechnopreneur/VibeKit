@@ -11,6 +11,7 @@ from pathlib import Path
 import tarfile
 import time
 import uuid
+import zipfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,30 @@ NAMESPACE = uuid.UUID("34f37e7d-a149-49e7-9aec-fef01c53a769")
 
 def identity(prefix, value):
     return prefix + hashlib.sha256(value.encode()).hexdigest()[:24]
+
+
+def windows_files(payload):
+    return sorted(p for p in payload.rglob("*") if p.is_file() and p.suffix.lower() != ".pdb")
+
+
+def portable_zip(payload, output):
+    files = {p.relative_to(payload).as_posix(): p for p in windows_files(payload)}
+    required = {"OpenAIUsage.Windows.exe", "OpenAIUsage.Windows.dll", "OpenAIUsage.Windows.runtimeconfig.json",
+                "OpenAIUsage.Windows.pri", "App.xbf"}
+    missing = required - files.keys()
+    if missing:
+        raise ValueError(f"Incomplete Windows publish: {sorted(missing)}")
+    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, source in files.items():
+            archive.write(source, name)
+    with zipfile.ZipFile(output) as archive:
+        if sorted(archive.namelist()) != sorted(files):
+            raise ValueError("ZIP contents differ from the Windows publish")
+        for name, source in files.items():
+            with archive.open(name) as entry, source.open("rb") as original:
+                if hashlib.file_digest(entry, "sha256").digest() != hashlib.file_digest(original, "sha256").digest():
+                    raise ValueError(f"ZIP file differs from publish: {name}")
+    return len(files)
 
 
 def wix_source(payload, output, architecture="x64"):
@@ -51,7 +76,7 @@ def wix_source(payload, output, architecture="x64"):
     programs = child(local, "Directory", Id="UserPrograms", Name="Programs")
     install = child(programs, "Directory", Id="INSTALLFOLDER", Name="OpenAI Usage")
     dirs = {".": install}
-    files = sorted(p for p in payload.rglob("*") if p.is_file() and p.suffix.lower() != ".pdb")
+    files = windows_files(payload)
     component_ids = []
     exe_file = None
     for file in files:
@@ -138,12 +163,12 @@ def deb_package(payload, output):
     files["usr/share/applications/biz.umbertogiacobbi.OpenAIUsage.desktop"] = (desktop.encode(), 0o644)
     files["usr/share/icons/hicolor/512x512/apps/biz.umbertogiacobbi.OpenAIUsage.png"] = ((ROOT/"Branding/app-icon-512.png").read_bytes(), 0o644)
     files["usr/share/doc/openai-usage/README.md"] = ((ROOT / "README.md").read_bytes(), 0o644)
-    files["usr/share/doc/openai-usage/copyright"] = (b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: OpenAI Usage\n\nFiles: *\nCopyright: 2026 Umberto Giacobbi\nLicense: Proprietary\n Private local build. Third-party components retain their own licenses;\n see /usr/lib/openai-usage/licenses.\n", 0o644)
+    files["usr/share/doc/openai-usage/copyright"] = (b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: OpenAI Usage\n\nFiles: *\nCopyright: 2026 Umberto Giacobbi\nLicense: Proprietary\n Third-party components retain their own licenses;\n see /usr/lib/openai-usage/licenses.\n", 0o644)
     installed_size = sum(len(data) for data, _ in files.values())//1024+1
     control = f"""Package: openai-usage
 Version: {VERSION}-1
 Architecture: amd64
-Maintainer: OpenAI Usage local builds <noreply@example.invalid>
+Maintainer: Umberto Giacobbi <12001165+umbertotechnopreneur@users.noreply.github.com>
 Section: utils
 Priority: optional
 Installed-Size: {installed_size}
@@ -216,13 +241,15 @@ def verify_deb(path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["wix", "deb", "verify-deb"])
+    parser.add_argument("command", choices=["wix", "zip", "deb", "verify-deb"])
     parser.add_argument("payload", type=Path)
     parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--architecture", choices=("x64", "arm64"), default="x64")
     args = parser.parse_args()
     if args.command == "verify-deb":
         print(json.dumps(verify_deb(args.payload)))
+    elif args.command == "zip":
+        print(f"Portable Windows ZIP: {portable_zip(args.payload.resolve(), args.output)} files verified")
     elif args.command == "wix":
         print(f"Windows installer source: {wix_source(args.payload.resolve(), args.output, args.architecture)} files")
     else:

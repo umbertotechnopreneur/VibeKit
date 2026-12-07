@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace VibeKit.StudioControls.Core;
@@ -61,31 +62,40 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
 
     private async Task<StudioStatus> ChangeRecordingAsync(bool start, CancellationToken token)
     {
-        JsonElement response = await CallAsync(start ? "StartRecord" : "StopRecord", null, token).ConfigureAwait(false);
+        if (!start)
+        {
+            long dispatched = Stopwatch.GetTimestamp();
+            var reply = await CallAsync("StopRecord", null, token).ConfigureAwait(false);
+            double replyMs = Stopwatch.GetElapsedTime(dispatched).TotalMilliseconds;
+            string path = JsonRead.String(reply, "outputPath");
+            // The StopRecord reply is authoritative. Optional status reads can take seconds;
+            // leave scene and audio refresh to the next poll instead of delaying the receipt.
+            lastStatus = lastStatus with { IsRecording = false, IsPaused = false, Timecode = "",
+                IsFresh = false, ConnectionAvailable = true, UnavailableControls = [], ActionWarnings = [], OutputPath = null, ActionSucceeded = false };
+            return lastStatus with { ActionSucceeded = true, OutputPath = string.IsNullOrWhiteSpace(path) ? null : path,
+                StopReplyMilliseconds = replyMs };
+        }
+
+        await CallAsync("StartRecord", null, token).ConfigureAwait(false);
         var warnings = new List<string>();
         bool transportFailed = false;
-        if (start)
+        try
         {
-            try
-            {
-                JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
-                if (JsonRead.String(scene, "currentProgramSceneName") == "Intro")
-                    await CallAsync("TriggerMediaInputAction", new
-                    {
-                        inputName = catalog.IntroSoundSource,
-                        mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"
-                    }, token).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (IsStatusFailure(exception))
-            {
-                transportFailed = exception is ObsConnectionException or OperationCanceledException;
-                warnings.Add("Recording started; the optional intro sound could not be restarted.");
-            }
+            JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
+            if (JsonRead.String(scene, "currentProgramSceneName") == "Intro")
+                await CallAsync("TriggerMediaInputAction", new
+                {
+                    inputName = catalog.IntroSoundSource,
+                    mediaAction = "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"
+                }, token).ConfigureAwait(false);
         }
-        string? outputPath = start ? null : JsonRead.String(response, "outputPath");
-        return await AfterActionAsync(start ? "Start recording" : "Stop recording",
-            state => state with { IsRecording = start, IsPaused = false }, token,
-            warnings, string.IsNullOrWhiteSpace(outputPath) ? null : outputPath, transportFailed).ConfigureAwait(false);
+        catch (Exception exception) when (IsStatusFailure(exception))
+        {
+            transportFailed = exception is ObsConnectionException or OperationCanceledException;
+            warnings.Add("Recording started; the optional intro sound could not be restarted.");
+        }
+        return await AfterActionAsync("Start recording", state => state with { IsRecording = true, IsPaused = false },
+            token, warnings, skipRefresh: transportFailed).ConfigureAwait(false);
     }
 
     public Task<StudioStatus> SetPausedAsync(bool paused, CancellationToken cancellationToken = default) => RunAsync(async token =>
@@ -212,7 +222,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
     {
         JsonElement recording = await CallAsync("GetRecordStatus", null, token).ConfigureAwait(false);
         JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
-        var warnings = new List<string>();
+        var unavailable = new List<string>();
         bool connected = true;
         var status = new StudioStatus
         {
@@ -228,7 +238,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             catch (Exception exception) when (IsStatusFailure(exception))
             {
                 if (exception is ObsConnectionException or OperationCanceledException) connected = false;
-                warnings.Add($"{label} unavailable.");
+                unavailable.Add(label);
             }
         }
         await OptionalAsync("Background blur", async () =>
@@ -267,7 +277,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
                 double strength = JsonRead.Number(settings, "lab_strength", Math.Round(JsonRead.Number(settings, "opacity", .25) * 100));
                 vignettes[definition.Key] = new VignetteState(JsonRead.Boolean(settings, "lab_enabled", true), Math.Clamp(strength, 0, 100));
             }).ConfigureAwait(false);
-        status = status with { ConnectionAvailable = connected, Warnings = warnings.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
+        status = status with { ConnectionAvailable = connected, UnavailableControls = unavailable.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
         lastStatus = status;
         return status;
     }
@@ -287,12 +297,13 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             {
                 IsFresh = false,
                 ConnectionAvailable = exception is not (ObsConnectionException or OperationCanceledException),
-                Warnings = [$"{action} succeeded; current status could not be refreshed."]
+                UnavailableControls = [],
+                ActionWarnings = [$"{action} succeeded; current status could not be refreshed."]
             };
         }
         // Saved paths belong to this result, never to a later unrelated action.
         lastStatus = status with { OutputPath = null, ActionSucceeded = false };
-        return status with { ActionSucceeded = true, OutputPath = outputPath, Warnings = [.. status.Warnings, .. warnings ?? []] };
+        return status with { ActionSucceeded = true, OutputPath = outputPath, ActionWarnings = [.. status.ActionWarnings, .. warnings ?? []] };
     }
 
     private sealed record ComparisonItem(JsonElement Item, int Left, int Right);

@@ -168,21 +168,11 @@ def workflow_details(owner, parent, identifier=None, *, duplicate=False):
         target.update()
         duration = target.get_value_as_int() or None
         if original is None or duplicate:
-            # The library persists new workflows (and any copied steps) as a single edit.
-            source = (
-                dict(original, targetSeconds=duration)
-                if duplicate
-                else {"targetSeconds": duration, "steps": []}
-            )
-            created = owner.library.create_workflow(value, source)
+            created = owner.library.create_workflow(value, original if duplicate else None, target_seconds=duration)
             owner.current = owner.library.project["workflows"].index(created)
             owner.selected = None
         else:
-            current = next(
-                flow for flow in owner.library.project["workflows"] if flow["id"] == identifier
-            )
-            current.update(name=value, targetSeconds=duration)
-            owner.library.save()
+            owner.library.rename_workflow(identifier, value, target_seconds=duration)
 
     def refresh():
         owner.refresh()

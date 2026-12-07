@@ -22,6 +22,7 @@ public sealed partial class MainWindow
     private Module[] modules = [];
     private bool layoutQueued;
     private bool fitHeight = true;
+    private bool autoSizing;
     private SizeInt32? requestedSize;
     private SizeInt32? expandedSize;
 
@@ -36,7 +37,7 @@ public sealed partial class MainWindow
             new(CreditPercentageTile.FieldKey, CreditPercentageTile.FieldLabel,
                 CreditPercentageTile.FieldDescription, creditPercentage, creditPercentage),
             new("estimate", "Time to run out", "Estimated time until the selected quota runs out at your observed usage rate.", forecastLink, forecast),
-            new("vouchers", "Available vouchers", "Vouchers you can use now for a manual quota reset. Click the count for their expiration dates.", vouchersButton, vouchers),
+            new("vouchers", "Available vouchers", "Vouchers you can use now for a manual quota reset.", vouchersButton, vouchers),
             new("first-reset", "Next voucher expiry", "When the next available voucher with a reported date expires. A dash means no date is available.", voucherExpiry, voucherExpiry),
             new("clock", "Auto reset clock", "Alternates between a countdown and the date when the selected quota renews automatically.", countdownLink, resetClock),
             new("five-hour", "5-hour allowance", "Percentage remaining in the five-hour quota.", fiveHour, fiveHour, true),
@@ -54,6 +55,7 @@ public sealed partial class MainWindow
         layout.Children.Add(strip);
         layoutView.Child = layout;
         viewport.Content = layoutView;
+        viewport.IsHitTestVisible = false;
         viewport.ViewChanged += (_, _) => QueueLayout();
         widgetBody.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -141,9 +143,13 @@ public sealed partial class MainWindow
             }
             maxWidth = Math.Max(1, monitor.Width - frameWidth);
             maxHeight = Math.Max(1, monitor.Height - frameHeight);
-            dockClientWidth = Math.Clamp((dockBounds?.Width ?? monitor.Width) - frameWidth, 1, maxWidth);
+            dockClientWidth = DockedVertically
+                ? Math.Clamp((int)Math.Ceiling(340 * dpi), 1, maxWidth)
+                : Math.Clamp((dockBounds?.Width ?? monitor.Width) - frameWidth, 1, maxWidth);
         }
-        bool compact = IsCompact;
+        bool compact = IsCompact && !DockedVertically;
+        layoutView.VerticalAlignment = DockedVertically ? VerticalAlignment.Center : VerticalAlignment.Top;
+        viewport.VerticalContentAlignment = DockedVertically ? VerticalAlignment.Center : VerticalAlignment.Top;
         var restore = requestedSize;
         bool resizeHeight = fitHeight;
         requestedSize = null;
@@ -172,7 +178,7 @@ public sealed partial class MainWindow
             zoom = Math.Min(zoom, contentWidth / (gaps + minimumTileWidth));
 
         double width = contentWidth / zoom;
-        bool showSignal = !compact && tiles.Length > 0;
+        bool showSignal = !IsCompact && tiles.Length > 0;
         signalHousing.Visibility = showSignal ? Visibility.Visible : Visibility.Collapsed;
         signalHousing.Width = width + fixedWidth < 530 ? 30 : 44;
         double signalWidth = showSignal ? TileSpacing + signalHousing.Width : 0;
@@ -199,7 +205,20 @@ public sealed partial class MainWindow
         layout.Height = stripHeight;
         layoutView.Width = contentWidth;
         layoutView.Height = stripHeight * zoom;
+        if (DockedVertically)
+        {
+            int availableHeight = Math.Max(1, (dockBounds?.Height ?? maxHeight + frameHeight) - frameHeight);
+            layoutView.Height = Math.Min(layoutView.Height, Math.Max(1, availableHeight / dpi - insets));
+        }
         double widgetHeight = Math.Max(layoutView.Height, menuHeight) + insets;
+        if (autoSizing && !IsDocked && Math.Ceiling(widgetHeight * dpi) > maxHeight && clientWidth < maxWidth)
+        {
+            requestedSize = new SizeInt32(Math.Min(maxWidth, clientWidth + Math.Max(1, (int)Math.Ceiling(64 * dpi))), 0);
+            fitHeight = true;
+            FitWindow();
+            return;
+        }
+        autoSizing = false;
         int minHeight = Math.Min(maxHeight, (int)Math.Ceiling((menuHeight + insets) * dpi));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -210,8 +229,10 @@ public sealed partial class MainWindow
         }
         if (IsDocked)
         {
-            int height = Math.Clamp((int)Math.Ceiling(widgetHeight * dpi), minHeight, maxHeight);
-            if (ApplyDockBounds(height + frameHeight))
+            int thickness = DockedVertically
+                ? clientWidth + frameWidth
+                : Math.Clamp((int)Math.Ceiling(widgetHeight * dpi), minHeight, maxHeight) + frameHeight;
+            if (ApplyDockBounds(thickness))
             {
                 root.UpdateLayout();
                 UpdateDragRegions();
@@ -234,6 +255,21 @@ public sealed partial class MainWindow
             AppWindow.MoveAndResize(new(x, y, clientWidth + frameWidth, desiredHeight + frameHeight));
         root.UpdateLayout();
         UpdateDragRegions();
+    }
+
+    private void AutoSizeWidget()
+    {
+        if (IsDocked) return;
+        double dpi = root.XamlRoot.RasterizationScale;
+        var tiles = modules.Where(module => strip.Children.Contains(module.Element)).Select(module => module.Tile).ToArray();
+        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + TileSpacing + MenuButtonWidth;
+        double zoom = settings.BigSize ? 1 + LargerWidgetPercent / 100d : 1;
+        double contentWidth = IsCompact
+            ? tiles.Sum(tile => tile.MinimumTileWidth) + Math.Max(0, tiles.Length - 1) * TileSpacing
+            : (tiles.Length == 0 ? 0 : tiles.Max(tile => tile.PreferredWidth)) + 52;
+        int width = (int)Math.Ceiling(Math.Max(MinimumWidth, fixedWidth + contentWidth * zoom) * dpi);
+        autoSizing = true;
+        RequestWidgetFit(new SizeInt32(width, 0));
     }
 
     private static double[] FitCompactWidths(IWidgetTile[] tiles, double available)
@@ -269,7 +305,7 @@ public sealed partial class MainWindow
         double dpi = root.XamlRoot.RasterizationScale;
         int width = (int)Math.Round(root.ActualWidth * dpi), height = (int)Math.Round(root.ActualHeight * dpi);
         var caption = new List<RectInt32> { new(0, 0, width, height) };
-        var controls = strip.Children.OfType<FrameworkElement>().Append(menuButton).Append(signalHousing);
+        var controls = new[] { menuButton };
         foreach (var control in controls)
         {
             if (control.Visibility != Visibility.Visible) continue;
@@ -277,7 +313,6 @@ public sealed partial class MainWindow
             Exclude((int)Math.Floor(rect.Left * dpi), (int)Math.Floor(rect.Top * dpi),
                 (int)Math.Ceiling(rect.Right * dpi), (int)Math.Ceiling(rect.Bottom * dpi));
         }
-        if (viewport.ScrollableHeight > 0) Exclude(width - (int)Math.Ceiling(14 * dpi), 0, width, height);
         nonClientInput ??= InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
         nonClientInput.SetRegionRects(NonClientRegionKind.Caption, caption.ToArray());
 

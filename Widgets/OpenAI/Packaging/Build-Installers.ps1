@@ -1,7 +1,11 @@
 [CmdletBinding()]
-param([psobject]$Imports)
+param(
+    [psobject]$Imports,
+    [ValidateSet('local','public')][string]$Channel = $(if ($env:GITHUB_ACTIONS -eq 'true') { 'public' } else { 'local' })
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Publish-Installer.ps1')
 $appVersion = ([xml](Get-Content -LiteralPath (Join-Path $projectRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 function Assert-VerifiedImport([string]$Root,[object[]]$Entries) {
     if (-not $Entries.Count) { throw 'The current preparation context has no import records.' }
@@ -20,9 +24,9 @@ if ($null -eq $Imports -or -not $Imports.Prepared -or $Imports.ProjectRoot -ne $
 }
 Assert-VerifiedImport $packageRoot @($Imports.Packages)
 Assert-VerifiedImport $toolRoot @($Imports.Tools)
-$run = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
-$installerRoot = Join-Path $projectRoot "artifacts\installers\$run"
-$payloadRoot = Join-Path $projectRoot "artifacts\packaging\$run"
+$payloadRoot = Join-Path $projectRoot ('artifacts/.packaging-' + [Guid]::NewGuid().ToString('N'))
+Assert-OpenAIArtifactPath $projectRoot $payloadRoot
+$installerRoot = Join-Path $payloadRoot 'installers'
 $windowsPayload = Join-Path $payloadRoot 'windows-x64'
 $linuxPayload = Join-Path $payloadRoot 'linux-amd64'
 New-Item -ItemType Directory -Path $installerRoot,$windowsPayload,(Join-Path $linuxPayload 'Linux') -Force | Out-Null
@@ -88,7 +92,7 @@ try {
     $compiledVersion = (Get-Item -LiteralPath (Join-Path $windowsPayload 'OpenAIUsage.Windows.dll')).VersionInfo.FileVersion
     if ($compiledVersion -ne "$appVersion.0") { throw "Stale Windows binary: $compiledVersion, expected $appVersion.0" }
     $developmentSigner = Join-Path $projectRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1'
-    & $developmentSigner -Path (Join-Path $windowsPayload 'OpenAIUsage.Windows.exe') -WhenConfigured
+    if ($Channel -eq 'local') { & $developmentSigner -Path (Join-Path $windowsPayload 'OpenAIUsage.Windows.exe') -Publisher 'CN=Umberto Giacobbi' }
     $wxs = Join-Path $payloadRoot 'OpenAIUsage.wxs'
     & python 'Packaging/package.py' wix $windowsPayload $wxs
     if ($LASTEXITCODE -ne 0) { throw 'WiX source generation failed.' }
@@ -98,12 +102,22 @@ try {
     & dotnet (Join-Path $toolRoot 'wix/tools/net6.0/any/wix.dll') build $wxs -arch x64 -o $msi -pdbtype none `
         -intermediatefolder (Join-Path $payloadRoot 'wix-intermediate') -ext $uiExtension -ext $netfxExtension
     if ($LASTEXITCODE -ne 0) { throw 'Windows installer compilation or validation failed.' }
-    & $developmentSigner -Path $msi -WhenConfigured
+    if ($Channel -eq 'local') { & $developmentSigner -Path $msi -Publisher 'CN=Umberto Giacobbi' }
     & (Join-Path $PSScriptRoot 'Verify-WindowsRequirement.ps1') -PackagePath $msi
     $deb = Join-Path $installerRoot "openai-usage_$appVersion-1_amd64.deb"
     & python 'Packaging/package.py' deb $linuxPayload $deb
     if ($LASTEXITCODE -ne 0) { throw 'Ubuntu package construction or verification failed.' }
-    $manifest = @($msi,$deb) | ForEach-Object {
+    $candidates = @($msi, $deb)
+    if ($Channel -eq 'public') {
+        $zip = Join-Path $installerRoot "OpenAIUsage-$appVersion-windows-x64-portable.zip"
+        & python Packaging/package.py zip $windowsPayload $zip
+        if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP creation or verification failed.' }
+        $candidates += $zip
+    }
+    $published = foreach ($candidate in $candidates) {
+        Publish-OpenAIInstaller $projectRoot $candidate $Channel
+    }
+    $manifest = $published | ForEach-Object {
         [pscustomobject]@{
             file = [IO.Path]::GetFileName($_)
             path = [IO.Path]::GetRelativePath($projectRoot, $_)
@@ -115,5 +129,6 @@ try {
 }
 finally {
     Pop-Location
-    # Preserve all generated files and imported dependencies for manual cleanup.
+    Assert-OpenAIArtifactPath $projectRoot $payloadRoot
+    Remove-Item -LiteralPath $payloadRoot -Recurse -Force
 }

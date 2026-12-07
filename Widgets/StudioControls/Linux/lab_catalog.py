@@ -1,15 +1,19 @@
-"""Shared OBS source names and artwork geometry in the 2560×1440 design space."""
+"""GTK and the offline scene generator read the same catalog that the .NET core embeds."""
 
-CANVAS = (2560, 1440)
-FULL_FRAME = (0, 0, *CANVAS)
-OUTRO_CAMERA_RECT = (112, 350, 1464, 824)
-COMPARISON_RECTS = ((80, 330, 1160, 900), (1320, 330, 1160, 900))
+import json
+from pathlib import Path
 
-CARD_SOURCES = (
-    ("Intro artwork", "Intro-card.png"),
-    ("Thank you artwork", "Thank-you-card.png"),
-    ("Chapter artwork", "Chapter-card.png"),
-    ("Privacy artwork", "Privacy-card.png"),
-    ("Comparison frame", "Compare-frame.png"),
-    ("CRT title overlay", "CRT-overlay.png"),
+CATALOG = json.loads(
+    (Path(__file__).resolve().parents[1] / "Shared/scene-catalog.json").read_text(encoding="utf-8")
 )
+CANVAS = CATALOG["canvasWidth"], CATALOG["canvasHeight"]
+FULL_FRAME = (0, 0, *CANVAS)
+
+
+def _rectangle(bounds):
+    return tuple(bounds[key] for key in ("x", "y", "width", "height"))
+
+
+OUTRO_CAMERA_RECT = _rectangle(CATALOG["outroCameraBounds"])
+COMPARISON_RECTS = tuple(_rectangle(bounds) for bounds in CATALOG["comparisonBounds"])
+CARD_SOURCES = tuple((card["sourceName"], card["fileName"]) for card in CATALOG["cardSources"])

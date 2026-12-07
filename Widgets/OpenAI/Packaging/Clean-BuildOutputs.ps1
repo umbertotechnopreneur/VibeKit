@@ -1,6 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
     [switch]$KeepDeliverables,
+    [switch]$KeepInstallerDirectory,
     [switch]$KeepDebugDeliverables
 )
 
@@ -74,7 +75,7 @@ foreach ($name in $retainedInstallerNames) {
     [void]$retainedNames.Add($name)
 }
 
-if ((Test-Path -LiteralPath $artifactsPath) -and -not ($KeepDeliverables -or $KeepDebugDeliverables)) {
+if ((Test-Path -LiteralPath $artifactsPath) -and -not ($KeepDeliverables -or $KeepInstallerDirectory -or $KeepDebugDeliverables)) {
     $targets.Add((Assert-OutputPath $artifactsPath))
 }
 elseif (Test-Path -LiteralPath $artifactsPath) {
@@ -84,9 +85,15 @@ elseif (Test-Path -LiteralPath $artifactsPath) {
         if ($KeepDebugDeliverables -and $child.PSIsContainer -and $child.Name -in @('windows-x64', 'linux')) {
             continue
         }
+        if ($KeepInstallerDirectory -and $child.Name -ieq 'installers' -and $child.PSIsContainer) {
+            continue
+        }
         if ($KeepDeliverables -and $child.Name -ieq 'installers' -and $child.PSIsContainer) {
             foreach ($installerChild in Get-ChildItem -LiteralPath $installerPath -Force) {
                 [void](Assert-OutputPath $installerChild.FullName)
+                if ($installerChild.PSIsContainer -and $installerChild.Name -in @('local', 'public')) {
+                    continue
+                }
                 if ($installerChild.PSIsContainer -or -not $retainedNames.Contains($installerChild.Name)) {
                     $targets.Add($installerChild.FullName)
                 }

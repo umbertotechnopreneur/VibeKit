@@ -23,7 +23,7 @@
     {"name":"Hardware Demo","title":"Hardware Demo","description":"Screen, webcam and workbench"},
     {"name":"On the Table","title":"On the Table","description":"Workbench with you in the corner"},
     {"name":"Thank you","title":"Thank you","description":"You, project links and credits"},
-    {"name":"Privacy","title":"Pause / privacy","description":"Screen hidden; audio stays as set"}
+    {"name":"Privacy","title":"Hide video","description":"Screen hidden · audio stays as set"}
   ],
   "cardSources": [
     {"sourceName":"Intro artwork","fileName":"Intro-card.png"},

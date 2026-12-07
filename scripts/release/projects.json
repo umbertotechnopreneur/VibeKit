@@ -10,21 +10,9 @@
       {
         "artifact": "desktop-ripple-windows-x64",
         "file": "WaterRipple-{version}-windows-x64.msi"
-      },
-      {
-        "artifact": "desktop-ripple-windows-x64",
-        "file": "WaterRipple-{version}-windows-x64-portable.zip"
-      },
-      {
-        "artifact": "desktop-ripple-windows-arm64",
-        "file": "WaterRipple-{version}-windows-arm64.msi"
-      },
-      {
-        "artifact": "desktop-ripple-windows-arm64",
-        "file": "WaterRipple-{version}-windows-arm64-portable.zip"
       }
     ],
-    "version_file": "Widgets/WaterRipple/WaterRipple.csproj",
+    "version_file": "Widgets/Nostalgia/WaterRipple/WaterRipple.csproj",
     "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
     "windows_framework": "Microsoft.NETCore.App"
   },
@@ -174,21 +162,9 @@
       {
         "artifact": "retro-terminal-windows-x64",
         "file": "RetroTerminal-{version}-windows-x64.msi"
-      },
-      {
-        "artifact": "retro-terminal-windows-x64",
-        "file": "RetroTerminal-{version}-windows-x64-portable.zip"
-      },
-      {
-        "artifact": "retro-terminal-windows-arm64",
-        "file": "RetroTerminal-{version}-windows-arm64.msi"
-      },
-      {
-        "artifact": "retro-terminal-windows-arm64",
-        "file": "RetroTerminal-{version}-windows-arm64-portable.zip"
       }
     ],
-    "version_file": "Widgets/RetroTerminal/Windows/Studio/RetroStudio.csproj",
+    "version_file": "Widgets/Nostalgia/RetroTerminal/Windows/Studio/RetroStudio.csproj",
     "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
     "windows_framework": "Microsoft.NETCore.App"
   },
@@ -293,21 +269,9 @@
       {
         "artifact": "vignette-windows-x64",
         "file": "Vignette-{version}-windows-x64.msi"
-      },
-      {
-        "artifact": "vignette-windows-x64",
-        "file": "Vignette-{version}-windows-x64-portable.zip"
-      },
-      {
-        "artifact": "vignette-windows-arm64",
-        "file": "Vignette-{version}-windows-arm64.msi"
-      },
-      {
-        "artifact": "vignette-windows-arm64",
-        "file": "Vignette-{version}-windows-arm64-portable.zip"
       }
     ],
-    "version_file": "Widgets/Vignette/Windows/Vignette.csproj",
+    "version_file": "Widgets/Nostalgia/Vignette/Windows/Vignette.csproj",
     "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
     "windows_framework": "Microsoft.WindowsDesktop.App"
   },
@@ -362,6 +326,44 @@
     ],
     "version_file": "Apps/WorkTrail/WorkTrail/build-version.json",
     "version_pattern": "\"semVer\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"",
+    "windows_framework": "Microsoft.NETCore.App"
+  },
+  "crt-degauss": {
+    "workflow": "ci-native-effect.yml",
+    "inputs": {
+      "widget": "CrtDegauss"
+    },
+    "assets": [
+      {
+        "artifact": "CrtDegauss-windows-x64",
+        "file": "CrtDegauss-{version}-windows-x64.msi"
+      },
+      {
+        "artifact": "CrtDegauss-linux",
+        "file": "vibeware-crt-degauss_*_all.deb"
+      }
+    ],
+    "version_file": "Widgets/Nostalgia/CrtDegauss/Windows/CrtDegauss.csproj",
+    "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
+    "windows_framework": "Microsoft.NETCore.App"
+  },
+  "retro-sound": {
+    "workflow": "ci-native-effect.yml",
+    "inputs": {
+      "widget": "RetroSound"
+    },
+    "assets": [
+      {
+        "artifact": "RetroSound-windows-x64",
+        "file": "RetroSound-{version}-windows-x64.msi"
+      },
+      {
+        "artifact": "RetroSound-linux",
+        "file": "vibeware-retro-sound_*_amd64.deb"
+      }
+    ],
+    "version_file": "Widgets/Nostalgia/RetroSound/Windows/RetroSound.csproj",
+    "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
     "windows_framework": "Microsoft.NETCore.App"
   }
 }

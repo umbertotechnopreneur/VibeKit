@@ -39,10 +39,19 @@ class ProjectSelectionTests(unittest.TestCase):
         self.assertEqual(select_paths([".github/workflows/widget-releases.yml"]),
                          ["openai-usage", "desktop-ripple", "retro-terminal", "vignette"])
 
+    def test_vignette_isolated_selection(self):
+        self.assertEqual(select_paths(["Widgets/Nostalgia/Vignette/Tests/gradient-checks.mjs"]), ["vignette"])
+        self.assertEqual(select_paths([".github/workflows/ci-vignette.yml"]), ["vignette"])
+
     def test_studio_controls_isolated_selection(self):
         self.assertEqual(select_paths(["Widgets/StudioControls/Windows/MainWindow.cs"]), ["studio-controls"])
         self.assertEqual(select_paths(["Widgets/StudioControls/Linux/controlli-brio.py"]), ["studio-controls"])
         self.assertEqual(select_paths([".github/workflows/ci-studio-controls.yml"]), ["studio-controls"])
+
+    def test_studio_controls_shared_tray_files(self):
+        for name in ("WidgetTrayIcon.cs", "WidgetTrayMenu.cs", "DesktopEffectStop.cs"):
+            with self.subTest(name=name):
+                self.assertIn("studio-controls", select_paths([f"Widgets/Shared/{name}"]))
 
     def test_complete_push_and_cross_app_move(self):
         original = Path.cwd()
@@ -69,8 +78,11 @@ class ProjectSelectionTests(unittest.TestCase):
                 Path("Apps/VoiceDucker").mkdir()
                 git("mv", "Apps/WorkTrail/source.cs", "Apps/VoiceDucker/source.cs")
                 git("-c", "user.name=CI", "-c", "user.email=ci@example.test", "commit", "-qm", "move")
-                self.assertEqual(changed_projects(head, "HEAD", "push"), ["voiceducker", "worktrail"])
+                moved = git("rev-parse", "HEAD")
+                self.assertEqual(changed_projects(head, moved, "push"), ["voiceducker", "worktrail"])
                 self.assertEqual(changed_projects("0" * 40, "HEAD", "push"), list(PROJECTS))
+                commit("Widgets/Nostalgia/Vignette/Windows/source.cpp")
+                self.assertEqual(changed_projects(moved, "HEAD", "pull_request"), ["vignette"])
                 with patch("sys.stderr"):
                     self.assertEqual(changed_projects("missing-base", "HEAD", "push"), list(PROJECTS))
             finally:

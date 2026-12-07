@@ -28,5 +28,5 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual(select_paths(["scripts/release/release.py"]), [])
         self.assertEqual(set(select_paths([".github/workflows/package-missing.yml"])), {"ghostty-shaders", "worktrail"})
         self.assertEqual(select_paths(["Apps/RepoRadar/build.ps1"]), ["reporadar"])
-        self.assertEqual(select_paths(["Widgets/Vignette/Linux/build-package.py"]), ["vignette"])
+        self.assertEqual(select_paths(["Widgets/Nostalgia/Vignette/Linux/build-package.py"]), ["vignette"])
         self.assertIn("vignette", select_paths(["Widgets/Shared/WindowsSignIn.cs"]))

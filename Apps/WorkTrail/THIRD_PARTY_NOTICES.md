@@ -1,3 +1,7 @@
+> **File name:** `THIRD_PARTY_NOTICES.md`<br>
+> **Full path:** `E:\vibekit\Apps\WorkTrail\THIRD_PARTY_NOTICES.md`<br>
+> **Path relative to the VibeKit repository root:** `Apps/WorkTrail/THIRD_PARTY_NOTICES.md`
+
 # Third-Party Notices
 
 TrackMeUp's project-authored software and documentation are governed by the
@@ -16,12 +20,24 @@ tracked `.csproj` files and distributed world-clock data/media assets.
 
 ## Summary
 
-- Runtime dependencies: 20 unique packages.
+- Runtime dependencies: 21 unique packages.
 - Test-only dependencies: 4 unique packages.
 - Open-source licenses observed: `MIT` and `Apache-2.0`, plus the separately recorded Creative Commons/public-domain asset terms.
 - Additional Microsoft package terms observed: `Microsoft.WindowsAppSDK`, `Microsoft.Windows.SDK.BuildTools`.
 
 ## Runtime Dependencies
+
+[Noda Time 3.3.7](https://www.nuget.org/packages/NodaTime/3.3.7) provides
+time-zone calculations using TZDB 2026f and CLDR 49 Windows mappings. It is
+distributed under [Apache-2.0](https://licenses.nuget.org/Apache-2.0).
+Time-zone updates require updating this package; they do not arrive through
+Windows time-zone updates.
+The original package was downloaded from
+`https://api.nuget.org/v3-flatcontainer/nodatime/3.3.7/nodatime.3.3.7.nupkg`
+with SHA-256 `19A0721939061E86911C01EFB044A148D5AD40558FE46FE5FD02BF5BAF81D243`.
+On 2026-12-04 Microsoft Defender custom-scanned the archive and its extracted
+contents using `Start-MpScan -ScanType CustomScan -ScanPath <path>`; both scans
+completed without detected threats.
 
 Added on 2026-10-22: [Microsoft.Graphics.Win2D 1.4.0](https://www.nuget.org/packages/Microsoft.Graphics.Win2D/1.4.0)
 provides the launcher's animated watercolor saturation. The NuGet binary is covered by
@@ -172,3 +188,7 @@ media while preserving the separate license scope of each category.
 - The three `Lucene.Net*` packages publish an embedded `LICENSE.txt`; this inventory resolves them as `Apache-2.0` from that bundled file.
 - `Microsoft.WindowsAppSDK` publishes a bundled `license.txt` with Microsoft software license terms, not an OSS SPDX expression.
 - `Microsoft.Windows.SDK.BuildTools` does not publish an SPDX license expression in NuGet metadata; this inventory links the package's official Windows SDK license URL.
+
+> **File name:** `THIRD_PARTY_NOTICES.md`<br>
+> **Full path:** `E:\vibekit\Apps\WorkTrail\THIRD_PARTY_NOTICES.md`<br>
+> **Path relative to the VibeKit repository root:** `Apps/WorkTrail/THIRD_PARTY_NOTICES.md`

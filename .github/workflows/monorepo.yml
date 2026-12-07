@@ -52,7 +52,6 @@ on:
           - retro-sound
           - studio-controls
           - reporadar
-          - vignette
 
 permissions:
   contents: read
@@ -178,11 +177,6 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'reporadar')
     uses: ./.github/workflows/ci-reporadar.yml
-
-  vignette:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'vignette')
-    uses: ./.github/workflows/ci-vignette.yml
 
   required:
     name: VibeKit CI required

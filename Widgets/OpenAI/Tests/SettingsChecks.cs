@@ -9,18 +9,37 @@ internal static class SettingsChecks
         var old = storage.LoadSettings();
         check(old.LabelPosition == "above" && old.ShowAvailableResets && old.ShowCredits && old.ShowEstimatedTime &&
             old.AlertSound && old.CreditsAlertThreshold is null, "Existing settings receive compatible presentation defaults");
-        check(old.DockPosition is null, "Existing profiles open as a floating widget");
+        check(old.DockPosition is null && old.WindowPlacement is null && !old.CompactMode, "Existing profiles retain their floating, expanded defaults");
         storage.SaveSettings(new WidgetSettings
         {
             TimeZoneId = "UTC", LabelPosition = "hidden", ShowAvailableResets = false, ShowEstimatedTime = false,
-            AlertSound = false, CreditsAlertThreshold = 0, DockPosition = "bottom",
+            AlertSound = false, CreditsAlertThreshold = 0, DockPosition = "bottom", CompactMode = true,
+            WindowPlacement = new("monitor-fixture", 30, 45, 800, 150),
             HiddenFields = ["credits-percentage"], FieldOrder = ["credits-percentage", "credits"]
         });
         var savedPreferences = storage.LoadSettings();
         check(savedPreferences.LabelPosition == "hidden" && !savedPreferences.ShowAvailableResets && savedPreferences.ShowCredits &&
             !savedPreferences.ShowEstimatedTime && !savedPreferences.AlertSound && savedPreferences.CreditsAlertThreshold == 0,
             "Independent metrics, hidden labels and the optional credits threshold persist");
-        check(savedPreferences.Copy().DockPosition == "bottom", "Docking survives persistence and editing");
+        check(savedPreferences.Copy().DockPosition == "bottom" && savedPreferences.CompactMode &&
+            savedPreferences.WindowPlacement == new WindowPlacement("monitor-fixture", 30, 45, 800, 150),
+            "Dock edge, compact mode and monitor-relative placement survive persistence and editing");
+        var placement = savedPreferences.WindowPlacement!;
+        check(placement.Fit(-1920, -1200, 1920, 1200, false) == (-1890, -1155, 800, 150),
+            "Restoring uses coordinates relative to a monitor with a negative origin");
+        check(placement.Fit(0, 0, 640, 100, false) == (0, 0, 640, 100),
+            "A smaller work area contains the entire restored widget");
+        check(placement.Fit(100, 200, 1920, 1080, true) == (124, 224, 800, 150),
+            "A missing display falls back near the upper-left of the available work area");
+        check((placement with { X = int.MaxValue, Y = int.MinValue }).Fit(-1000, 0, 1200, 800, false)
+            == (-600, 0, 800, 150), "Extreme saved offsets are clamped without integer overflow");
+        foreach (string edge in new[] { "top", "bottom", "left", "right" })
+        {
+            var edgeSettings = savedPreferences.Copy();
+            edgeSettings.DockPosition = edge;
+            storage.SaveSettings(edgeSettings);
+            check(storage.LoadSettings().DockPosition == edge, $"Dock edge {edge} survives persistence");
+        }
         check(savedPreferences.ShowCredits && savedPreferences.HiddenFields.SequenceEqual(["credits-percentage"]) &&
             savedPreferences.FieldOrder.SequenceEqual(["credits-percentage", "credits"]),
             "Credits percentage visibility and order persist independently of the balance");

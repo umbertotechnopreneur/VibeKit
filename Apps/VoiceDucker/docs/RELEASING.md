@@ -1,3 +1,7 @@
+> **File name** `RELEASING.md`<br>
+> **Full path** `E:\vibekit\Apps\VoiceDucker\docs\RELEASING.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/VoiceDucker/docs/RELEASING.md`
+
 # Releasing VoiceDucker
 
 The current public portable version is **0.2.0**, with tag **v0.2.0-stable**.
@@ -6,10 +10,13 @@ portable release as a downgrade over an existing development MSIX.
 
 ## Build and package
 
-On Windows with the .NET 10 SDK and Windows SDK tools:
+On Windows with the .NET 10 SDK, Windows SDK tools and Python, run these commands
+from `Apps/VoiceDucker`:
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Architecture x64 -Configuration Release
+dotnet tool install --tool-path artifacts/tools/wix-5.0.2 wix --version 5.0.2
+pwsh -NoProfile -File scripts/package-msi.ps1 -WixPath artifacts/tools/wix-5.0.2/wix.exe
 pwsh -NoProfile -File scripts/package-portable.ps1 -Runtime win-x64
 pwsh -NoProfile -File scripts/build.ps1 -Architecture ARM64 -Configuration Release
 pwsh -NoProfile -File scripts/package-portable.ps1 -Runtime win-arm64
@@ -117,3 +124,7 @@ in Windows Sandbox; keep microphone input disabled during this packaging check.
 
 References: [submission](https://learn.microsoft.com/en-us/windows/package-manager/package/repository)
 and [archive manifest schema](https://github.com/microsoft/winget-pkgs/blob/master/doc/manifest/schema/1.12.0/installer.md).
+
+> **File name** `RELEASING.md`<br>
+> **Full path** `E:\vibekit\Apps\VoiceDucker\docs\RELEASING.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/VoiceDucker/docs/RELEASING.md`

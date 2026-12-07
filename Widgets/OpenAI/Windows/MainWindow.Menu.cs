@@ -13,9 +13,12 @@ public sealed partial class MainWindow
     private readonly List<(FontIcon Icon, uint Light, uint Dark)> menuIcons = [];
     private readonly Flyout widgetMenu = new() { ShouldConstrainToRootBounds = false };
     private readonly StackPanel commands = new() { Spacing = 2, Width = 218 };
-    private readonly StackPanel dockCommands = new() { Spacing = 2, Width = 218, Visibility = Visibility.Collapsed };
+    private readonly Expander dockSection = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 36, Padding = new(8, 4, 8, 4) };
+    private readonly TextBlock dockStatus = Text("", 12);
+    private readonly Dictionary<string, RadioButton> dockChoices = [];
     private readonly TextBlock menuWarning = Text("", 12);
-    private Button menuButton = null!, pinCommand = null!, undockCommand = null!;
+    private Button menuButton = null!, pinCommand = null!, undockCommand = null!, autoSizeCommand = null!;
     private ToggleSwitch compactMode = null!;
     private TextBlock pinCaption = null!;
     private FontIcon pinIcon = null!;
@@ -33,7 +36,7 @@ public sealed partial class MainWindow
         menuButton.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetAutomationId(menuButton, "WidgetMenu");
         menuButton.Flyout = widgetMenu;
-        widgetMenu.Content = new Grid { Children = { commands, dockCommands } };
+        widgetMenu.Content = commands;
 
         pinIcon = MenuIcon("\uE718", 0x9A5104, 0xFFBB67);
         pinCaption = Text("Pin on top", 14);
@@ -54,22 +57,25 @@ public sealed partial class MainWindow
         };
         var compactRow = MenuRow(MenuIcon("\uE8A9", 0x5C41A3, 0xC7AAFF), Text("Compact mode", 14), compactMode);
         compactRow.Padding = new(8, 0, 8, 0);
+        compactRow.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        foreach (var child in compactRow.Children)
+            if (child != compactMode) child.IsHitTestVisible = false;
+        compactRow.Tapped += (_, args) =>
+        {
+            if (ReferenceEquals(args.OriginalSource, compactRow)) compactMode.IsOn = !compactMode.IsOn;
+        };
         commands.Children.Add(compactRow);
 
-        var anchor = MenuCommand("Dock", MenuIcon("\uE8A7", 0x08726A, 0x68DBC4), () => ShowDockMenu(true),
-            closeMenu: false, trailing: new FontIcon { Glyph = "\uE76C", FontSize = 12, Foreground = SecondaryText });
-        commands.Children.Add(anchor);
+        BuildDockSection();
+        commands.Children.Add(dockSection);
+        autoSizeCommand = MenuCommand("Auto size", MenuIcon("\uE740", 0x2167A5, 0x8CCCFF), AutoSizeWidget);
+        commands.Children.Add(autoSizeCommand);
         commands.Children.Add(MenuCommand("Settings", MenuIcon("\uE713", 0x2167A5, 0x8CCCFF), () => _ = ShowSettingsAsync()));
+        commands.Children.Add(MenuSeparator());
         commands.Children.Add(MenuCommand("About", MenuIcon("\uE946", 0x496F21, 0xAFDC78), () => _ = ShowAboutAsync()));
         commands.Children.Add(MenuCommand("VibeWare", MenuIcon("\uE8A1", 0x984479, 0xF3A6D8), () => OpenLink(ManifestoUrl)));
+        commands.Children.Add(MenuSeparator());
         commands.Children.Add(MenuCommand("Exit", MenuIcon("\uE8BB", 0xA9313B, 0xFF8F98), ExitApplication));
-
-        var back = MenuCommand("Back", MenuIcon("\uE72B", 0x49627D, 0xB0C7E3), () => ShowDockMenu(false), closeMenu: false);
-        dockCommands.Children.Add(back);
-        dockCommands.Children.Add(MenuCommand("Top", MenuIcon("\uE74A", 0x2167A5, 0x8CCCFF), () => DockWidget(bottom: false)));
-        dockCommands.Children.Add(MenuCommand("Bottom", MenuIcon("\uE74B", 0x5C41A3, 0xC7AAFF), () => DockWidget(bottom: true)));
-        undockCommand = MenuCommand("Undock", MenuIcon("\uE77A", 0x984479, 0xF3A6D8), UndockWidget);
-        dockCommands.Children.Add(undockCommand);
 
         menuWarning.Foreground = WarningText;
         menuWarning.Margin = new(8, 4, 8, 0);
@@ -80,17 +86,49 @@ public sealed partial class MainWindow
             RefreshMenuState();
             UpdateMenuStatus();
         };
-        widgetMenu.Closed += (_, _) => ShowDockMenu(false, focus: false);
+        widgetMenu.Closed += (_, _) => dockSection.IsExpanded = false;
         ApplyMenuTheme(root.RequestedTheme == ElementTheme.Dark);
+    }
 
-        void ShowDockMenu(bool show, bool focus = true)
+    private void BuildDockSection()
+    {
+        dockStatus.Foreground = SecondaryText;
+        dockStatus.VerticalAlignment = VerticalAlignment.Center;
+        dockSection.Header = MenuRow(MenuIcon("\uE8A7", 0x08726A, 0x68DBC4), Text("Dock", 14), dockStatus);
+        AutomationProperties.SetAutomationId(dockSection, "DockSection");
+        var grid = new Grid { ColumnSpacing = 4 };
+        for (int i = 0; i < 2; i++) grid.ColumnDefinitions.Add(new());
+        for (int i = 0; i < 3; i++) grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        AddEdge("top", "Top", 0, 0);
+        AddEdge("bottom", "Bottom", 0, 1);
+        AddEdge("left", "Left", 1, 0);
+        AddEdge("right", "Right", 1, 1);
+        undockCommand = MenuCommand("Undock", MenuIcon("\uE77A", 0x984479, 0xF3A6D8), UndockWidget);
+        Grid.SetRow(undockCommand, 2);
+        Grid.SetColumnSpan(undockCommand, 2);
+        grid.Children.Add(undockCommand);
+        dockSection.Content = grid;
+
+        void AddEdge(string edge, string label, int row, int column)
         {
-            commands.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-            dockCommands.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (focus && Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(show ? dockCommands : commands) is Control first)
-                first.Focus(FocusState.Programmatic);
+            var choice = new RadioButton { Content = label, GroupName = "DockEdge", MinWidth = 0,
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetAutomationId(choice, "Dock" + label);
+            choice.Checked += (_, _) =>
+            {
+                if (syncingMenu || dockedEdge == edge) return;
+                widgetMenu.Hide();
+                DockWidget(edge);
+                RefreshMenuState();
+            };
+            Grid.SetRow(choice, row);
+            Grid.SetColumn(choice, column);
+            grid.Children.Add(choice);
+            dockChoices.Add(edge, choice);
         }
     }
+
+    private static Border MenuSeparator() => new() { Height = 1, Margin = new(8, 5, 8, 5), Background = SecondaryText, Opacity = .25 };
 
     private FontIcon MenuIcon(string glyph, uint light, uint dark)
     {
@@ -106,17 +144,16 @@ public sealed partial class MainWindow
             icon.Foreground = new SolidColorBrush(Rgb(dark ? darkColor : light));
     }
 
-    private Button MenuCommand(string label, FontIcon icon, Action action, TextBlock? caption = null,
-        bool closeMenu = true, FrameworkElement? trailing = null)
+    private Button MenuCommand(string label, FontIcon icon, Action action, TextBlock? caption = null)
     {
-        var button = Button(MenuRow(icon, caption ?? Text(label, 14), trailing), label);
+        var button = Button(MenuRow(icon, caption ?? Text(label, 14), null), label);
         ToolTipService.SetToolTip(button, null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new(8, 0, 8, 0);
         button.Click += (_, _) =>
         {
-            if (closeMenu) widgetMenu.Hide();
+            widgetMenu.Hide();
             action();
         };
         return button;
@@ -145,15 +182,24 @@ public sealed partial class MainWindow
         if (compactMode is null) return;
         syncingMenu = true;
         compactMode.IsOn = IsCompact;
+        foreach (var (edge, choice) in dockChoices)
+            choice.IsChecked = edge == dockedEdge;
         syncingMenu = false;
         pinCaption.Text = settings.AlwaysOnTop ? "Unpin" : "Pin on top";
         pinIcon.Glyph = settings.AlwaysOnTop ? "\uE77A" : "\uE718";
         AutomationProperties.SetName(pinCommand, pinCaption.Text);
-        pinCommand.IsEnabled = !IsDocked;
-        undockCommand.IsEnabled = IsDocked;
-        pinCommand.Opacity = IsDocked ? .5 : 1;
-        undockCommand.Opacity = IsDocked ? 1 : .5;
-        widgetMenu.Placement = DockedAtBottom ? FlyoutPlacementMode.Top : FlyoutPlacementMode.Bottom;
+        pinCommand.Visibility = IsDocked ? Visibility.Collapsed : Visibility.Visible;
+        undockCommand.Visibility = IsDocked ? Visibility.Visible : Visibility.Collapsed;
+        dockStatus.Text = dockedEdge is null ? "Floating" : (string)dockChoices[dockedEdge].Content;
+        AutomationProperties.SetName(dockSection, $"Dock, {dockStatus.Text}");
+        autoSizeCommand.Visibility = IsDocked ? Visibility.Collapsed : Visibility.Visible;
+        widgetMenu.Placement = dockedEdge switch
+        {
+            "bottom" => FlyoutPlacementMode.TopEdgeAlignedRight,
+            "left" => FlyoutPlacementMode.RightEdgeAlignedTop,
+            "right" => FlyoutPlacementMode.LeftEdgeAlignedTop,
+            _ => FlyoutPlacementMode.BottomEdgeAlignedRight
+        };
     }
 
     private void UpdateMenuStatus()

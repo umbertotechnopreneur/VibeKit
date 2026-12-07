@@ -11,7 +11,7 @@ namespace OpenAIUsage.Windows;
 
 public sealed partial class MainWindow
 {
-    private readonly WrappingPanel strip = new(TileSpacing);
+    private readonly WrappingPanel strip = new(TileSpacing, centerRows: true);
     private readonly FlipTile remaining = new("Allowance remaining", 115, 20, SecondaryText, label: "Allowance left", showAccent: true, worn: true, compactAccent: true);
     private readonly FlipTile credits = new("Remaining Credits", 108, 20, SecondaryText, sizingCharacters: 7, worn: true);
     private readonly CreditPercentageTile creditPercentage = new(SecondaryText);
@@ -21,11 +21,10 @@ public sealed partial class MainWindow
     private readonly FlipTile resetClock = new("Auto reset clock", 403, 20, SecondaryText,
         sizingCharacters: "WEDNESDAY 00 SEPTEMBER 00".Length);
     private readonly Stopwatch clockCycle = new();
-    private readonly Button usageLink = Button("", "Open usage and resets in ChatGPT");
-    private readonly Button forecastLink = Button("", "Open usage and resets in ChatGPT");
-    private readonly Button vouchersButton = Button("", "Show voucher expiration dates");
-    private readonly TextBlock voucherExpirations = Text("", 14);
-    private readonly Button countdownLink = Button("", "Open usage and resets in ChatGPT");
+    private readonly Button usageLink = Button("", "Usage metric");
+    private readonly Button forecastLink = Button("", "Usage metric");
+    private readonly Button vouchersButton = Button("", "Vouchers available");
+    private readonly Button countdownLink = Button("", "Usage metric");
     private readonly HashSet<int> notifiedThresholds = [];
     private readonly HashSet<int> soundedThresholds = [];
     private string? alertWindow;
@@ -51,19 +50,8 @@ public sealed partial class MainWindow
         vouchersButton.MinHeight = 0;
         vouchersButton.MinWidth = 0;
         vouchersButton.VerticalAlignment = VerticalAlignment.Center;
-        vouchersButton.Flyout = new Flyout
-        {
-            Content = new StackPanel
-            {
-                MaxWidth = 340,
-                Spacing = 8,
-                Children =
-                {
-                    Text("Voucher expiration dates", 16, bold: true),
-                    new ScrollViewer { Content = voucherExpirations, MaxHeight = 220 }
-                }
-            }
-        };
+        vouchersButton.IsTabStop = false;
+        vouchersButton.IsHitTestVisible = false;
         return vouchersButton;
     }
 
@@ -74,7 +62,8 @@ public sealed partial class MainWindow
         link.MinHeight = 0;
         link.MinWidth = 0;
         link.VerticalAlignment = VerticalAlignment.Center;
-        link.Click += (_, _) => OpenLink(UsageUrl);
+        link.IsTabStop = false;
+        link.IsHitTestVisible = false;
         return link;
     }
 
@@ -94,14 +83,7 @@ public sealed partial class MainWindow
         string remainingDetail = $"Percentage available in the {SelectedQuotaName}: {allowance}. {state.ResetLabel}";
         DescribeMetric(usageLink, remainingDetail);
         DescribeMetric(forecastLink, $"Estimated time until the {SelectedQuotaName} runs out at your observed usage rate. {state.ForecastDetail}");
-        AutomationProperties.SetName(vouchersButton, $"Vouchers available to use now: {resetCount}. Show voucher expiration dates.");
-        voucherExpirations.Text = state.ResetVoucherCount switch
-        {
-            null => "Voucher balance unavailable.",
-            0 => "No vouchers are available.",
-            _ when state.ResetVoucherExpirations.Count == 0 => "Codex did not provide expiration dates.",
-            _ => string.Join(Environment.NewLine, state.ResetVoucherExpirations.Select((item, index) => $"Voucher {index + 1}: {item.Detail}"))
-        };
+        AutomationProperties.SetName(vouchersButton, $"Vouchers available to use now: {resetCount}.");
         decimal? percentage = CreditProgress.Percentage(state.CreditsBalance, settings.CreditsAlertThreshold);
         remaining.SetProgress(state.Remaining, ProgressColor(state.Remaining));
         creditPercentage.Set(percentage, animate);
@@ -140,7 +122,7 @@ public sealed partial class MainWindow
         if (ToolTipService.GetToolTip(element) as string == detail) return;
         ToolTipService.SetToolTip(element, detail);
         if (element is Button)
-            AutomationProperties.SetName(element, detail + " Open usage and resets in ChatGPT.");
+            AutomationProperties.SetName(element, detail);
         else
             AutomationProperties.SetHelpText(element, detail);
     }

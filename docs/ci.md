@@ -16,7 +16,6 @@ When started, `monorepo.yml` compares every commit in a push, or the pull reques
 | --- | --- |
 | `Apps/HelpMe/` | Quality, Windows/Linux build and tests, Debian packages |
 | `Apps/RepoRadar/` | Offline integration checks, Windows x64 and ARM64 MSIs and portable ZIPs, Debian amd64 package |
-| `Widgets/Vignette/` | Windows x64 and ARM64 MSIs and portable ZIPs, Linux checks and Debian package |
 | `Apps/MarkVibe/` | Quick checks on Windows and Linux |
 | `Apps/ThermalRight Panel/` | Windows builds and packages, Linux UI checks and Debian package |
 | `Apps/UlanziDeck/` | Rust tests, builds and packages for the existing target matrix |

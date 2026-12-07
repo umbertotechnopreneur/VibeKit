@@ -16,6 +16,8 @@ FIRST USE
    capture devices unassigned. Enable only the inputs you intend to use.
 5. Use Project & cards to prepare the introduction, credits and links. For
    native camera framing, explicitly refresh/select a camera and Open controls.
+6. Open Workflow to arrange scenes and set their durations. Choose Library to
+   select a project and workflow. Rehearse plays the sequence locally.
 
 The controller never starts OBS, recording or a recording resume automatically.
 Privacy hides video; audio stays under your explicit mute controls. Closing

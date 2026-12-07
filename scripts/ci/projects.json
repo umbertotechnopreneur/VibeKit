@@ -69,7 +69,6 @@
       "Widgets/Nostalgia/Launcher/",
       "Widgets/Nostalgia/Shared/",
       "Widgets/Nostalgia/build/",
-      "Widgets/Shared/",
       "Widgets/Shared/Build-WindowsMsi.ps1",
       "Widgets/Shared/DesktopEffectInterop.h",
       "Widgets/Shared/DiagnosticAboutActions.cs",
@@ -84,7 +83,10 @@
       "Widgets/Shared/WidgetFooter.cs",
       "Widgets/Shared/WindowsSignIn.cs",
       "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py"
+      "Widgets/Shared/package-portable.py",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs"
     ]
   },
   "retro-terminal": {
@@ -95,7 +97,6 @@
       "Widgets/Nostalgia/Launcher/",
       "Widgets/Nostalgia/Shared/",
       "Widgets/Nostalgia/build/",
-      "Widgets/Shared/",
       "Widgets/Shared/Build-WindowsMsi.ps1",
       "Widgets/Shared/DesktopEffectInterop.h",
       "Widgets/Shared/DiagnosticAboutActions.cs",
@@ -109,7 +110,69 @@
       "Widgets/Shared/WidgetFooter.cs",
       "Widgets/Shared/WindowsSignIn.cs",
       "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py"
+      "Widgets/Shared/package-portable.py",
+      "Widgets/Shared/WidgetAbout.cs",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs"
+    ]
+  },
+  "vignette": {
+    "path": "Widgets/Nostalgia/Vignette/",
+    "shared": [
+      "Widgets/Nostalgia/Directory.Build.props",
+      "Widgets/Nostalgia/Directory.Build.targets",
+      "Widgets/Nostalgia/Launcher/",
+      "Widgets/Nostalgia/Shared/",
+      "Widgets/Nostalgia/build/",
+      "Widgets/Shared/Build-WindowsMsi.ps1",
+      "Widgets/Shared/DisplayTarget.cs",
+      "Widgets/Shared/Linux/",
+      "Widgets/Shared/WindowsSignIn.cs",
+      "Widgets/Shared/create-widget-wix.py",
+      "Widgets/Shared/package-portable.py",
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "Widgets/Shared/WidgetAbout.cs",
+      "Widgets/Shared/DiagnosticAboutActions.cs",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs"
+    ]
+  },
+  "crt-degauss": {
+    "path": "Widgets/Nostalgia/CrtDegauss/",
+    "shared": [
+      "Widgets/Nostalgia/Directory.Build.props",
+      "Widgets/Nostalgia/Directory.Build.targets",
+      "Widgets/Nostalgia/Launcher/",
+      "Widgets/Nostalgia/Shared/",
+      "Widgets/Nostalgia/build/",
+      "Widgets/Shared/Build-WindowsMsi.ps1",
+      "Widgets/Shared/create-widget-wix.py",
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "Widgets/Shared/WidgetAbout.cs",
+      "Widgets/Shared/DiagnosticAboutActions.cs",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs"
+    ]
+  },
+  "retro-sound": {
+    "path": "Widgets/Nostalgia/RetroSound/",
+    "shared": [
+      "Widgets/Nostalgia/Directory.Build.props",
+      "Widgets/Nostalgia/Directory.Build.targets",
+      "Widgets/Nostalgia/Launcher/",
+      "Widgets/Nostalgia/Shared/",
+      "Widgets/Nostalgia/build/",
+      "Widgets/Shared/Build-WindowsMsi.ps1",
+      "Widgets/Shared/create-widget-wix.py",
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "Widgets/Shared/WidgetAbout.cs",
+      "Widgets/Shared/DiagnosticAboutActions.cs",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs"
     ]
   },
   "studio-controls": {
@@ -124,44 +187,5 @@
   "reporadar": {
     "path": "Apps/RepoRadar/",
     "shared": []
-  },
-  "vignette": {
-    "path": "Widgets/Nostalgia/Vignette/",
-    "shared": [
-      "Widgets/Nostalgia/Directory.Build.props",
-      "Widgets/Nostalgia/Directory.Build.targets",
-      "Widgets/Nostalgia/Launcher/",
-      "Widgets/Nostalgia/Shared/",
-      "Widgets/Nostalgia/build/",
-      "Widgets/Shared/",
-      "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/DisplayTarget.cs",
-      "Widgets/Shared/Linux/",
-      "Widgets/Shared/WindowsSignIn.cs",
-      "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py"
-    ]
-  },
-  "crt-degauss": {
-    "path": "Widgets/Nostalgia/CrtDegauss/",
-    "shared": [
-      "Widgets/Nostalgia/Directory.Build.props",
-      "Widgets/Nostalgia/Directory.Build.targets",
-      "Widgets/Nostalgia/Launcher/",
-      "Widgets/Nostalgia/Shared/",
-      "Widgets/Nostalgia/build/",
-      "Widgets/Shared/"
-    ]
-  },
-  "retro-sound": {
-    "path": "Widgets/Nostalgia/RetroSound/",
-    "shared": [
-      "Widgets/Nostalgia/Directory.Build.props",
-      "Widgets/Nostalgia/Directory.Build.targets",
-      "Widgets/Nostalgia/Launcher/",
-      "Widgets/Nostalgia/Shared/",
-      "Widgets/Nostalgia/build/",
-      "Widgets/Shared/"
-    ]
   }
 }

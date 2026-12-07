@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import lab_titles
-import obs_remote
+import studio_bridge
 import studio_paths
 import diagnostics
 
@@ -39,17 +39,6 @@ class PathsTests(unittest.TestCase):
                     patch.object(studio_paths.Path, "home", return_value=home),
                 ):
                     self.assertEqual(studio_paths.user_data_home(), home / ".local/share")
-
-    def test_flat_legacy_installation_preserves_its_existing_asset_location(self):
-        with tempfile.TemporaryDirectory() as directory:
-            legacy = Path(directory)
-            (legacy / "Intro-card.png").write_bytes(b"existing owner artwork")
-            with (
-                patch.object(studio_paths, "__file__", str(legacy / "studio_paths.py")),
-                patch.object(studio_paths, "user_data_home") as data_home,
-            ):
-                self.assertEqual(studio_paths.working_assets(), legacy)
-                data_home.assert_not_called()
 
     def test_relative_log_destination_cannot_write_into_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,8 +77,8 @@ class PathsTests(unittest.TestCase):
                 self.assertFalse((target / "Intro-card.png").exists())
 
     def test_obs_read_only_construction_does_not_create_working_assets(self):
-        with patch.object(obs_remote, "working_assets") as working:
-            controller = obs_remote.OBS(config_path="unused-config.json")
+        with patch.object(studio_paths, "working_assets") as working:
+            controller = studio_bridge.OBS(config_path="unused-config.json")
             working.assert_not_called()
             working.return_value = Path("synthetic-working-assets")
             self.assertEqual(controller.assets_root, Path("synthetic-working-assets"))

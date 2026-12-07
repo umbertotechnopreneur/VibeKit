@@ -29,7 +29,7 @@ internal sealed class DesktopAppBar : IDisposable
     private bool requested, queued, shellRestarted, disposed;
     private bool managesZOrder, floatingTopmost, fullscreen;
     private nint dockMonitor;
-    private (bool Bottom, RectInt32 Proposal, RectInt32 Approved)? reservation;
+    private (string Edge, RectInt32 Proposal, RectInt32 Approved)? reservation;
 
     public DesktopAppBar(nint hwnd, DispatcherQueue dispatcher, Action requestLayout)
     {
@@ -62,7 +62,7 @@ internal sealed class DesktopAppBar : IDisposable
         return bounds.Width > 0 && bounds.Height > 0;
     }
 
-    public bool TryReserve(bool bottom, int height, out RectInt32 bounds)
+    public bool TryReserve(string edge, int thickness, out RectInt32 bounds)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         requested = true;
@@ -85,26 +85,31 @@ internal sealed class DesktopAppBar : IDisposable
             }
         }
 
-        height = Math.Clamp(height, 1, monitor.Height);
-        int monitorBottom = monitor.Y + monitor.Height;
+        bool vertical = edge is "left" or "right";
+        thickness = Math.Clamp(thickness, 1, vertical ? monitor.Width : monitor.Height);
+        int monitorRight = monitor.X + monitor.Width, monitorBottom = monitor.Y + monitor.Height;
         var position = Data();
-        position.Edge = bottom ? 3u : 1u; // ABE_BOTTOM or ABE_TOP
+        position.Edge = edge switch { "left" => 0u, "top" => 1u, "right" => 2u, "bottom" => 3u,
+            _ => throw new ArgumentOutOfRangeException(nameof(edge)) };
         position.Bounds = new Rect
         {
-            Left = monitor.X,
-            Right = monitor.X + monitor.Width,
-            Top = bottom ? monitorBottom - height : monitor.Y,
-            Bottom = bottom ? monitorBottom : monitor.Y + height
+            Left = edge == "right" ? monitorRight - thickness : monitor.X,
+            Right = edge == "left" ? monitor.X + thickness : monitorRight,
+            Top = edge == "bottom" ? monitorBottom - thickness : monitor.Y,
+            Bottom = edge == "top" ? monitor.Y + thickness : monitorBottom
         };
         SHAppBarMessage(AppBarQueryPosition, ref position);
 
         // The Shell subtracts competing bars from the proposal without preserving its thickness.
-        if (bottom)
-            position.Bounds.Top = Math.Max(monitor.Y, position.Bounds.Bottom - height);
-        else
-            position.Bounds.Bottom = Math.Min(monitorBottom, position.Bounds.Top + height);
+        switch (edge)
+        {
+            case "left": position.Bounds.Right = Math.Min(monitorRight, position.Bounds.Left + thickness); break;
+            case "right": position.Bounds.Left = Math.Max(monitor.X, position.Bounds.Right - thickness); break;
+            case "top": position.Bounds.Bottom = Math.Min(monitorBottom, position.Bounds.Top + thickness); break;
+            case "bottom": position.Bounds.Top = Math.Max(monitor.Y, position.Bounds.Bottom - thickness); break;
+        }
         var proposal = position.Bounds.ToRectInt32();
-        if (reservation is { } previous && previous.Bottom == bottom && previous.Proposal.Equals(proposal))
+        if (reservation is { } previous && previous.Edge == edge && previous.Proposal.Equals(proposal))
         {
             bounds = previous.Approved;
             return true;
@@ -121,7 +126,7 @@ internal sealed class DesktopAppBar : IDisposable
             Unregister();
             return false;
         }
-        reservation = (bottom, proposal, approved);
+        reservation = (edge, proposal, approved);
         bounds = approved;
 
         if (!managesZOrder)

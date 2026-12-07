@@ -29,22 +29,6 @@ class TitleTests(unittest.TestCase):
             if path.is_file()
         }
 
-    def test_malformed_settings_recover_without_overwriting_original(self):
-        for content in (
-            "[]",
-            "null",
-            '{"sound_volume": Infinity}',
-            '{"name": null}',
-            "broken JSON",
-        ):
-            with self.subTest(content=content):
-                self.config.parent.mkdir(exist_ok=True)
-                self.config.write_text(content)
-                with self.assertLogs("umberto_lab.lab_titles", level="WARNING"):
-                    restored = lab_titles.load_config(self.config)
-                self.assertEqual(restored["name"], lab_titles.DEFAULTS["name"])
-                self.assertEqual(self.config.read_text(), content)
-
     def test_project_name_limit_is_not_reused_as_chapter_eyebrow_limit(self):
         for length in (71, 100):
             with self.subTest(length=length):

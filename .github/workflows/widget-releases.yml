@@ -44,8 +44,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: release
+          pattern: ${{ startsWith(github.ref_name, 'openai-usage/v') && 'openai-usage-*' || '*' }}
           merge-multiple: true
-      - name: Publish the verified Windows and Debian packages
+      - name: Publish the verified widget packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -71,12 +72,15 @@ jobs:
           root = Path('release')
           files = []
           prefix = f'{names[widget]}-{version}-windows-'
-          for arch in ('x64', 'arm64'):
+          architectures = ('x64', 'arm64') if widget == 'openai-usage' else ('x64',)
+          for arch in architectures:
               timestamp = r'-\d{8}-\d{6}-\d{3}' if widget == 'openai-usage' else ''
               matches = [p for p in root.glob('*.msi') if re.fullmatch(re.escape(prefix + arch) + timestamp + r'\.msi', p.name)]
               if len(matches) != 1:
                   raise SystemExit(f'Expected exactly one {arch} MSI for {version}.')
-              files.extend([matches[0], root / f'{prefix}{arch}-portable.zip'])
+              files.append(matches[0])
+              if widget == 'openai-usage':
+                  files.append(root / f'{prefix}{arch}-portable.zip')
           debs = list(root.glob('*.deb'))
           if len(debs) != 1:
               raise SystemExit('Expected exactly one Debian package.')
@@ -91,7 +95,7 @@ jobs:
           subprocess.run(
               ['gh', 'release', 'create', tag, *map(str, files), str(checksums),
                '--verify-tag', '--title', f'{names[widget]} {version}',
-               '--notes', 'Portable ZIP and per-user MSI for Windows x64 and ARM64, and a Debian package.'],
+               '--notes', ('Windows x64/ARM64 portable ZIPs and MSIs; install the matching external .NET 10 runtime. Linux amd64 Debian package.' if widget == 'openai-usage' else 'Windows x64 MSI requiring the matching external .NET 10 runtime, and a Debian package.')],
               check=True,
           )
           PY

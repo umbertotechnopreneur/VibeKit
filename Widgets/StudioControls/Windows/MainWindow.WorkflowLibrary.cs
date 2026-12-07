@@ -9,8 +9,8 @@ public sealed partial class MainWindow
 {
     private async Task ManageLibraryAsync()
     {
-        if (workflowLibrary is not { } library || CurrentProject is not { } project || CurrentWorkflow is not { } flow) return;
-        var manager = new LibraryDialog(this, library, project, flow);
+        if (workflowLibrary is not { } library || CurrentWorkflow is not { } flow) return;
+        var manager = new LibraryDialog(this, library, flow);
         while (!closed && await manager.Dialog.ShowAsync() == ContentDialogResult.Primary)
         {
             if (closed) return;
@@ -23,7 +23,7 @@ public sealed partial class MainWindow
                     continue;
                 }
             }
-            else { workflowId = manager.Workflow.Id; RefreshWorkflowEditor(); }
+            else { liveModel.SelectWorkflow(manager.Workflow.Id); RefreshWorkflowEditor(); }
             break;
         }
     }
@@ -37,103 +37,77 @@ public sealed partial class MainWindow
         private readonly StackPanel projects = Column(8);
         private readonly StackPanel workflows = Column(8);
         private readonly StackPanel form = Column(8);
-        private readonly Expander projectSection;
-        private readonly Expander workflowSection;
+        private readonly Grid choices;
         private readonly Button removeProject;
         private readonly Button removeWorkflow;
         private bool rebuilding;
-        private string workflowId;
+        private LibraryDraft edit;
 
         public ContentDialog Dialog { get; }
         public TextBlock Error { get; } = Text("");
-        public WorkflowLibrary Draft { get; private set; }
-        private WorkflowProject Project => Draft.Projects.First(item => item.Id == Draft.ActiveProjectId);
-        public Workflow Workflow => Project.Workflows.First(item => item.Id == workflowId);
+        public WorkflowLibrary Draft => edit.Library;
+        private WorkflowProject Project => edit.Project;
+        public Workflow Workflow => edit.Workflow;
 
         private static ListView List() => new()
         {
             MaxHeight = 164, SelectionMode = ListViewSelectionMode.Single, SingleSelectionFollowsFocus = false
         };
 
-        internal LibraryDialog(MainWindow window, WorkflowLibrary library, WorkflowProject project, Workflow workflow)
+        internal LibraryDialog(MainWindow window, WorkflowLibrary library, Workflow workflow)
         {
             this.window = window;
-            Draft = library;
-            workflowId = workflow.Id;
+            edit = LibraryDraft.Open(library, workflow.Id);
             var body = Column(10);
             Dialog = window.Dialog("Library", new ScrollViewer { Content = body,
                 MaxHeight = Math.Max(210, window.root.ActualHeight - 215), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, "Open");
-            AutomationProperties.SetName(projectList, T("Projects"));
-            AutomationProperties.SetName(workflowList, T("Workflows"));
+            projects.Children.Add(FieldLabel(projectList, T("Projects"), T("Choose the project whose workflows you want to see. Open switches to the selected project and workflow.")));
             projects.Children.Add(projectList);
-            var projectButtons = Row();
-            projectButtons.Children.Add(Command("New project", () => EditName("New project", "", name =>
-            {
-                var first = new Workflow(WorkflowLibrary.NewId(), "Workflow 1", 180, []);
-                var added = new WorkflowProject(WorkflowLibrary.NewId(), name, [first]);
-                Draft = Draft with { Projects = [..Draft.Projects, added], ActiveProjectId = added.Id };
-                workflowId = first.Id;
-            })));
+            var projectButtons = new ActionStrip();
+            projectButtons.Children.Add(Command("New project", () => EditName("New project", "",
+                name => Apply(new(LibraryEditKind.CreateProject, Name: name)))));
             projectButtons.Children.Add(Command("Edit project", () => EditName("Edit project", Project.Name,
-                name => Draft = ReplaceProject(Draft, Project with { Name = name })), icon: "\uE70F"));
-            removeProject = Command("Remove project", () => ConfirmRemove("Remove this project and its workflows?", Project.Name, () =>
-            {
-                int index = Array.IndexOf(Draft.Projects, Project);
-                var remaining = Draft.Projects.Where(item => item.Id != Draft.ActiveProjectId).ToArray();
-                var next = remaining[Math.Min(index, remaining.Length - 1)];
-                Draft = Draft with { Projects = remaining, ActiveProjectId = next.Id };
-                workflowId = next.Workflows[0].Id;
-            }), icon: "\uE74D");
+                name => Apply(new(LibraryEditKind.RenameProject, Project.Id, name))), icon: "\uE70F"));
+            removeProject = Command("Remove project", () => ConfirmRemove("Remove this project and its workflows?", Project.Name,
+                () => Apply(new(LibraryEditKind.RemoveProject, Project.Id))), icon: "\uE74D");
             projectButtons.Children.Add(removeProject);
             projects.Children.Add(projectButtons);
 
+            workflows.Children.Add(FieldLabel(workflowList, T("Workflows"), T("Choose a sequence from this project. Open loads its steps into the workflow editor.")));
             workflows.Children.Add(workflowList);
-            var workflowButtons = Row();
-            workflowButtons.Children.Add(Command("New workflow", () => EditName("New workflow", "", name =>
-                Add(new(WorkflowLibrary.NewId(), name, 180, [])))));
+            var workflowButtons = new ActionStrip();
+            workflowButtons.Children.Add(Command("New workflow", () => EditName("New workflow", "",
+                name => Apply(new(LibraryEditKind.CreateWorkflow, Name: name)))));
             workflowButtons.Children.Add(Command("Edit workflow", () => EditName("Edit workflow", Workflow.Name,
-                name => Draft = ReplaceProject(Draft, Project with { Workflows = Project.Workflows.Select(item =>
-                    item.Id == workflowId ? item with { Name = name } : item).ToArray() })), icon: "\uE70F"));
-            workflowButtons.Children.Add(Command("Duplicate", () => EditName("Duplicate", Workflow.Name + " (2)", name =>
-                Add(Workflow with { Name = name, Id = WorkflowLibrary.NewId(), Steps = Workflow.Steps.Select(
-                    step => step with { Id = WorkflowLibrary.NewId() }).ToArray() })), icon: "\uE8C8"));
-            removeWorkflow = Command("Remove workflow", () => ConfirmRemove("Remove this workflow?", Workflow.Name, () =>
-            {
-                int index = Array.IndexOf(Project.Workflows, Workflow);
-                var remaining = Project.Workflows.Where(item => item.Id != workflowId).ToArray();
-                Draft = ReplaceProject(Draft, Project with { Workflows = remaining });
-                workflowId = remaining[Math.Min(index, remaining.Length - 1)].Id;
-            }), icon: "\uE74D");
+                name => Apply(new(LibraryEditKind.RenameWorkflow, Workflow.Id, name))), icon: "\uE70F"));
+            workflowButtons.Children.Add(Command("Duplicate", () => EditName("Duplicate", Workflow.Name + " (2)",
+                name => Apply(new(LibraryEditKind.DuplicateWorkflow, Workflow.Id, name))), icon: "\uE8C8"));
+            removeWorkflow = Command("Remove workflow", () => ConfirmRemove("Remove this workflow?", Workflow.Name,
+                () => Apply(new(LibraryEditKind.RemoveWorkflow, Workflow.Id))), icon: "\uE74D");
             workflowButtons.Children.Add(removeWorkflow);
             workflows.Children.Add(workflowButtons);
 
-            projectSection = Section(T("Projects"), projects, true);
-            workflowSection = Section(T("Workflows"), workflows, true);
-            body.Children.Add(projectSection);
-            body.Children.Add(workflowSection);
+            choices = ResponsiveColumns(520, Card(projects), Card(workflows));
+            body.Children.Add(choices);
+            Dialog.MinWidth = Math.Min(720, Math.Max(280, window.root.ActualWidth - 56));
             body.Children.Add(form);
             body.Children.Add(Error);
             projectList.SelectionChanged += (_, _) =>
             {
                 if (rebuilding || projectList.SelectedIndex < 0) return;
                 var selected = Draft.Projects[projectList.SelectedIndex];
-                Draft = Draft with { ActiveProjectId = selected.Id };
-                workflowId = selected.Workflows[0].Id;
+                Apply(new(LibraryEditKind.SelectProject, selected.Id));
                 Refresh();
             };
             workflowList.SelectionChanged += (_, _) =>
             {
                 if (!rebuilding && workflowList.SelectedIndex >= 0)
-                    workflowId = Project.Workflows[workflowList.SelectedIndex].Id;
+                    edit = edit with { WorkflowId = Project.Workflows[workflowList.SelectedIndex].Id };
             };
             Refresh();
         }
 
-        private void Add(Workflow flow)
-        {
-            Draft = ReplaceProject(Draft, Project with { Workflows = [..Project.Workflows, flow] });
-            workflowId = flow.Id;
-        }
+        private void Apply(LibraryEdit action) => edit = edit.Apply(action);
 
         private string T(string key) => window.localization.Text(key);
 
@@ -143,8 +117,8 @@ public sealed partial class MainWindow
             if (icon is not null)
             {
                 AutomationProperties.SetName(button, T(label));
-                ToolTipService.SetToolTip(button, T(label));
             }
+            Help(button, T(ActionDescriptions[label]));
             button.Click += (_, _) => action();
             return button;
         }
@@ -156,14 +130,15 @@ public sealed partial class MainWindow
             projectList.SelectedIndex = Array.IndexOf(Draft.Projects, Project);
             workflowList.ItemsSource = Project.Workflows.Select(item => item.Name).ToArray();
             workflowList.SelectedIndex = Array.IndexOf(Project.Workflows, Workflow);
-            removeProject.IsEnabled = Draft.Projects.Length > 1;
-            removeWorkflow.IsEnabled = Project.Workflows.Length > 1;
+            removeProject.IsEnabled = edit.CanRemoveProject;
+            removeWorkflow.IsEnabled = edit.CanRemoveWorkflow;
             rebuilding = false;
         }
 
         private void EditName(string label, string initial, Action<string> commit)
         {
-            var field = new TextBox { Header = T(label), MaxLength = 100, Text = initial.Length <= 100 ? initial : initial[..100] };
+            var field = new TextBox { MaxLength = 100, Text = initial.Length <= 100 ? initial : initial[..100] };
+            form.Children.Add(FieldLabel(field, T(label), T(ActionDescriptions[label])));
             form.Children.Add(field);
             var save = EditActions("Save", () => commit(field.Text.Trim()));
             field.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(field.Text);
@@ -181,7 +156,7 @@ public sealed partial class MainWindow
 
         private Button EditActions(string confirm, Action commit)
         {
-            projectSection.Visibility = workflowSection.Visibility = Visibility.Collapsed;
+            choices.Visibility = Visibility.Collapsed;
             Dialog.IsPrimaryButtonEnabled = false;
             Dialog.DefaultButton = ContentDialogButton.None;
             var row = Row();
@@ -201,7 +176,7 @@ public sealed partial class MainWindow
         private void EndEdit()
         {
             form.Children.Clear();
-            projectSection.Visibility = workflowSection.Visibility = Visibility.Visible;
+            choices.Visibility = Visibility.Visible;
             Dialog.IsPrimaryButtonEnabled = true;
             Dialog.DefaultButton = ContentDialogButton.Primary;
             Refresh();

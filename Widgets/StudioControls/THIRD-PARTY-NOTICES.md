@@ -1,3 +1,7 @@
+> **File name** `THIRD-PARTY-NOTICES.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\THIRD-PARTY-NOTICES.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/THIRD-PARTY-NOTICES.md`
+
 # Third-party notices
 
 The MIT license covers the Studio Controls code and original artwork/cue by
@@ -22,8 +26,9 @@ Umberto Giacobbi. It does not relicense the following materials.
   developed; no affiliation or endorsement is claimed.
 - `Assets/VibeWare-logo.png`: owner-supplied VibeWare branding.
   https://umbertogiacobbi.biz/vibeware/manifesto .
-- `Linux/_vendor/websocket`: websocket-client 1.9.2; the complete upstream
-  license is preserved in its distribution metadata under `_vendor`.
+- Serilog and Serilog.Sinks.File are distributed under the Apache 2.0 license.
+  See the [Serilog source](https://github.com/serilog/serilog) and the
+  [file sink source](https://github.com/serilog/serilog-sinks-file).
 - Pillow, GTK/PyGObject, DejaVu fonts, Microsoft Windows App SDK and .NET are
   separate runtime/build dependencies, under their own licenses. No
   obs-backgroundremoval binary or model is redistributed here.
@@ -34,3 +39,7 @@ under `Licenses/`, together with a package/version inventory containing public
 package URLs. This inventory contains no local NuGet cache paths.
 
 See `Assets/CREDITS.txt` for the media provenance and edit details.
+
+> **File name** `THIRD-PARTY-NOTICES.md`<br>
+> **Full path** `E:\vibekit\Widgets\StudioControls\THIRD-PARTY-NOTICES.md`<br>
+> **Path relative to the VibeKit repository root** `Widgets/StudioControls/THIRD-PARTY-NOTICES.md`

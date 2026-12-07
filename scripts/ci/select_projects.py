@@ -77,6 +77,8 @@ def select_paths(paths):
         if path == ".github/workflows/ci-native-effect.yml":
             selected.update(NATIVE_STUDIOS)
             continue
+        if path in {"Widgets/Shared/WidgetTrayIcon.cs", "Widgets/Shared/WidgetTrayMenu.cs", "Widgets/Shared/DesktopEffectStop.cs"}:
+            selected.add("studio-controls")
         if path.startswith("Widgets/Shared/"):
             consumers = {slug for slug, item in CATALOG.items()
                          if any(path == shared or (shared.endswith("/") and path.startswith(shared))

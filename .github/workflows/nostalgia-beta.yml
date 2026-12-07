@@ -7,26 +7,54 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: nostalgia-beta-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verified:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.previous.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find fresh packages for the exact promoted PR tree
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/reuse_nostalgia.py
+
   packages:
+    needs: verified
+    if: needs.verified.outputs.run == ''
     uses: ./.github/workflows/ci-nostalgia-suite.yml
 
   publish:
-    needs: packages
+    needs: [verified, packages]
+    if: >-
+      always() && !cancelled() && needs.verified.result == 'success' &&
+      (needs.verified.outputs.run != '' || needs.packages.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: 'nostalgia-*'
           path: packages
           merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verified.outputs.run || github.run_id }}
       - name: Publish the verified beta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,6 +68,17 @@ jobs:
             echo 'Expected six Debian packages and six Windows installers.' >&2
             exit 1
           fi
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          suite = json.loads(Path('Widgets/Nostalgia/build/suite.json').read_text())
+          if os.environ['GITHUB_REF_NAME'] != f"nostalgia/v{suite['version']}-beta":
+              raise SystemExit('Release tag must match the suite version.')
+          for name in (f"Nostalgia-{suite['windows_version']}-windows-x64.msi",
+                       f"vibeware-nostalgia_{suite['version']}_amd64.deb"):
+              if not (Path('packages') / name).is_file():
+                  raise SystemExit(f'Missing verified suite package: {name}')
+          PY
           version="${GITHUB_REF_NAME#nostalgia/v}"
           cat > notes.md <<'EOF'
           Nostalgia bundles five independent desktop effects and their launcher. Choose the complete suite or download one effect below.

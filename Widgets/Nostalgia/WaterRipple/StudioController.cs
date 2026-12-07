@@ -290,8 +290,8 @@ internal sealed partial class StudioController : IDisposable
         {
             long probeStarted = Stopwatch.GetTimestamp();
             var (hr, caps) = CheckDisplay(display);
-            Log.Information("ApplyRequested Generation={Generation} StartupTask={StartupTask} GPU={GPU} DedicatedVRAM={Vram} FeatureLevel=0x{FeatureLevel:X} Supported={Supported} Reason={Reason} HRESULT=0x{HResult:X8} ProbeMs={ProbeMs:F1}",
-                generation, atSignIn, caps.AdapterName, caps.DedicatedVideoMemory, caps.FeatureLevel, caps.Supported, caps.Reason, hr,
+            Log.Information("ApplyRequested Generation={Generation} StartupTask={StartupTask} GPU={GPU} DedicatedVRAM={Vram} SharedMemory={SharedMemory} FeatureLevel=0x{FeatureLevel:X} Supported={Supported} Reason={Reason} HRESULT=0x{HResult:X8} ProbeMs={ProbeMs:F1}",
+                generation, atSignIn, caps.AdapterName, caps.DedicatedVideoMemory, caps.SharedSystemMemory, caps.FeatureLevel, caps.Supported, caps.Reason, hr,
                 Stopwatch.GetElapsedTime(probeStarted).TotalMilliseconds);
             if (hr < 0 || caps.Supported == 0)
             {
@@ -700,11 +700,13 @@ internal sealed partial class StudioController : IDisposable
     }
     private static string Describe(GpuCapabilities caps, int hr)
     {
-        string prefix = $"{caps.AdapterName}\n{caps.DedicatedVideoMemory / 1000000000.0:F2} GB dedicated VRAM";
+        double dedicatedGb = caps.DedicatedVideoMemory / 1000000000.0;
+        double sharedGb = caps.SharedSystemMemory / 1000000000.0;
+        string prefix = $"{caps.AdapterName}\nGPU memory: {dedicatedGb + sharedGb:F2} GB combined ({dedicatedGb:F2} GB dedicated + {sharedGb:F2} GB shared). Minimum: 4 GB.";
         if (hr < 0) return prefix + $"\nGPU check failed (0x{hr:X8}).";
         return prefix + (caps.Supported != 0 ? " · screen effect available" : caps.Reason switch
         {
-            1 => "\nAt least 8 GB dedicated VRAM is required. Shared memory does not count.",
+            1 => "\nNot enough graphics memory: at least 4 GB of combined dedicated and shared memory is required.",
             2 => "\nA hardware GPU is required.", 3 => "\nDirect3D feature level 11.0 is required.",
             _ => "\nDesktop capture is unavailable."
         });

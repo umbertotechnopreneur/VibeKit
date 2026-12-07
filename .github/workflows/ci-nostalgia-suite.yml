@@ -2,10 +2,18 @@ name: Nostalgia suite packages
 
 on:
   workflow_call:
+    inputs:
+      projects:
+        description: Changed products whose model and GTK checks should run
+        type: string
+        default: '["desktop-ripple","retro-terminal","vignette","crt-degauss","retro-sound"]'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  SELECTED_PROJECTS: ${{ inputs.projects || '["desktop-ripple","retro-terminal","vignette","crt-degauss","retro-sound"]' }}
 
 jobs:
   debian:
@@ -15,8 +23,20 @@ jobs:
       NOSTALGIA_CHANNEL: public
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v6
+        if: contains(fromJSON(env.SELECTED_PROJECTS), 'desktop-ripple')
+        with:
+          dotnet-version: '10.0.x'
       - name: Install Debian packaging dependencies
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin g++
+        run: |
+          packages=(libglib2.0-bin g++)
+          if [[ "$SELECTED_PROJECTS" == *desktop-ripple* || "$SELECTED_PROJECTS" == *retro-terminal* ]]; then
+            packages+=(gjs gir1.2-adw-1 gir1.2-gtk-4.0 xvfb xauth dbus-x11)
+          fi
+          sudo apt-get update && sudo apt-get install -y "${packages[@]}"
       - name: Build the suite and five standalone packages
         run: |
           python3 Widgets/Nostalgia/build/build-linux.py
@@ -65,6 +85,8 @@ jobs:
           if expected:
               raise SystemExit(f"Missing packages: {', '.join(expected)}")
           PY
+      - name: Check changed models and GTK controls against the existing packages
+        run: python3 Widgets/Nostalgia/build/check-linux.py --projects "$SELECTED_PROJECTS" --packages "$RUNNER_TEMP/nostalgia-debian"
       - uses: actions/upload-artifact@v4
         with:
           name: nostalgia-debian
@@ -98,7 +120,7 @@ jobs:
         run: |
           dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/widget-wix"
           if ($LASTEXITCODE) { throw 'Could not install WiX.' }
-          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget All -Channel public -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
+          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget All -Channel public -RunChecks -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
           $packages = @(Get-ChildItem 'Widgets/Nostalgia/artifacts/packages/public/windows/x64/*/*.msi' -File)
           if ($packages.Count -ne 6) { throw 'Expected a suite MSI and five standalone MSIs.' }
           $output = New-Item -ItemType Directory "$env:RUNNER_TEMP/nostalgia-windows"
@@ -108,6 +130,16 @@ jobs:
             }
             Copy-Item -LiteralPath $package.FullName -Destination $output.FullName
           }
+      - name: Check the production Retro Terminal shader entry points
+        shell: pwsh
+        run: |
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $fxc = Get-ChildItem $sdk -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64/fxc.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $fxc) { throw 'Windows SDK shader compiler is missing.' }
+          & $fxc /nologo /WX /T vs_5_0 /E VSMain /O3 /Fo "$env:RUNNER_TEMP/retro-vs.cso" Widgets/Nostalgia/RetroTerminal/Windows/Shaders/Retro.hlsl
+          if ($LASTEXITCODE) { throw 'Vertex shader compilation failed.' }
+          & $fxc /nologo /WX /T ps_5_0 /E PSMain /O3 /Fo "$env:RUNNER_TEMP/retro-ps.cso" Widgets/Nostalgia/RetroTerminal/Windows/Shaders/Retro.hlsl
+          if ($LASTEXITCODE) { throw 'Pixel shader compilation failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: nostalgia-windows

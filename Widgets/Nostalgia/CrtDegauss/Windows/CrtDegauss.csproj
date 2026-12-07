@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.2.15</Version>
+    <Version>0.2.16</Version>
     <ApplicationIcon>CrtDegauss.ico</ApplicationIcon>
     <ApplicationManifest>CrtDegauss.manifest</ApplicationManifest>
   </PropertyGroup>

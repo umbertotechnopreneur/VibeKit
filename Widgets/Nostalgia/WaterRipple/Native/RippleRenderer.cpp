@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "GpuMemoryPolicy.h"
 #include <d3d11.h>
 #include <d3d11_4.h>
 #include <dxgi1_4.h>
@@ -50,9 +51,6 @@ struct __declspec(uuid("63AAD0B8-7C24-40FF-85A8-640D944CC325")) RippleSwapChainP
 
 namespace
 {
-    // The minimum is decimal GB: Windows can report an 8 GB-class GPU's dedicated
-    // capacity below 8 GiB after reservations. The reported value must still be >= 8e9.
-    constexpr uint64_t MinimumDedicatedVideoMemory = 8'000'000'000ull;
 
     struct ApartmentScope
     {
@@ -82,7 +80,7 @@ namespace
     enum CapabilityReason : int32_t
     {
         CapabilitySupported = 0,
-        CapabilityInsufficientVram = 1,
+        CapabilityInsufficientMemory = 1,
         CapabilitySoftwareAdapter = 2,
         CapabilityFeatureLevel = 3,
         CapabilityCaptureUnavailable = 5,
@@ -166,9 +164,9 @@ namespace
             capabilities.Reason = CapabilitySoftwareAdapter;
             return S_OK;
         }
-        if (capabilities.DedicatedVideoMemory < MinimumDedicatedVideoMemory)
+        if (!RippleGpuMemoryPolicy::MeetsRequirement(capabilities.DedicatedVideoMemory, capabilities.SharedSystemMemory))
         {
-            capabilities.Reason = CapabilityInsufficientVram;
+            capabilities.Reason = CapabilityInsufficientMemory;
             return S_OK;
         }
         ComPtr<ID3D11Device> device;
@@ -665,7 +663,7 @@ namespace
             if (screenMode)
             {
                 if (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) return DXGI_ERROR_UNSUPPORTED;
-                if (static_cast<uint64_t>(description.DedicatedVideoMemory) < MinimumDedicatedVideoMemory)
+                if (!RippleGpuMemoryPolicy::MeetsRequirement(description.DedicatedVideoMemory, description.SharedSystemMemory))
                     return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
             }
             bool differentAdapter = !device || description.AdapterLuid.LowPart != adapterLuid.LowPart || description.AdapterLuid.HighPart != adapterLuid.HighPart;
@@ -705,7 +703,7 @@ namespace
             HRESULT result = adapter->GetDesc1(&description);
             if (FAILED(result)) return result;
             if (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) return DXGI_ERROR_UNSUPPORTED;
-            if (static_cast<uint64_t>(description.DedicatedVideoMemory) < MinimumDedicatedVideoMemory)
+            if (!RippleGpuMemoryPolicy::MeetsRequirement(description.DedicatedVideoMemory, description.SharedSystemMemory))
                 return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
             return device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0 ? S_OK : DXGI_ERROR_UNSUPPORTED;
         }

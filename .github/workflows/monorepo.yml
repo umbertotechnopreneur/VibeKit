@@ -80,6 +80,13 @@ jobs:
         run: python3 -B -m unittest discover -s scripts/ci -p 'test_*.py'
       - name: Verifica il comando di pubblicazione
         run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Validate changed workflow definitions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git diff --quiet "$BASE_SHA" HEAD -- .github/workflows; then
+            go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+          fi
       - id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Cerca una verifica già riuscita nella PR di dev
@@ -138,35 +145,10 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'ghostty-shaders')
     uses: ./.github/workflows/ci-ghostty-shaders.yml
-  desktop-ripple:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'desktop-ripple')
-    uses: ./.github/workflows/ci-desktop-ripple.yml
   openai-usage:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'openai-usage')
     uses: ./.github/workflows/ci-openai-usage.yml
-  retro-terminal:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'retro-terminal')
-    uses: ./.github/workflows/ci-retro-terminal.yml
-
-  vignette:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'vignette')
-    uses: ./.github/workflows/ci-vignette.yml
-  crt-degauss:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'crt-degauss')
-    uses: ./.github/workflows/ci-native-effect.yml
-    with:
-      widget: CrtDegauss
-  retro-sound:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.projects), 'retro-sound')
-    uses: ./.github/workflows/ci-native-effect.yml
-    with:
-      widget: RetroSound
 
   studio-controls:
     needs: changes
@@ -187,32 +169,22 @@ jobs:
       contains(fromJSON(needs.changes.outputs.projects), 'crt-degauss') ||
       contains(fromJSON(needs.changes.outputs.projects), 'retro-sound')
     uses: ./.github/workflows/ci-nostalgia-suite.yml
+    with:
+      projects: ${{ needs.changes.outputs.projects }}
 
   required:
     name: VibeKit CI required
     if: always()
-    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, crt-degauss, retro-sound, studio-controls, reporadar, nostalgia-suite]
+    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, openai-usage, studio-controls, reporadar, nostalgia-suite]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Require every selected pipeline to succeed
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          results = json.loads(os.environ['JOB_RESULTS'])
-          if results['changes']['result'] != 'success':
-              raise SystemExit('Project selection failed or was cancelled.')
-          selected = json.loads(results['changes']['outputs']['projects'])
-          required = set(selected)
-          if 'worktrail' in required:
-              required.add('worktrail-scripts')
-          failed = [name for name in required if results[name]['result'] != 'success']
-          if failed:
-              raise SystemExit('Required pipelines failed or were cancelled: ' + ', '.join(sorted(failed)))
-          print('Every selected pipeline succeeded; unrelated projects were skipped.')
-          PY
+        run: python3 scripts/ci/check_required.py
       - name: "Verificato PR ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ needs.changes.outputs.tree }}"
         if: github.event_name == 'pull_request'
         run: echo "Tutti i progetti selezionati hanno superato i controlli."

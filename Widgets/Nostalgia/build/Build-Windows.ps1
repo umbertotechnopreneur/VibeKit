@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Widget,
     [Parameter(Mandatory)][string]$WixPath,
     [ValidateSet('local','public')][string]$Channel = $(if ($env:NOSTALGIA_CHANNEL) { $env:NOSTALGIA_CHANNEL } else { 'local' }),
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$RunChecks
 )
 $ErrorActionPreference = 'Stop'
 $WixPath = (Get-Item -LiteralPath $WixPath -ErrorAction Stop).FullName
@@ -32,7 +33,7 @@ function Publish-Effect($product, $project, $work, $payload, $expectedVersion) {
     New-Item -ItemType Directory -Path $payload,$work -Force | Out-Null
     if ($product -eq 'RetroTerminal') {
         $nativeBuild = Join-Path $work 'native'
-        & (Join-Path $family 'Shared/Native/Build-Engine.ps1') -Source (Join-Path $family "$product/Windows") -Build $nativeBuild -Configuration Release -Target RetroEngine | Out-Host
+        & (Join-Path $family 'Shared/Native/Build-Engine.ps1') -Source (Join-Path $family "$product/Windows") -Build $nativeBuild -Configuration Release -Target RetroEngine -RunChecks:$RunChecks | Out-Host
     }
     $properties = @('-p:Configuration=Release', '-p:Platform=x64', '-p:RuntimeIdentifier=win-x64',
         '-p:SelfContained=false', '-p:NuGetAudit=false', "-p:NostalgiaBuildDirectory=$work")

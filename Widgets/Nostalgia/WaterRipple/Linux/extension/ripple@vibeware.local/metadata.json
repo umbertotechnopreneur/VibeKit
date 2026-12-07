@@ -6,7 +6,7 @@
     "50"
   ],
   "settings-schema": "org.gnome.shell.extensions.vibeware-ripple",
-  "version": 20,
-  "version-name": "0.1.21",
+  "version": 21,
+  "version-name": "0.1.22",
   "url": "https://github.com/umbertotechnopreneur/VibeKit"
 }

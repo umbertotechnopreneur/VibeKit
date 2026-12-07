@@ -23,12 +23,16 @@ When started, `monorepo.yml` compares every commit in a push, or the pull reques
 | `Apps/WorkTrail/` | Windows x64/ARM64 compilation and PowerShell packaging safeguards; optional manual lint/tests |
 | `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
-| `Widgets/Nostalgia/` | Independent Windows and Linux pipelines for Water Ripple, Retro Terminal, Vignette, CRT Degauss and Retro Sound. Shared UI and family build changes select all five. |
+| `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform builds the suite and standalone packages once. |
 | `Widgets/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
 A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unknown shared file selects all projects until its consumers are recorded. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.
 
 Development takes place on `dev`. A promotion PR to `main` runs the selected checks. After merging a PR from this repository's `dev`, the push dispatcher can reuse a successful PR result when the previous `main` commit and the tested checkout tree both match. It runs the normal checks for direct pushes, different trees, unavailable results or a PR whose checks have yet to finish. Reuse applies to the monorepo checks only; release artifacts have a separate provenance check.
+
+A Nostalgia-only PR uses four runners: project selection, consolidated Linux checks/packages, consolidated Windows checks/packages and the required result. The individual effect packaging workflows remain available for explicit manual runs and their separate release tags, but the monorepo does not also invoke them. CI routing and validation code is checked by the coordinator's regression tests; changing that code alone does not rebuild unrelated applications. Changed workflow definitions also run actionlint in that coordinator job.
+
+The Nostalgia beta tag publisher reuses the two package artifacts from the successful promotion PR when the repository, merged `dev` PR, previous `main` base and tested Git tree match. Both nonempty artifacts must still be available and less than 24 hours old. The publisher checks the tag and suite package versions before uploading. Missing, expired, stale or unverifiable artifacts trigger one fresh consolidated build per platform. This avoids recompiling at the tag while retaining the beta's 14-day expiry from its original compilation.
 
 OpenAI Usage checks use synthetic account data and isolated temporary storage. They do not contact the owner's Codex account or claim native WinUI/GTK validation. Ripple also checks the portable C# model and the recovery policy; its checks run independently of release publication. Adding a project requires a catalog entry in `scripts/ci/projects.json`, a reusable workflow, and the corresponding dispatcher and result jobs.
 

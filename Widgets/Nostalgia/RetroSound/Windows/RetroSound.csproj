@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.2.10</Version>
+    <Version>0.2.11</Version>
     <ApplicationIcon>RetroSound.ico</ApplicationIcon>
     <ApplicationManifest>RetroSound.manifest</ApplicationManifest>
   </PropertyGroup>

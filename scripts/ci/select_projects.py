@@ -69,7 +69,14 @@ def select_paths(paths):
         if path == ".github/workflows/package-missing.yml":
             selected.update({"ghostty-shaders", "worktrail"})
             continue
-        if path == ".github/workflows/monorepo.yml" or path.startswith(("scripts/", ".github/actions/")):
+        # Routing/validation edits are exercised by the coordinator's own tests;
+        # they do not change every application's source or packaging inputs.
+        if path == ".github/workflows/monorepo.yml" or (
+            path.startswith("scripts/ci/") and (
+                PurePosixPath(path).name.startswith("test_") or PurePosixPath(path).name in {
+                    "select_projects.py", "reuse_pr.py", "reuse_nostalgia.py", "check_required.py"})):
+            continue
+        if path.startswith(("scripts/", ".github/actions/")):
             return list(PROJECTS)
         if path == ".github/workflows/widget-releases.yml":
             selected.update({"openai-usage", "desktop-ripple", "retro-terminal", "vignette"})

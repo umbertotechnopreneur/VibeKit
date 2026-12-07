@@ -2,8 +2,8 @@
   "uuid": "vignette@vibeware.local",
   "name": "Vignette",
   "description": "Shade or brighten the edges of selected displays with an elliptical gradient.",
-  "version": 10,
-  "version-name": "0.1.9",
+  "version": 11,
+  "version-name": "0.1.10",
   "shell-version": [
     "50"
   ],

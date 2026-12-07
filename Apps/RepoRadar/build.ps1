@@ -15,6 +15,7 @@ if ($Channel -in @('Portable','All')) {
     $repoOut = Join-Path $repoArtifacts "publish\repo-radar-win-$Architecture"
     & dotnet publish $repoProject -c $Configuration -r "win-$Architecture" --self-contained false -o $repoOut
     if ($LASTEXITCODE) { throw 'Windows source build failed.' }
+    & (Join-Path $PSScriptRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path (Join-Path $repoOut 'repo-radar.exe') -WhenConfigured
     & $repoPython $repoPackager windows $repoOut $repoDistributions --architecture $Architecture
     if ($LASTEXITCODE) { throw 'Portable ZIP creation failed.' }
     @{ relativeDll = "artifacts\publish\repo-radar-win-$Architecture\repo-radar.dll" } | ConvertTo-Json |

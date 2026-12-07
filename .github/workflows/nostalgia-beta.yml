@@ -1,0 +1,156 @@
+name: Nostalgia beta release
+
+on:
+  push:
+    tags:
+      - 'nostalgia/v*-beta'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nostalgia-beta-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NOSTALGIA_CHANNEL: public
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Debian packaging dependencies
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin g++
+      - name: Build the suite and five standalone packages
+        run: |
+          python3 Widgets/Nostalgia/build/build-linux.py
+      - name: Verify packages and embedded beta expiry
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import time
+
+          family = Path("Widgets/Nostalgia")
+          version = json.loads((family / "build/suite.json").read_text())["version"]
+          if os.environ["GITHUB_REF_NAME"] != f"nostalgia/v{version}-beta":
+              raise SystemExit("The beta tag must match the Debian suite version.")
+          expected = {
+              "vibeware-nostalgia": ("amd64", 6),
+              "vibeware-retro-sound": ("amd64", 1),
+              "vibeware-ripple": ("all", 1),
+              "vibeware-vignette": ("all", 1),
+              "vibeware-retro-terminal": ("all", 1),
+              "vibeware-crt-degauss": ("all", 1),
+          }
+          assets = Path(os.environ["RUNNER_TEMP"]) / "nostalgia-debian"
+          assets.mkdir()
+          for package in sorted((family / "artifacts/packages/public/linux").rglob("*.deb")):
+              field = lambda name: subprocess.check_output(["dpkg-deb", "--field", package, name], text=True).strip()
+              name = field("Package")
+              architecture, count = expected.pop(name)
+              if architecture != field("Architecture") or (count == 6 and field("Version") != version):
+                  raise SystemExit(f"Unexpected Debian metadata for {package}")
+              with tempfile.TemporaryDirectory() as folder:
+                  subprocess.run(["dpkg-deb", "--extract", package, folder], check=True)
+                  stamps = list(Path(folder).rglob("beta-expiry"))
+                  if len(stamps) != count:
+                      raise SystemExit(f"{package} contains {len(stamps)} expiry stamps, expected {count}")
+                  now = int(time.time())
+                  if any(not 14 * 86400 - 1200 <= int(stamp.read_text().strip()) - now <= 14 * 86400
+                         for stamp in stamps):
+                      raise SystemExit(f"{package} contains a stale or invalid beta expiry.")
+              subprocess.run(["dpkg-deb", "--info", package], check=True)
+              package.rename(assets / package.name)
+          if expected:
+              raise SystemExit(f"Missing packages: {', '.join(expected)}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostalgia-debian
+          path: ${{ runner.temp }}/nostalgia-debian/*.deb
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            6.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify tag and run launcher checks
+        shell: pwsh
+        run: |
+          $suite = Get-Content Widgets/Nostalgia/build/suite.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_NAME -ne "nostalgia/v$($suite.windows_version)-beta") {
+            throw 'The beta tag must match the Windows suite version.'
+          }
+          dotnet run --project Widgets/Nostalgia/Launcher/tests/EffectSwitchChecks.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false
+          if ($LASTEXITCODE) { throw 'Launcher checks failed.' }
+      - name: Build and verify the six public MSIs
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/widget-wix"
+          if ($LASTEXITCODE) { throw 'Could not install WiX.' }
+          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget All -Channel public -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
+          $packages = @(Get-ChildItem 'Widgets/Nostalgia/artifacts/packages/public/windows/x64/*/*.msi' -File)
+          if ($packages.Count -ne 6) { throw 'Expected a suite MSI and five standalone MSIs.' }
+          $output = New-Item -ItemType Directory "$env:RUNNER_TEMP/nostalgia-windows"
+          foreach ($package in $packages) {
+            if ($package.Length -eq 0 -or (Get-AuthenticodeSignature -LiteralPath $package.FullName).Status -ne 'NotSigned') {
+              throw "Expected a nonempty unsigned public MSI: $($package.Name)"
+            }
+            Copy-Item -LiteralPath $package.FullName -Destination $output.FullName
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostalgia-windows
+          path: ${{ runner.temp }}/nostalgia-windows/*.msi
+          if-no-files-found: error
+
+  publish:
+    needs: [debian, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'nostalgia-*'
+          path: packages
+          merge-multiple: true
+      - name: Publish the verified beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          debs=(packages/*.deb)
+          msis=(packages/*.msi)
+          if [[ ${#debs[@]} != 6 || ${#msis[@]} != 6 ]]; then
+            echo 'Expected six Debian packages and six Windows installers.' >&2
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#nostalgia/v}"
+          cat > notes.md <<'EOF'
+          Nostalgia bundles five independent desktop effects and their launcher. Choose the complete suite or download one effect below.
+
+          **Each beta build expires 14 days after compilation.** The launcher and the effects stop at expiration and show where to download an update. Installing a newer beta uses that build's expiration date.
+
+          - **Windows 11 x64** uses an MSI. The suite and standalone Vignette require Microsoft .NET Desktop Runtime 10 x64. The other standalone effects require Microsoft .NET Runtime 10 x64. With a compatible runtime already installed you can use the MSI immediately. Otherwise, install the matching runtime separately from [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+          - **Debian-based Linux** uses a .deb. The suite and Retro Sound target amd64. The suite and the four standalone GNOME extensions require GNOME Shell 50.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "${debs[@]}" "${msis[@]}" \
+            --verify-tag --prerelease --latest=false --title "Nostalgia $version" --notes-file notes.md

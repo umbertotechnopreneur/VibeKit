@@ -24,8 +24,7 @@ When started, `monorepo.yml` compares every commit in a push, or the pull reques
 | `Apps/WorkTrail/` | Windows x64/ARM64 compilation and PowerShell packaging safeguards; optional manual lint/tests |
 | `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
-| `Widgets/WaterRipple/` | Portable C# and Linux model checks, recovery checks and Debian/extension packaging |
-| `Widgets/RetroTerminal/` | Windows x64 and ARM64 MSIs and portable ZIPs, Linux checks and Debian package |
+| `Widgets/Nostalgia/` | Independent Windows and Linux pipelines for Water Ripple, Retro Terminal, Vignette, CRT Degauss and Retro Sound. Shared UI and family build changes select all five. |
 | `Widgets/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
 A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unknown shared file selects all projects until its consumers are recorded. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.

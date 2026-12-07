@@ -11,44 +11,31 @@ public sealed partial class MainWindow
     private static readonly SolidColorBrush ForecastAmber = new(Rgb(0xFFC233));
     private static readonly SolidColorBrush QuotaRed = new(Rgb(0xF83C24));
     private static readonly SolidColorBrush QuotaGreen = new(Rgb(0x36CD73));
-    private readonly Button detailsButton = Button(DetailsIcon(), "Show usage details");
     private bool detailsOpen;
     private bool IsCompact => !detailsOpen;
     private readonly FlipTile fiveHour = new("5-hour allowance", 112, 20, SecondaryText, showAccent: true);
-    private readonly FlipTile fiveReset = new("5-hour auto reset in", 125, 20, SecondaryText, label: "5-hour reset in");
+    private readonly FlipTile fiveReset = new("5-hour auto reset in", 125, 20, SecondaryText, label: "5-hour reset in", sizingCharacters: 7);
     private readonly FlipTile weekly = new("Weekly allowance", 118, 20, SecondaryText, showAccent: true);
-    private readonly FlipTile weeklyReset = new("Weekly auto reset", 152, 20, SecondaryText);
+    private readonly FlipTile weeklyReset = new("Weekly auto reset", 152, 20, SecondaryText, sizingCharacters: 11);
     private readonly FlipTile detailsEstimate = new("Run-out estimate", 158, 20, SecondaryText);
-    private readonly FlipTile timeToReset = new("Selected auto reset in", 132, 20, SecondaryText, label: "Auto reset in");
-    private readonly FlipTile forecastMessage = new("Will the quota last?", 442, 20, SecondaryText, wrapValue: true);
-
-    private static UIElement DetailsIcon()
-    {
-        var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Height = 16 };
-        foreach (double height in new[] { 6d, 10d, 15d })
-            columns.Children.Add(new Border { Width = 3, Height = height, Background = PrimaryText, VerticalAlignment = VerticalAlignment.Bottom });
-        return columns;
-    }
+    private readonly FlipTile timeToReset = new("Selected auto reset in", 132, 20, SecondaryText, label: "Auto reset in", sizingCharacters: 7);
+    private readonly FlipTile forecastMessage = new("Will the quota last?", 442, 20, SecondaryText,
+        wrapValue: true, sizingCharacters: "EXPECTED TO LAST UNTIL RESET".Length);
 
     private void SetDetailsOpen(bool open)
     {
         if (open != detailsOpen)
         {
-            if (!open)
-                expandedSize = settingsRestoreSize ?? AppWindow.ClientSize;
-            if (settingsPane is null)
+            if (IsDocked) RequestWidgetFit();
+            else
+            {
+                if (!open) expandedSize = AppWindow.ClientSize;
                 RequestWidgetFit(open ? expandedSize : null);
-            else if (open && expandedSize is { } normal)
-                settingsRestoreSize = normal;
-            else if (!open && settingsRestoreSize is { } previous)
-                settingsRestoreSize = new(previous.Width, 0);
-            if (open)
-                expandedSize = null;
+                if (open) expandedSize = null;
+            }
         }
         detailsOpen = open;
-        string description = open ? "Compact mode" : "Expand widget";
-        ToolTipService.SetToolTip(detailsButton, description);
-        AutomationProperties.SetName(detailsButton, description);
+        RefreshMenuState();
         ApplySize();
     }
 

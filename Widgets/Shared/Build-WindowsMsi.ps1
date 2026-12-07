@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$IntermediateDirectory,
-    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
+    [switch]$SkipSigning
 )
 $ErrorActionPreference = 'Stop'
 $compiler = (Resolve-Path -LiteralPath $WixPath).Path
@@ -50,5 +51,8 @@ $summary = $installer.SummaryInformation($outputPath, 0)
 $template = $summary.Property(7)
 if (($template -split ';')[0] -ne $Architecture) {
     throw "MSI template '$template' does not match the requested architecture '$Architecture'."
+}
+if (-not $SkipSigning) {
+    & (Join-Path $PSScriptRoot '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $outputPath -WhenConfigured
 }
 Write-Output "MSI: $outputPath"

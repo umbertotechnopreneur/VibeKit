@@ -119,6 +119,7 @@ function sourceHost() {
     body: { clientWidth: 800, clientHeight: 600 },
     content: { replaceChildren() {}, style: { setProperty() {}, removeProperty() {} } },
     zoom: 1, zoomInset: 0,
+    contrast: { matches: false },
     capture() { return { sourceLine: 1 }; },
     emit() {}
   });

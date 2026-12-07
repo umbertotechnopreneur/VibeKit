@@ -1,15 +1,15 @@
-"""Prune superseded GitHub Actions artifacts for the owner's repositories."""
+"""Remove completed Actions artifacts after their publication or manual handoff."""
 
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
-from collections import Counter, defaultdict
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 OWNER = "umbertotechnopreneur"
@@ -19,10 +19,15 @@ REPOSITORIES = {
     "VibeKit-private-archive-20261117",
 }
 ALLOWED = {f"{OWNER}/{name}".lower(): f"{OWNER}/{name}" for name in REPOSITORIES}
-RELEASE = re.compile(r"(?:^|[^a-z0-9])(?:releases?|publish(?:ing)?|deployment)(?:$|[^a-z0-9])", re.I)
-STORE = re.compile(r"store|(?:^|[^a-z0-9])msix(?:bundle|upload)?(?:$|[^a-z0-9])", re.I)
-VERSION_TAG = re.compile(r"^v?\d+\.\d+(?:\.\d+)*(?:[-+].*)?$", re.I)
-MARKVIBE = re.compile(r"^(MarkVibe)-\d+(?:\.\d+){2,3}(-Release-Windows)$", re.I)
+# These workflows offer a manual pickup (Store package or release rehearsal).
+MANUAL_HANDOFFS = {
+    "agentinbox": {"release.yml"},
+    "helpme": {"store-msix.yml", "release.yml"},
+    "markvibe": {"package-windows.yml"},
+    "vibekit": {"helpme-store-msix.yml", "helpme-release.yml",
+                "markvibe-package-windows.yml", "worktrail-release.yml"},
+}
+ACTIVE_STATES = ("requested", "pending", "waiting", "queued", "in_progress")
 
 
 def emit(event, **fields):
@@ -77,12 +82,13 @@ class GitHub:
         self.opener = build_opener(NoRedirect())
         self.last_delete = 0.0
 
-    def request(self, path, method="GET"):
+    def request(self, path, method="GET", before_delete=None):
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Expected a relative API path")
         for attempt in range(6):
             if method == "DELETE":
                 time.sleep(max(0, 1.05 - (time.monotonic() - self.last_delete)))
+                before_delete(attempt)
                 self.last_delete = time.monotonic()
             request = Request("https://api.github.com" + path, headers=self.headers, method=method)
             try:
@@ -132,22 +138,6 @@ class GitHub:
         return [item for page in self.pages(path, key) for item in page]
 
 
-def release_refs(api, root):
-    tags = api.all(root + "/tags")
-    names = {tag["name"] for tag in tags}
-    tagged_shas = {tag["commit"]["sha"] for tag in tags}
-    for release in api.all(root + "/releases"):
-        name = release["tag_name"]
-        if name not in names:
-            target = release.get("target_commitish")
-            if not target:
-                raise RuntimeError("Release without a resolvable target")
-            commit = api.get(root + "/commits/" + quote(target, safe=""))
-            tagged_shas.add(commit["sha"])
-        names.add(name)
-    return names, tagged_shas
-
-
 def artifact_list(api, root):
     rows = api.all(root + "/actions/artifacts", "artifacts")
     return {a["id"]: a for a in rows if not a["expired"]}
@@ -176,147 +166,197 @@ def load_runs(api, root, artifacts):
     return runs
 
 
-def protection(artifact, run, names, shas, repo):
-    if not run:
-        return "missing-run"
-    if run["status"] != "completed":
-        return "in-progress"
-    branch = run.get("head_branch") or ""
-    source = artifact.get("workflow_run") or {}
-    path = run.get("path") or ""
-    workflow = run.get("name") or ""
-    if not path or not workflow or not run.get("head_sha") or not run.get("workflow_id"):
-        return "incomplete-run"
-    if run["event"] == "release" or "@refs/tags/" in path:
-        return "release"
-    # TaskMan uses release.yml for ordinary builds as well as tagged publications.
-    workflow_path = path.split("@", 1)[0].lower()
-    mixed_taskman = repo.lower().endswith("/taskman") and workflow_path == ".github/workflows/release.yml"
-    if not mixed_taskman and (RELEASE.search(workflow_path) or RELEASE.search(workflow) or RELEASE.search(branch)):
-        return "release"
-    if artifact["name"].lower() == "release-bundle" or re.fullmatch(
-            r"ThermalrightVibeWare-.+-Release", artifact["name"], re.I):
-        return "release-bundle"
-    if STORE.search(path) or STORE.search(workflow) or STORE.search(artifact["name"]):
-        return "store"
-    if (branch.startswith("refs/tags/") or branch in names or VERSION_TAG.fullmatch(branch)
-            or run["head_sha"] in shas or source.get("head_sha") in shas):
-        return "tag"
-    if not branch or not run.get("conclusion") or not run.get("created_at"):
-        return "incomplete-run"
+def keep_reason(repo, run, run_id, now):
+    if not run or not run_id or run.get("id") != run_id:
+        return "missing-producer"
+    if run.get("status") != "completed":
+        return "active-or-unknown-producer"
+    if not run.get("conclusion") or not run.get("event"):
+        return "incomplete-producer"
+    if run["event"] == "workflow_dispatch":
+        path = (run.get("path") or "").split("@", 1)[0].lower()
+        if not path.startswith(".github/workflows/"):
+            return "unknown-manual-workflow"
+        if path.removeprefix(".github/workflows/") in MANUAL_HANDOFFS.get(repo.split("/")[1].lower(), ()):
+            try:
+                completed = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+            except (KeyError, ValueError, AttributeError):
+                return "unknown-handoff-time"
+            if completed.tzinfo is None:
+                return "unknown-handoff-time"
+            if now < completed + timedelta(hours=24):
+                return "manual-pickup-24h"
     return None
 
 
-def family(artifact, repo):
-    # These filenames vary by product version but have a stable channel and platform.
-    # Other names, including architecture, build mode and packaging format, stay distinct.
-    name = MARKVIBE.sub(r"\1\2", artifact["name"])
-    if repo.lower().endswith("/iaviews"):
-        name = re.sub(r"^frontend-[0-9a-f]{40}$", "frontend", name, flags=re.I)
-        name = re.sub(r"^lighthouse-reports-\d+$", "lighthouse-reports", name)
-    return name
-
-
-def make_plan(artifacts, runs, refs, repo):
-    keep = {}
-    groups = defaultdict(list)
-    for artifact_id, artifact in artifacts.items():
-        run = runs.get((artifact.get("workflow_run") or {}).get("id"))
-        reason = protection(artifact, run, *refs, repo)
-        if reason:
-            keep[artifact_id] = reason
+def other_active_run(api, root, own_id):
+    # The status filters cover nonterminal Actions states. Two IDs suffice because
+    # only the calling cleanup itself may be ignored, including for reusable calls.
+    for state in ACTIVE_STATES:
+        for delay in (0, 1, 3):
+            if delay:
+                time.sleep(delay)
+            page = api.get(f"{root}/actions/runs?status={state}&per_page=2")
+            runs = page["workflow_runs"]
+            count = page["total_count"]
+            if not isinstance(runs, list):
+                raise RuntimeError("Invalid active workflow inventory")
+            ids = [run.get("id") for run in runs]
+            for run_id in ids:
+                if type(run_id) is int and run_id > 0 and run_id != own_id:
+                    return run_id
+            if (type(count) is int and count >= 0 and len(ids) == min(2, count)
+                    and all(type(i) is int and i > 0 for i in ids) and len(set(ids)) == len(ids)):
+                break
+            # Status changes can briefly put the aggregate count out of sync
+            # with the page. Only a consistent snapshot proves the state idle.
         else:
-            groups[family(artifact, repo)].append(artifact)
-    remove = set()
-    for members in groups.values():
-        run_ids = {artifact["workflow_run"]["id"] for artifact in members}
-        # Prefer successful runs, filling empty slots with the most recent completed runs.
-        def priority(run_id):
-            run = runs[run_id]
-            return run["conclusion"] == "success", run["created_at"], run_id
-
-        latest = set(sorted(run_ids, key=priority, reverse=True)[:2])
-        for artifact in members:
-            aid = artifact["id"]
-            if artifact["workflow_run"]["id"] in latest:
-                keep[aid] = "latest-two"
-            else:
-                remove.add(aid)
-    return keep, remove
+            raise RuntimeError(f"Active workflow inventory remained inconsistent for {state}")
+    return None
 
 
-def audit(api, repo, apply, details):
+def producer(api, root, run_id):
+    try:
+        return api.get(f"{root}/actions/runs/{run_id}")
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+
+
+class BusyRepository(Exception):
+    pass
+
+
+class ProtectedProducer(Exception):
+    pass
+
+
+def verify_absence(api, root, removed):
+    # The list can lag behind a successful DELETE. Probe the remaining IDs
+    # directly before reporting any failure; never delete a second time here.
+    for delay in (0, 2, 5, 10, 20):
+        if delay:
+            time.sleep(delay)
+        remaining = artifact_list(api, root)
+        stale = remaining.keys() & removed
+        if not stale:
+            return remaining
+        if delay == 20:
+            for aid in sorted(stale):
+                try:
+                    api.get(f"{root}/actions/artifacts/{aid}")
+                except HTTPError as error:
+                    if error.code not in (404, 410):
+                        raise
+                    del remaining[aid]
+                else:
+                    raise RuntimeError(f"Artifact {aid} is still present after DELETE")
+            return remaining
+
+
+def audit(api, repo, apply, details, own_id=None):
     root = "/repos/" + repo
     meta = api.get(root)
     if meta["full_name"].lower() != repo.lower() or meta["owner"]["login"].lower() != OWNER:
         raise RuntimeError("Repository identity changed")
     artifacts = artifact_list(api, root)
-    if not artifacts:
-        emit("summary", repo=repo, total=0, candidates=0, bytes_to_free=0)
-        return
     runs = load_runs(api, root, artifacts)
-    refs = release_refs(api, root)
-    keep, remove = make_plan(artifacts, runs, refs, repo)
-    amount = sum(artifacts[aid]["size_in_bytes"] for aid in remove)
+    busy = other_active_run(api, root, own_id) if artifacts else None
+    keep = {}
+    candidates = []
+    now = datetime.now(timezone.utc)
+    for aid, artifact in sorted(artifacts.items()):
+        rid = (artifact.get("workflow_run") or {}).get("id")
+        reason = "repository-active" if busy else keep_reason(repo, runs.get(rid), rid, now)
+        if reason:
+            keep[aid] = reason
+        else:
+            candidates.append(aid)
+        if details:
+            emit("artifact", repo=repo, id=aid, name=artifact["name"], run=rid,
+                 bytes=artifact["size_in_bytes"], reason=reason or "completed")
     emit("summary", repo=repo, archived=meta["archived"], total=len(artifacts),
-         total_bytes=sum(a["size_in_bytes"] for a in artifacts.values()),
-         retained=len(keep), reasons=dict(Counter(keep.values())),
-         candidates=len(remove), bytes_to_free=amount)
-    if details:
-        for aid, artifact in sorted(artifacts.items()):
-            emit("artifact", repo=repo, id=aid, name=artifact["name"],
-                 run=(artifact.get("workflow_run") or {}).get("id"),
-                 bytes=artifact["size_in_bytes"], reason=keep.get(aid, "superseded"))
-    if not apply or not remove:
+         total_bytes=sum(a["size_in_bytes"] for a in artifacts.values()), active_run=busy,
+         retained=len(keep), reasons=dict(Counter(keep.values())), candidates=len(candidates),
+         bytes_to_free=sum(artifacts[aid]["size_in_bytes"] for aid in candidates))
+    if not apply or not candidates:
         return
 
-    # Work only from this initial snapshot. Replan between batches to account for
-    # expiring survivors, new tags, new releases and runs that have been re-run.
-    ordered = sorted(remove, key=lambda aid: (artifacts[aid]["created_at"], aid))
-    deleted = set()
-    absent = set()
-    for start in range(0, len(ordered), 40):
-        current = artifact_list(api, root)
-        current_runs = load_runs(api, root, current)
-        current_refs = release_refs(api, root)
-        _, eligible = make_plan(current, current_runs, current_refs, repo)
-        for aid in ordered[start:start + 40]:
-            if aid not in current:
-                absent.add(aid)
-            elif aid in eligible:
+    def require_idle():
+        active = other_active_run(api, root, own_id)
+        if active:
+            raise BusyRepository(active)
+
+    deleted, absent = set(), set()
+    # Work only on the initial snapshot, and refresh the producer immediately
+    # before each DELETE, even when a throttled or interrupted request retries.
+    try:
+        for offset in range(0, len(candidates), 20):
+            require_idle()
+            for aid in candidates[offset:offset + 20]:
+                rid = artifacts[aid]["workflow_run"]["id"]
+
+                def guard(attempt):
+                    if attempt:
+                        try:
+                            require_idle()
+                        except HTTPError as error:
+                            raise RuntimeError("Could not recheck repository activity") from error
+                    run = producer(api, root, rid)
+                    reason = keep_reason(repo, run, rid, datetime.now(timezone.utc))
+                    if reason:
+                        raise ProtectedProducer(reason)
+
                 try:
-                    api.request(f"{root}/actions/artifacts/{aid}", "DELETE")
+                    api.request(f"{root}/actions/artifacts/{aid}", "DELETE", before_delete=guard)
                     deleted.add(aid)
+                except ProtectedProducer as error:
+                    emit("deferred", repo=repo, id=aid, reason=str(error))
                 except HTTPError as error:
-                    if meta["archived"] and error.code == 403:
-                        emit("archive_access_denied", repo=repo, candidates=len(remove), deleted=len(deleted))
-                    if error.code != 404:
+                    if error.code not in (404, 410):
                         raise
                     absent.add(aid)
-        emit("progress", repo=repo, processed=min(start + 40, len(ordered)),
-             candidates=len(ordered), deleted=len(deleted), already_absent=len(absent))
-    remaining = artifact_list(api, root)
-    if (deleted | absent) & remaining.keys():
-        raise RuntimeError("A removed artifact ID still exists after verification")
+            emit("progress", repo=repo, processed=min(offset + 20, len(candidates)),
+                 candidates=len(candidates), deleted=len(deleted), already_absent=len(absent))
+    except BusyRepository as error:
+        emit("deferred", repo=repo, active_run=error.args[0], reason="repository-active")
+    remaining = verify_absence(api, root, deleted | absent)
     emit("verified", repo=repo, deleted=len(deleted), already_absent=len(absent),
          freed_bytes=sum(artifacts[i]["size_in_bytes"] for i in deleted),
          current_count=len(remaining), current_bytes=sum(a["size_in_bytes"] for a in remaining.values()),
-         initial_retained_missing=sorted(keep.keys() - remaining.keys()),
-         deferred=len(remove - deleted - absent))
+         deferred=len(candidates) - len(deleted) - len(absent))
+
+
+def workflow_apply(event, requested):
+    # Reusable Actions workflows receive the original caller's event.
+    return event == "schedule" or (event == "workflow_dispatch" and requested == "true")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=repo_argument, action="append", required=True)
     parser.add_argument("--apply", action="store_true", help="Delete eligible artifacts")
+    parser.add_argument("--workflow", action="store_true", help="Honor the hosted schedule or manual apply input")
     parser.add_argument("--details", action="store_true", help="List artifact decisions by ID")
     args = parser.parse_args()
     repos = list(dict.fromkeys(args.repo))
+    hosted = os.environ.get("GITHUB_ACTIONS") == "true"
+    if args.workflow and not hosted:
+        parser.error("--workflow requires a GitHub Actions job")
+    own_id = None
+    if hosted:
+        current = os.environ.get("GITHUB_RUN_ID", "")
+        if not current.isascii() or not current.isdigit() or int(current) < 1:
+            parser.error("Missing or invalid GitHub Actions run ID")
+        own_id = int(current)
+    apply = args.apply or (args.workflow and workflow_apply(
+        os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("REQUESTED_APPLY")))
     api = credential(repos)
     failed = False
     for repo in repos:
         try:
-            audit(api, repo, args.apply, args.details)
+            audit(api, repo, apply, args.details, own_id)
         except (HTTPError, URLError, OSError, ValueError, RuntimeError, KeyError) as error:
             emit("error", repo=repo, message=str(error))
             failed = True

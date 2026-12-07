@@ -41,7 +41,7 @@ public sealed class PreferredNameViewTests
         var input = new List<ConsoleKeyInfo> { Key(ConsoleKey.Enter) };
         input.AddRange(Type(entered));
         input.Add(Key(ConsoleKey.Enter));
-        input.AddRange(Enumerable.Repeat(Key(ConsoleKey.DownArrow), 16));
+        input.AddRange(Enumerable.Repeat(Key(ConsoleKey.DownArrow), 18));
         input.Add(Key(ConsoleKey.Enter));
         var (console, output, keys) = CreateConsole(input);
         var text = new LocalizationService();

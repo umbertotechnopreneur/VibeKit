@@ -212,8 +212,9 @@ Basic startup needs no MSIX installation, administrator access, or certificate i
 No CLI alias is registered.
 $signatureNote
 
-Install the matching Microsoft .NET 10 Runtime from https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime.
-Windows App SDK application libraries are included.
+Install the Microsoft .NET 10 Runtime for $Platform.
+Download it from https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime.
+The Windows App SDK is included.
 
 Portable describes application deployment, not a portable user profile.
 Settings, screenshots, history, and other application data use the normal LocalAppData

@@ -26,7 +26,7 @@ test("outline results navigate past the first excerpt page while the compact sid
   assert.equal(first.excerpts.length, 32);
   const nextPage = findDocument([host], { ...request, index: 33 });
   assert.equal(nextPage.current, 33);
-  assert.deepEqual(nextPage.excerpts[0], { index: 33, before: "Station 33: ", match: "lantern", after: " visible" });
+  assert.deepEqual(nextPage.excerpts[0], { index: 33, before: "Station 33: ", match: "lantern", after: " visible", section: "" });
   assert.equal(nextPage.excerpts.at(-1).index, 41);
   assert.equal(selection[0], host.source.indexOf("lantern", host.source.indexOf("Station 33:")));
   assert.equal(findDocument([host], { ...request, direction: -1 }).current, 32);
@@ -72,7 +72,7 @@ const result = await build({
       ` }));
       builder.onLoad({ filter: /monaco-adapter\.js$/, namespace: "fixture" }, () => ({ contents: `
         export const models = [];
-        export const monaco = {
+        const api = {
           Uri: { parse(value) { return value; } },
           editor: {
             createModel(source) {
@@ -89,6 +89,7 @@ const result = await build({
             }
           }
         };
+        export async function monaco() { return api; }
       ` }));
     }
   }]
@@ -111,8 +112,13 @@ globalThis.document = {
 function sourceHost() {
   return Object.assign(Object.create(SourceHost.prototype), {
     revision: 0,
-    container: { clientWidth: 800, isConnected: true },
-    content: { replaceChildren() {} },
+    container: {
+      clientWidth: 800, isConnected: true,
+      closest() { return null; }, toggleAttribute() {}, removeAttribute() {}
+    },
+    body: { clientWidth: 800, clientHeight: 600 },
+    content: { replaceChildren() {}, style: { setProperty() {}, removeProperty() {} } },
+    zoom: 1, zoomInset: 0,
     capture() { return { sourceLine: 1 }; },
     emit() {}
   });

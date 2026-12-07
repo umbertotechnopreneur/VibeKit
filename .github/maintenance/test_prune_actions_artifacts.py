@@ -102,6 +102,42 @@ class RetentionTests(unittest.TestCase):
                 policy.audit(api, REPO, True, False, own_id=777)
                 self.assertEqual(api.deleted, [])
 
+    def test_active_inventory_rereads_after_a_status_transition(self):
+        api = FakeAPI([artifact(1, 1)], [run(1)])
+        original = api.get
+        pages = iter([{"total_count": 1, "workflow_runs": []},
+                      {"total_count": 0, "workflow_runs": []}])
+
+        def get(path):
+            if "status=in_progress" in path:
+                return next(pages, {"total_count": 0, "workflow_runs": []})
+            return original(path)
+
+        with patch.object(api, "get", get):
+            policy.audit(api, REPO, True, False)
+        self.assertEqual(api.deleted, [1])
+        policy.time.sleep.assert_called_with(1)
+
+    def test_persistent_mismatch_fails_closed_and_known_activity_defers_immediately(self):
+        api = FakeAPI([artifact(1, 1)], [run(1)])
+        original = api.get
+        for rows in ([], [{"id": 777}], [{"id": 888}]):
+            page = {"total_count": 2, "workflow_runs": rows}
+
+            def get(path):
+                return page if "status=in_progress" in path else original(path)
+
+            policy.time.sleep.reset_mock()
+            with self.subTest(rows=rows), patch.object(api, "get", get):
+                if rows == [{"id": 888}]:
+                    policy.audit(api, REPO, True, False, own_id=777)
+                    policy.time.sleep.assert_not_called()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "remained inconsistent"):
+                        policy.audit(api, REPO, True, False, own_id=777)
+                    self.assertEqual(policy.time.sleep.call_count, 2)
+            self.assertEqual(api.deleted, [])
+
     def test_new_consumer_between_batches(self):
         api = FakeAPI([artifact(i, 1) for i in range(1, 22)], [run(1)])
 

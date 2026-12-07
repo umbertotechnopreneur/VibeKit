@@ -193,17 +193,25 @@ def other_active_run(api, root, own_id):
     # The status filters cover nonterminal Actions states. Two IDs suffice because
     # only the calling cleanup itself may be ignored, including for reusable calls.
     for state in ACTIVE_STATES:
-        page = api.get(f"{root}/actions/runs?status={state}&per_page=2")
-        runs = page["workflow_runs"]
-        count = page["total_count"]
-        if not isinstance(runs, list) or type(count) is not int or count < 0 or len(runs) != min(2, count):
-            raise RuntimeError("Incomplete active workflow inventory")
-        ids = [run["id"] for run in runs]
-        if any(type(i) is not int or i < 1 for i in ids) or len(ids) != len(set(ids)):
-            raise RuntimeError("Invalid active workflow inventory")
-        for run_id in ids:
-            if run_id != own_id:
-                return run_id
+        for delay in (0, 1, 3):
+            if delay:
+                time.sleep(delay)
+            page = api.get(f"{root}/actions/runs?status={state}&per_page=2")
+            runs = page["workflow_runs"]
+            count = page["total_count"]
+            if not isinstance(runs, list):
+                raise RuntimeError("Invalid active workflow inventory")
+            ids = [run.get("id") for run in runs]
+            for run_id in ids:
+                if type(run_id) is int and run_id > 0 and run_id != own_id:
+                    return run_id
+            if (type(count) is int and count >= 0 and len(ids) == min(2, count)
+                    and all(type(i) is int and i > 0 for i in ids) and len(set(ids)) == len(ids)):
+                break
+            # Status changes can briefly put the aggregate count out of sync
+            # with the page. Only a consistent snapshot proves the state idle.
+        else:
+            raise RuntimeError(f"Active workflow inventory remained inconsistent for {state}")
     return None
 
 

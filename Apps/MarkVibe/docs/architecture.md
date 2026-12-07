@@ -23,6 +23,7 @@ flowchart TB
             SESSION["DesktopWorkspaceModel<br/>Workspace, effective document, navigation and preferences"]
             MAP["WindowsMapModel<br/>Layout, selection, filters and saved views"]
             AI["WindowsAiSession<br/>Requests, progress and proposals"]
+            CONNECTION["AiConnectionService<br/>Credential checks, model discovery and provider requests"]
         end
         BRIDGE["DocumentWebView<br/>Renderer lifecycle and validated message channel"]
         CORE["MarkVibe.Core<br/>MarkdownParser, DocumentCatalog, DocumentSession and map services"]
@@ -34,6 +35,7 @@ flowchart TB
     end
     DISK["Local files<br/>Markdown, images, map sidecar and session metadata"]
     PROFILE["Application profile<br/>Desktop preferences and pane layout"]
+    PROVIDERS["OpenAI · OpenRouter · Codex CLI"]
 
     SHELL <-->|"Commands and state"| SESSION
     SHELL <-->|"Requests and proposals"| AI
@@ -41,6 +43,10 @@ flowchart TB
     SESSION -->|"Open, index and edit"| CORE
     MAP -->|"Query catalog and update layout"| CORE
     AI -->|"Resolve effective revisions"| SESSION
+    SESSION -->|"Current document changed"| AI
+    AI -->|"Request with captured document context"| CONNECTION
+    SHELL -->|"Verify a key in the credential dialog"| CONNECTION
+    CONNECTION <-->|"Verification, available models and replies"| PROVIDERS
     SESSION -->|"Enumerate and read workspace files"| FILES
     SESSION -->|"Save settings"| PROFILE
     MAP -->|"Load and save map sidecar"| FILES
@@ -54,7 +60,7 @@ flowchart TB
     classDef web fill:#fff0d8,stroke:#9b6218,color:#51330e
     classDef storage fill:#ece8f7,stroke:#69518f,color:#302347
     class SHELL,DRAW,BRIDGE native
-    class SESSION,MAP,AI,CORE model
+    class SESSION,MAP,AI,CONNECTION,CORE model
     class READER,PRINT web
     class FILES,DISK,PROFILE storage
 ```
@@ -67,9 +73,17 @@ services. Amber marks embedded renderers. Purple marks file access and storage.
 | `DesktopWorkspaceModel` and `DesktopWorkspace` | Active provider and catalog, effective document, reading and preview history, Find and preferences | Selected document, navigation commands, and the state for Pages and Outline |
 | `DocumentCatalog` and `DocumentSession` | Paths, titles, headings, block ranges, resolved links, statistics and unsaved revisions | Parsed document and catalog snapshots used by the reader, editor and map |
 | `WindowsMapModel` and Core layout services | Selection, distance, route, exploration, card geometry and named views | The canvas projection and the inspector's document relationships |
-| `WindowsAiSession` | Request lifecycle and proposals for a captured editing target | Request progress, reference information and revision actions |
+| `WindowsAiSession` and `AiConnectionService` | The window's conversation, provider selection, model discovery and proposals for a captured revision | Credential status, available models, request progress and revision actions |
+| `DesktopDocumentFiles` and `CurrentDocumentWatcher` | File commands, exports and observation of the active document | Picker outcomes and notifications that a file changed on disk |
+| `DesktopFindService` and `DesktopPageSearchService` | Active-document and workspace queries, cancellation and result ownership | Match counts, excerpts, progress and filtered pages |
 | `NativeFiles` | Workspace path resolution, bounded reads, session metadata and revision-checked writes | Results of file commands and persistence |
-| `DocumentWebView` and client renderer | Rendered DOM, image leases, scroll offsets, text selection and local editor surface | Rendered document content and source-backed interaction events |
+| `DocumentWebView`, `DocumentRendererEnvironment` and `DocumentRendererRequests` | A shared WebView2 environment per window, scoped native bridge operations, and separate rendering surfaces | Rendered document content and source-backed interaction events |
+
+`App` creates one dependency-injection scope for each window. The credential
+dialog, Settings and assistant share the same provider clients. Each window has
+its own conversation, workspace, commands, navigation, searches, dialogs and
+alerts. On close the window detaches its presentation handlers and releases its
+controls before the application disposes the scope.
 
 The WinUI controls hold focus, geometry and other presentation state. Preferences,
 layout and folder reading choices persist in `desktop-settings.json`. Each

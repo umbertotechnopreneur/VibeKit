@@ -145,6 +145,8 @@ internal static partial class UiTextCatalog
             German: "Dieser Plan ist bereits in einem anderen Prozess geöffnet.",
             Spanish: "Este plan ya está abierto en otro proceso.",
             Vietnamese: "Kế hoạch đang mở trong tiến trình khác."));
+        entries.Add("Plan.Progress", new("Steps confirmed: {0}/{1}", "Passi confermati: {0}/{1}", "Étapes confirmées : {0}/{1}", "Bestätigte Schritte: {0}/{1}", "Pasos confirmados: {0}/{1}", "Các bước đã xác nhận: {0}/{1}"));
+        entries.Add("Plan.Expected", new("Expected result", "Risultato atteso", "Résultat attendu", "Erwartetes Ergebnis", "Resultado esperado", "Kết quả dự kiến"));
         entries.Add("Plan.Completed", new(
             English: "Completed and confirmed",
             Italian: "Completato e confermato",

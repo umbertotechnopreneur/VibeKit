@@ -23,7 +23,14 @@ import "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 
 monaco.languages.register({ id: "markdown", extensions: [".md", ".markdown"] });
 monaco.languages.setLanguageConfiguration("markdown", conf);
-monaco.languages.setMonarchTokensProvider("markdown", language);
+monaco.languages.setMonarchTokensProvider("markdown", {
+  ...language,
+  tokenizer: {
+    ...language.tokenizer,
+    // A distinct heading token lets the automatic theme keep list punctuation subdued.
+    root: [[/^ {0,3}#{1,6}(?:[ \t]+.*|$)/, "keyword.heading"], ...language.tokenizer.root]
+  }
+});
 
 globalThis.MonacoEnvironment = {
   /** Create the local Monaco module worker using the application's existing base path. */

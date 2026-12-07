@@ -15,6 +15,11 @@ internal static class Program
 
     public static async Task Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--subtitle-ollama")
+        {
+            Environment.ExitCode = await SubtitleCommand.RunAsync(args);
+            return;
+        }
         if (args is ["--log-stdin", var file] && Path.IsPathFullyQualified(file))
         {
             StudioLog.Open(file);

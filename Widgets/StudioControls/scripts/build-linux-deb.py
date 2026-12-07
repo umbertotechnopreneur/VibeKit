@@ -61,6 +61,10 @@ RUNTIME_FILES = (
     "presenter_timer.py",
     "screen_framing.py",
     "studio_paths.py",
+    "subtitle_panel.py",
+    "subtitle_jobs.py",
+    "studio_deck.py",
+    "subtitle_speech.py",
     "workflow_dialogs.py",
     "workflow_panel.py",
     "workflow_widgets.py",
@@ -70,11 +74,16 @@ RUNTIME_FILES = (
 DEPENDENCIES = (
     "dotnet-runtime-10.0",
     "python3 (>= 3.11)",
+    "python3-venv",
     "python3-gi",
     "python3-pil (>= 10)",
     "gir1.2-gtk-4.0",
     "fonts-dejavu-core",
     "libx11-6",
+    "libgomp1",
+    "libstdc++6",
+    "tar",
+    "zstd",
 )
 DESKTOP_ENTRY = """[Desktop Entry]
 Type=Application
@@ -100,12 +109,12 @@ def _copy(source, destination):
 
 def _write(path, content, executable=False):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    path.write_text(content, encoding="utf-8", newline="\n")
     path.chmod(0o755 if executable else 0o644)
 
 
 def _launcher(script, x11=False):
-    environment = "env GDK_BACKEND=x11 " if x11 else ""
+    environment = "env PYTHONUTF8=1 GDK_BACKEND=x11 " if x11 else "env PYTHONUTF8=1 "
     return (
         f'#!/bin/sh\nexec {environment}/usr/bin/python3 -B /usr/lib/studio-controls/{script} "$@"\n'
     )
@@ -140,6 +149,8 @@ def stage_package(
         )
     for name in ("scene-catalog.json", "ui-translations.json"):
         _copy(project / "Shared" / name, application / "Shared" / name)
+    for name in ("SubtitleTranslation.py", "subtitle-translation-linux.lock"):
+        _copy(project / "Shared/scripts" / name, application / "Shared/scripts" / name)
     _copy(project / "scripts/prepare-scenes.py", application / "scripts/prepare-scenes.py")
     for name in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
         _copy(project / name, application / name)
@@ -149,9 +160,9 @@ def stage_package(
     _copy(project / "THIRD-PARTY-NOTICES.md", documentation / "THIRD-PARTY-NOTICES.md")
     _copy(project / "Assets/CREDITS.txt", documentation / "CREDITS.txt")
     copyright_text = (
-        (project / "LICENSE").read_text()
+        (project / "LICENSE").read_text(encoding="utf-8")
         + "\nThird-party notices\n\n"
-        + (project / "THIRD-PARTY-NOTICES.md").read_text()
+        + (project / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
     )
     _write(documentation / "copyright", copyright_text)
     _write(
@@ -182,8 +193,8 @@ Architecture: all
 Maintainer: {maintainer}
 Installed-Size: {installed_size}
 Depends: {", ".join(DEPENDENCIES)}
-Recommends: x11-xserver-utils, xwayland, fonts-noto-cjk
-Suggests: obs-studio
+Recommends: x11-xserver-utils, xwayland, fonts-noto-cjk, libvulkan1
+Suggests: obs-studio, ffmpeg
 Homepage: https://github.com/umbertotechnopreneur/VibeKit
 Description: native control desk for local OBS Studio demonstrations
  GTK controls for scenes, recording, camera framing, screen details, independent
@@ -201,7 +212,8 @@ Description: native control desk for local OBS Studio demonstrations
     for path in sorted(destination.rglob("*"), reverse=True):
         if path.is_dir():
             path.chmod(0o755)
-        os.utime(path, (epoch, epoch), follow_symlinks=False)
+        if os.name != "nt":
+            os.utime(path, (epoch, epoch), follow_symlinks=False)
     destination.chmod(0o755)
     os.utime(destination, (epoch, epoch))
     return destination
@@ -212,7 +224,7 @@ def build(
 ):
     _validate_metadata(version, epoch, maintainer)
     executable = shutil.which("dpkg-deb")
-    if not executable:
+    if not executable and os.name != "nt":
         raise RuntimeError("Install the distribution's dpkg tools to build a .deb package")
     if channel not in ("local", "public"):
         raise ValueError("Choose a local or public channel")
@@ -237,22 +249,27 @@ def build(
         )
         staged_deb = temporary / "package.deb"
         environment = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch), LC_ALL="C", TZ="UTC")
-        subprocess.run(
-            [
-                executable,
-                "--build",
-                "--root-owner-group",
-                "--uniform-compression",
-                "-Zxz",
-                "-z6",
-                "--threads-max=1",
-                str(temporary / "package"),
-                str(staged_deb),
-            ],
-            env=environment,
-            check=True,
-            timeout=120,
-        )
+        if os.name == "nt":
+            from windows_deb_archive import pack
+
+            pack(temporary / "package", staged_deb, epoch)
+        else:
+            subprocess.run(
+                [
+                    executable,
+                    "--build",
+                    "--root-owner-group",
+                    "--uniform-compression",
+                    "-Zxz",
+                    "-z6",
+                    "--threads-max=1",
+                    str(temporary / "package"),
+                    str(staged_deb),
+                ],
+                env=environment,
+                check=True,
+                timeout=120,
+            )
         if not staged_deb.is_file() or not staged_deb.stat().st_size:
             raise RuntimeError("The Debian package is missing or empty")
         # Keep custom destinations exclusive. Only this project's canonical channel permits replacement.
@@ -266,14 +283,19 @@ def build(
                 raise
             return output
 
-        import fcntl
-
         with tempfile.TemporaryDirectory(prefix=".publish-", dir=output_dir) as publish:
             candidate = Path(publish) / output.name
             shutil.copy2(staged_deb, candidate)
-            lock_fd = os.open(output_dir / ".publish.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(lock_fd, "rb") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+            lock_fd = os.open(output_dir / ".publish.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(lock_fd, "r+b") as lock:
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(lock, fcntl.LOCK_EX)
                 os.replace(candidate, output)
                 for previous in output_dir.iterdir():
                     if (previous != output and re.fullmatch(r"studio-controls_[0-9][0-9A-Za-z.+~-]*_all\.deb", previous.name)

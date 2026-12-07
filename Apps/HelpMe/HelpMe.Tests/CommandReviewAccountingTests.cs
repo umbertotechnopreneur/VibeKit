@@ -43,7 +43,7 @@ public sealed class CommandReviewAccountingTests
         var statusBefore = await fixture.ScalarAsync("SELECT status FROM ai_sessions WHERE id = 'owner-flow';");
         var body = JsonNode.Parse(RegressionFixture.ResponseJson(inputTokens: 25))!;
         body["output"]![0]!["content"]![0]!["text"] =
-            $$"""{"score":{{score}},"level":"low","description_markdown":"Read-only review."}""";
+            $$"""{"score":{{score}},"level":"low","description_markdown":"Read-only review.","explanation_markdown":"Reports the local time."}""";
         using var http = new HttpClient(new SyntheticHttpHandler(() => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {
             Content = new StringContent(body.ToJsonString())

@@ -124,18 +124,10 @@ public sealed record Preferences(
     string DocumentFont = "system",
     string GraphFont = "system",
     string GraphPalette = "system",
-    string Paper = ReaderPaper.Default
+    string Paper = ReaderPaper.Default,
+    bool RecognizeMarkdownPaths = true
 )
 {
-    /// <summary>Loads the global settings file; the previous global "none" was written automatically before a paper was chosen.</summary>
-    public static Preferences RestoreGlobal(Preferences? stored)
-    {
-        if (stored == null) { return new(); }
-        // The paper picker writes explicit choices to ReaderAppearance for the workspace, never to this global field.
-        var preferences = stored.Paper == ReaderPaper.ThemeBackground ? stored with { Paper = ReaderPaper.Default } : stored;
-        return preferences.Validated();
-    }
-
     /// <summary>Returns preferences with supported choices and bounded zoom while retaining the existing defaults.</summary>
     public Preferences Validated() => this with
     {
@@ -164,7 +156,7 @@ public sealed record ReaderAppearance(
     string DarkCodeTheme,
     bool UnderlineLinks,
     string DocumentFont,
-    string? Paper = null
+    string Paper
 )
 {
     /// <summary>Captures a folder's effective reader choices without copying unrelated global settings.</summary>
@@ -186,7 +178,7 @@ public sealed record ReaderAppearance(
         DarkCodeTheme = DarkCodeTheme,
         UnderlineLinks = UnderlineLinks,
         DocumentFont = DocumentFont,
-        Paper = Paper ?? preferences.Paper
+        Paper = Paper
     }).Validated();
 }
 

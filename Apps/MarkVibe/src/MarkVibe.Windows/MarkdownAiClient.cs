@@ -24,31 +24,12 @@ using MarkVibe.Core;
 namespace MarkVibe.Windows;
 
 /// <summary>Owns desktop HTTPS and saved credentials; neither keys nor arbitrary endpoints reach the WebView.</summary>
-internal static class MarkdownAiClient
+internal sealed class MarkdownAiClient(HttpClient transport, OpenAiKeySettings keys)
 {
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
-    {
-        Timeout = TimeSpan.FromSeconds(MarkdownAi.RequestTimeoutSeconds),
-        MaxResponseContentBufferSize = 8 * 1024 * 1024
-    };
-
-    /// <summary>Reads and validates the Windows user key only inside the native process.</summary>
-    private static string SavedKey()
-    {
-        try
-        {
-            return OpenAiKeyRules.Normalize(Environment.GetEnvironmentVariable("OPENAI_API_KEY", EnvironmentVariableTarget.User));
-        }
-        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException)
-        {
-            throw new WorkspaceException("openai-storage", "The OpenAI key could not be read. Open Settings and validate it again.");
-        }
-    }
-
     /// <summary>Returns only account model IDs, never the raw authenticated reply or credential.</summary>
-    public static async Task<string[]> ModelsAsync(CancellationToken cancellationToken)
+    public async Task<string[]> ModelsAsync(CancellationToken cancellationToken)
     {
-        var response = await SendAsync("models", null, SavedKey(), cancellationToken);
+        var response = await SendAsync("models", null, keys.RequireSavedKey(), cancellationToken);
         if (!OpenAiKeyRules.IsModelsResponse(response))
         {
             throw new WorkspaceException("openai-response-invalid", "OpenAI returned an unexpected model list.");
@@ -74,11 +55,11 @@ internal static class MarkdownAiClient
         return modelIds.ToArray();
     }
 
-    /// <summary>Counts the fixed system/document/request prefixes before generation without disclosing the native credential.</summary>
-    public static async Task<int[]> PrepareAsync(MarkdownAiRequest request, CancellationToken cancellationToken)
+    /// <summary>Counts the system, conversation, document and request prefixes before generation.</summary>
+    public async Task<int[]> PrepareAsync(MarkdownAiRequest request, CancellationToken cancellationToken)
     {
         request = MarkdownAi.Validate(request);
-        var apiKey = SavedKey();
+        var apiKey = keys.RequireSavedKey();
         var counts = MarkdownAi.CountPayloads(request)
             .Select(payload => CountAsync(payload, apiKey, cancellationToken)).ToArray();
         var prefixes = await Task.WhenAll(counts);
@@ -87,17 +68,17 @@ internal static class MarkdownAiClient
     }
 
     /// <summary>Runs exactly one generation after managed preflight; no retry or prior response can duplicate billed work.</summary>
-    public static async Task<MarkdownAiExchange> EditAsync(MarkdownAiRequest request, int[]? prefixTokens, CancellationToken cancellationToken)
+    public async Task<MarkdownAiExchange> EditAsync(MarkdownAiRequest request, int[]? prefixTokens, CancellationToken cancellationToken)
     {
         request = MarkdownAi.Validate(request);
         MarkdownAi.EnsureFits(request, prefixTokens);
-        var response = await SendAsync("responses", MarkdownAi.Payload(request), SavedKey(), cancellationToken);
+        var response = await SendAsync("responses", MarkdownAi.Payload(request), keys.RequireSavedKey(), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return new(response, prefixTokens);
     }
 
     /// <summary>Allows unavailable token counting to fall back to labelled estimates without rejecting the edit.</summary>
-    private static async Task<int> CountAsync(object payload, string apiKey, CancellationToken cancellationToken)
+    private async Task<int> CountAsync(object payload, string apiKey, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -120,7 +101,7 @@ internal static class MarkdownAiClient
     }
 
     /// <summary>Calls a fixed OpenAI endpoint with bounded JSON and fixed error messages that never echo remote content.</summary>
-    private static async Task<JsonElement> SendAsync(string endpoint, object? payload, string apiKey, CancellationToken cancellationToken)
+    private async Task<JsonElement> SendAsync(string endpoint, object? payload, string apiKey, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, "https://api.openai.com/v1/" + endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
@@ -130,7 +111,7 @@ internal static class MarkdownAiClient
         }
         try
         {
-            using var response = await Client.SendAsync(request, cancellationToken);
+            using var response = await transport.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 throw Failure((int)response.StatusCode);

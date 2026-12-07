@@ -20,6 +20,7 @@
 using Microsoft.Extensions.Logging;
 using HelpMe.Models;
 using HelpMe.Services;
+using HelpMe.Services.Sqlite;
 
 namespace HelpMe.Tests;
 
@@ -128,7 +129,7 @@ public sealed class PreferredNameSettingsTests
         Assert.Equal(string.Empty, await fixture.ScalarAsync("SELECT preferred_name FROM app_settings;"));
         Assert.Equal(1L, await fixture.ScalarAsync("SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'preferred_name';"));
         Assert.Equal("Keep this saved note.", await fixture.ScalarAsync("SELECT body FROM persistent_memories;"));
-        Assert.Equal(9L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Persists only the normalized name, survives reinitialization, and clears it without altering other settings.</summary>

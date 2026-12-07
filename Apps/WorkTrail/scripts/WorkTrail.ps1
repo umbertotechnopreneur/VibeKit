@@ -1344,23 +1344,12 @@ function Invoke-WorkTrailDebugMsixInstall {
         throw 'The signing certificate must be trusted and usable for code signing.'
     }
 
-    $artifactsRoot = [System.IO.Path]::GetFullPath((Join-Path $script:RepositoryRoot 'artifacts'))
-    $repositoryPrefix = $script:RepositoryRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $artifactsRoot.StartsWith($repositoryPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Refusing to delete an artifacts path outside the repository: $artifactsRoot"
-    }
-    if (Test-Path -LiteralPath $artifactsRoot) {
-        if (((Get-Item -LiteralPath $artifactsRoot -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "Refusing to delete a linked artifacts directory: $artifactsRoot"
-        }
-        Remove-Item -LiteralPath $artifactsRoot -Recurse -Force
-    }
-
-    if ([string]::IsNullOrWhiteSpace($PackageOutputPath)) {
+    $temporaryPackage = [string]::IsNullOrWhiteSpace($PackageOutputPath)
+    if ($temporaryPackage) {
         $invocationId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
-        $script:PackageOutputPath = Join-Path $script:RepositoryRoot "artifacts\msix\debug\$ReleaseVersion\$($Platform.ToLowerInvariant())\$invocationId"
+        $script:PackageOutputPath = Join-Path $script:RepositoryRoot "artifacts\.work\debug-msix\$invocationId"
     }
-    $null = Get-WorkTrailPackageOutputDirectory
+    $debugOutput = Get-WorkTrailPackageOutputDirectory
 
     try {
         Invoke-WorkTrailMsixPackage
@@ -1372,7 +1361,10 @@ function Invoke-WorkTrailDebugMsixInstall {
             $registered.Status -ne 'Ok' -or $registered.Architecture.ToString() -ine $Platform) {
             throw "The installed WorkTrail package did not report version $expectedVersion, $Platform, and Ok status."
         }
-        Write-Output "Installed WorkTrail Debug MSIX $expectedVersion ($Platform): $($packageFile.FullName)"
+        Write-Output "Installed WorkTrail Debug MSIX $expectedVersion ($Platform)."
+        if (-not $temporaryPackage) {
+            Write-Output "Package: $($packageFile.FullName)"
+        }
     }
     finally {
         $project = Join-Path $script:RepositoryRoot 'WorkTrail\WorkTrail.csproj'
@@ -1385,6 +1377,14 @@ function Invoke-WorkTrailDebugMsixInstall {
         }
         catch {
             Write-Warning "WorkTrail Debug build cleanup failed: $($_.Exception.Message)"
+        }
+        if ($temporaryPackage -and (Test-Path -LiteralPath $debugOutput)) {
+            $script:PackageOutputDirectory = $null
+            $null = Get-WorkTrailPackageOutputDirectory
+            if (@(Get-ChildItem -LiteralPath $debugOutput -Recurse -Force | Where-Object LinkType).Count) {
+                throw "Unexpected link inside Debug package output: $debugOutput"
+            }
+            Remove-Item -LiteralPath $debugOutput -Recurse -Force
         }
     }
 }

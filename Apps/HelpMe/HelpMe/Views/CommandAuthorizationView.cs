@@ -24,6 +24,12 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
+/// <summary>Returns either approval of the current preview, cancellation, or replacement text requiring a new review.</summary>
+public readonly record struct CommandReviewDecision(CommandReviewAction Action, string? EditedCommand = null);
+
+/// <summary>Represents mutually exclusive choices at the command authorization boundary.</summary>
+public enum CommandReviewAction { Cancel, Execute, Edit, Explain, Terminal }
+
 /// <summary>Presents command previews, authorization choices, and execution results.</summary>
 public interface ICommandAuthorizationView
 {
@@ -34,7 +40,13 @@ public interface ICommandAuthorizationView
     void RenderPreview(string command, CommandRiskAssessment assessment);
 
     /// <summary>Chooses the normal confirmation or direct countdown without performing execution or risk review.</summary>
-    Task<bool> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken);
+    Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null);
+
+    /// <summary>Shows the effect and options and waits until the user chooses whether to return to review.</summary>
+    bool ShowExplanation(CommandRiskAssessment assessment);
+
+    /// <summary>Shows how to use a separate terminal and offers an explicit copy of the approved command.</summary>
+    void OfferTerminal(string command, CommandShell shell, string directory);
 
     /// <summary>Creates a passive live-output view that can request local command interruption.</summary>
     ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval);
@@ -108,84 +120,77 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
             TerminalTheme.Info);
         _console.WriteLine();
 
-        _console.Write(new Text(_text.Text("Shell.Preview", CommandShellResolver.Describe(assessment.Shell)),
-            Style.Parse(TerminalTheme.Info)));
+        var context = TerminalTheme.PairGrid(
+        [
+            TerminalTheme.CompactMetric(_text.Text("Shell.PreviewLabel"), CommandShellResolver.Describe(assessment.Shell), TerminalTheme.Info),
+            TerminalTheme.CompactMetric(_text.Text("Chat.DirectoryLabel"), TerminalText.Safe(assessment.WorkingDirectory))
+        ], preferredPairs: 1, width: Math.Max(1, _console.Profile.Width - 2));
+        _console.Write(new Padder(context, new Padding(2, 0, 0, 0)));
         _console.WriteLine();
 
         foreach (var line in command.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
         {
-            _console.MarkupLine($"  [bold {TerminalTheme.Primary}]{Markup.Escape(line)}[/]");
+            _console.MarkupLine($"  [bold {TerminalTheme.Primary}]{Markup.Escape(TerminalText.VisibleControls(line))}[/]");
         }
 
         _console.WriteLine();
         _console.MarkupLine(
-            $" [{color}]{Markup.Escape(RiskIcon(assessment.Level))}{Markup.Escape(_text.Text("Command.Risk"))}: [bold]{assessment.Score}/100[/] · [bold]{Markup.Escape(_text.Text($"Command.Risk.{assessment.Level}"))}[/][/]");
+            $"  [{color}]{Markup.Escape(RiskIcon(assessment.Level))}{Markup.Escape(_text.Text("Command.Risk"))}: [bold]{assessment.Score}/100[/] · [bold]{Markup.Escape(_text.Text($"Command.Risk.{assessment.Level}"))}[/][/]");
         _console.WriteLine();
-        var reviewIcon = TerminalTheme.IconPrefix(_shell.Options, assessment.UsedAi ? "🤖" : "🛡", assessment.UsedAi ? "AI" : "!");
+        var reviewIcon = TerminalTheme.IconPrefix(_shell.Options, assessment.UsedAi ? "🤖" : "🔎", assessment.UsedAi ? "AI" : "!");
 
-        _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(reviewIcon)}{Markup.Escape(assessment.UsedAi ? _text.Text("Command.AiReview") : _text.Text("Command.LocalReview"))}[/]");
+        _console.MarkupLine($"  [bold {TerminalTheme.Info}]{Markup.Escape(reviewIcon)}{Markup.Escape(assessment.UsedAi ? _text.Text("Command.AiReview") : _text.Text("Command.LocalReview"))}[/]");
         _console.WriteLine();
         _markdown.RenderCommandReview(assessment.DescriptionMarkdown);
         _console.WriteLine();
 
         if (!string.IsNullOrWhiteSpace(assessment.Advisory))
         {
-            ConversationText.Write(_console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(assessment.Advisory)}[/]"));
+            ConversationText.Write(_console, new Markup($"[{TerminalTheme.Muted}]{Markup.Escape(assessment.Advisory)}[/]"));
         }
 
-        ConversationText.Write(_console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(_text.Text("Command.SendOutput"))}[/]"));
+        ConversationText.Write(_console, new Markup($"[{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Command.SendOutput"))}[/]"));
         _console.WriteLine();
     }
 
     /// <summary>Chooses the normal confirmation or direct countdown without performing execution or risk review.</summary>
     /// <param name="executionMode">The command confirmation or direct countdown mode.</param>
     /// <param name="cancellationToken">The token used to cancel the interaction.</param>
+    /// <param name="editLimit">Maximum editable length, or null when the caller relies on this exact command.</param>
     /// <exception cref="ArgumentOutOfRangeException">The execution mode is unsupported.</exception>
     /// <exception cref="ApplicationExitRequestedException">The user successfully copied the command and requested exit.</exception>
-    public async Task<bool> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken)
+    public async Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var state = new TerminalStateScope(_console, _text, TerminalActivityState.NeedsInput);
 
-        return await (executionMode switch
+        var choice = executionMode switch
         {
-            CommandExecutionMode.Confirm => Task.FromResult(Confirm()),
-            CommandExecutionMode.Direct => new CommandCountdownView(_console, _text).WaitAsync(cancellationToken,
-                () => CommandCopyView.Copy(_console, _text, _clipboard, _previewedCommand, exitAfterCopy: true)),
+            CommandExecutionMode.Confirm => _decisionOverride?.Invoke() ?? ChooseAction(editLimit.HasValue),
+            CommandExecutionMode.Direct => await new CommandCountdownView(_console, _text)
+                .WaitAsync(cancellationToken, editLimit.HasValue).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(executionMode))
-        }).ConfigureAwait(false);
-    }
+        };
 
-    #endregion
+        if (choice == CommandDecision.Terminal && editLimit.HasValue) return new(CommandReviewAction.Terminal);
+        if (choice == CommandDecision.Explain) return new(CommandReviewAction.Explain);
 
-    #region Implementation
-
-    /// <summary>Asks for default-negative approval and leaves a compact receipt for the accepted command.</summary>
-    /// <exception cref="ApplicationExitRequestedException">The user successfully copied the command and requested exit.</exception>
-    private bool Confirm()
-    {
-        var choice = _decisionOverride?.Invoke() ?? TerminalConversationPrompt.Select(_console, _text,
-        [
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Cancel,
-                TerminalTheme.IconPrefix(_shell.Options, "❌", "-") + _text.Text("Common.No"), Tone: TerminalMenuTone.Muted),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Execute,
-                TerminalTheme.IconPrefix(_shell.Options, "✅", "+") + _text.Text("Common.Yes"), Tone: TerminalMenuTone.Caution),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.Copy,
-                TerminalTheme.IconPrefix(_shell.Options, "📋", "+") + _text.Text("Command.Copy"), Tone: TerminalMenuTone.Positive),
-            new TerminalMenuChoice<CommandDecision>(CommandDecision.CopyAndExit,
-                TerminalTheme.IconPrefix(_shell.Options, "🚪", ">") + _text.Text("Command.CopyAndExit"), Tone: TerminalMenuTone.Positive)
-        ], _text.Text("Command.Authorize"), echoSelection: false);
+        if (choice == CommandDecision.Edit && editLimit is { } limit && _previewedCommand is not null)
+        {
+            var edited = new MultilineChatPrompt(_console, _text).ReadCommand(_previewedCommand, limit);
+            return string.IsNullOrWhiteSpace(edited) ? new(CommandReviewAction.Cancel) : new(CommandReviewAction.Edit, edited);
+        }
 
         if (choice is CommandDecision.Copy or CommandDecision.CopyAndExit)
         {
             CommandCopyView.Copy(_console, _text, _clipboard, _previewedCommand, exitAfterCopy: choice == CommandDecision.CopyAndExit);
 
-            return false;
+            return new(CommandReviewAction.Cancel);
         }
 
         var authorized = choice == CommandDecision.Execute;
 
-        if (authorized)
+        if (authorized && executionMode == CommandExecutionMode.Confirm)
         {
             var command = TerminalText.ClipMiddle(_previewedCommand ?? string.Empty, 50);
 
@@ -193,26 +198,83 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
             _console.WriteLine();
             _console.WriteLine();
         }
-        else
+        else if (!authorized)
         {
             _console.Write(new TerminalActivityRow(_text.Text("Command.Cancelled"),
                 TerminalActivityState.Cancelled, useSymbols: !_shell.Options.NoEmoji));
             _console.WriteLine();
         }
 
-        return authorized;
+        return new(authorized ? CommandReviewAction.Execute : CommandReviewAction.Cancel);
     }
+
+    #endregion
+
+    #region Implementation
+
+    /// <summary>Offers manual approval, optional editing, and copying with cancellation selected by default.</summary>
+    private CommandDecision ChooseAction(bool allowEdit)
+    {
+        var choices = new List<TerminalMenuChoice<CommandDecision>>
+        {
+            ReviewChoice(CommandDecision.Cancel, "Common.Cancel", "X", "X", TerminalMenuTone.Caution),
+            ReviewChoice(CommandDecision.Execute, "Command.Execute", "▶", ">", TerminalMenuTone.Positive)
+        };
+        if (allowEdit)
+        {
+            choices.Add(ReviewChoice(CommandDecision.Edit, "Command.Edit", "✎", "~"));
+            choices.Add(ReviewChoice(CommandDecision.Terminal, "Command.TerminalTitle", "⌘", "#"));
+        }
+        choices.Add(ReviewChoice(CommandDecision.Explain, "Command.Explain", "?", "?"));
+        choices.Add(ReviewChoice(CommandDecision.Copy, "Command.Copy", "▤", "+"));
+        choices.Add(ReviewChoice(CommandDecision.CopyAndExit, "Command.CopyAndExit", "↗", "^"));
+        return TerminalConversationPrompt.Select(_console, _text, choices, _text.Text("Command.Authorize"), echoSelection: false);
+    }
+
+    /// <summary>Pairs an action label with its symbol and an accessible monochrome fallback.</summary>
+    private TerminalMenuChoice<CommandDecision> ReviewChoice(
+        CommandDecision decision, string labelKey, string icon, string fallback, TerminalMenuTone tone = TerminalMenuTone.Primary) =>
+        new(decision, TerminalTheme.IconPrefix(_shell.Options, icon, fallback) + _text.Text(labelKey), Tone: tone);
 
     #endregion
 
     #region Types
 
     /// <summary>Identifies the user's decision after reviewing a proposed command.</summary>
-    internal enum CommandDecision { Cancel, Execute, Copy, CopyAndExit }
+    internal enum CommandDecision { Cancel, Execute, Edit, Explain, Terminal, Copy, CopyAndExit }
 
     #endregion
 
     #region Methods
+
+    /// <summary>Pauses the direct timer while the user reads the review and chooses the next action.</summary>
+    public bool ShowExplanation(CommandRiskAssessment assessment)
+    {
+        TerminalTheme.WriteRule(_console, _text.Text("Command.Explain"), TerminalTheme.Info);
+        if (assessment.ExplanationMarkdown is null) _shell.RenderNotice(_text.Text("Command.ExplanationLocal"));
+        _markdown.RenderCommandReview(assessment.ExplanationMarkdown ?? assessment.DescriptionMarkdown);
+        return TerminalConversationPrompt.Select(_console, _text, new List<TerminalMenuChoice<bool>>
+        {
+            new(false, _text.Text("Common.Cancel")),
+            new(true, _text.Text("Command.BackToReview"))
+        }, _text.Text("Command.Authorize"), echoSelection: false);
+    }
+
+    /// <summary>Leaves interactive input with the user's terminal and copies only when explicitly selected.</summary>
+    public void OfferTerminal(string command, CommandShell shell, string directory)
+    {
+        _shell.RenderNotice(_text.Text("Command.TerminalHandoff", CommandShellResolver.Describe(shell), TerminalText.Safe(directory)));
+        try
+        {
+            if (TerminalConversationPrompt.Select(_console, _text, new List<TerminalMenuChoice<bool>>
+            {
+                new(false, _text.Text("Common.Back")),
+                new(true, _text.Text("Command.Copy"))
+            }, _text.Text("Command.TerminalTitle"), echoSelection: false))
+                CommandCopyView.Copy(_console, _text, _clipboard, command, exitAfterCopy: false);
+        }
+        catch (InteractiveFlowCanceledException) { }
+    }
 
     /// <summary>Creates a passive live-output view that can request local command interruption.</summary>
     /// <param name="silenceNoticeInterval">How long silence lasts before displaying an elapsed-time notice.</param>
@@ -224,7 +286,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
     public void RenderExecutionResult(CommandExecutionResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var succeeded = result.ExitCode == 0 && !result.TimedOut && !result.Cancelled;
+        var succeeded = result.State == CommandRunState.Completed;
         var exitLabel = result.Cancelled ? _text.Text("Command.Interrupted")
             : result.TimedOut ? _text.Text("Command.Timeout") : result.ExitCode?.ToString() ?? _text.Text("Command.Timeout");
         var summary = _text.Text("Command.Output") + " · " + _text.Text("Command.ExitCode") + ": " + exitLabel;
@@ -262,7 +324,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView
 
         _console.Write(new Rows(details));
         _console.WriteLine();
-        WriteOutputIssueLink();
+        if (!succeeded && !result.Cancelled) WriteOutputIssueLink();
     }
 
     #endregion

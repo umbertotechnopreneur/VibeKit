@@ -26,6 +26,34 @@ internal static partial class UiTextCatalog
     /// <summary>Adds concrete help examples and argument meanings in every supported language.</summary>
     private static void AddHelpArgumentEntries(Dictionary<string, LocalizedText> entries)
     {
+        entries.Add("Help.Browse.CommandList", new(
+            English: "Browse terminal commands here. During a chat, type /help for chat shortcuts.",
+            Italian: "Consulta qui i comandi del terminale. Durante una chat, digita /help per vedere le scorciatoie.",
+            French: "Consultez ici les commandes du terminal. Dans une discussion, tapez /help pour afficher les raccourcis.",
+            German: "Hier findest du die Terminalbefehle. Gib im Chat /help ein, um die Chatbefehle zu sehen.",
+            Spanish: "Consulta aquí los comandos del terminal. Durante un chat, escribe /help para ver los atajos.",
+            Vietnamese: "Xem các lệnh terminal tại đây. Trong cuộc trò chuyện, nhập /help để xem các lệnh tắt."));
+        entries.Add("Help.Browse.PreviewDestination", new(
+            English: "Preview where files will be copied or moved. Use --output for the destination folder.",
+            Italian: "Vedi dove verranno copiati o spostati i file. Indica la cartella di destinazione con --output.",
+            French: "Vérifiez où les fichiers seront copiés ou déplacés. Indiquez le dossier de destination avec --output.",
+            German: "Prüfe, wohin die Dateien kopiert oder verschoben werden. Gib den Zielordner mit --output an.",
+            Spanish: "Comprueba dónde se copiarán o moverán los archivos. Indica la carpeta de destino con --output.",
+            Vietnamese: "Xem trước nơi tệp sẽ được sao chép hoặc di chuyển. Dùng --output để chỉ định thư mục đích."));
+        entries.Add("Help.Browse.PreviewDelete", new(
+            English: "See which files would be deleted before you approve the operation.",
+            Italian: "Vedi quali file verrebbero eliminati prima di approvare l’operazione.",
+            French: "Vérifiez quels fichiers seraient supprimés avant d’approuver l’opération.",
+            German: "Prüfe vor der Freigabe, welche Dateien gelöscht würden.",
+            Spanish: "Consulta qué archivos se eliminarían antes de aprobar la operación.",
+            Vietnamese: "Xem những tệp nào sẽ bị xóa trước khi bạn chấp thuận thao tác."));
+        entries.Add("Help.Browse.Reset", new(
+            English: "Run first-time setup again on the next launch. Adding all immediately erases the local database, including settings, memories and chat history.",
+            Italian: "Ripete la configurazione iniziale al prossimo avvio. Aggiungendo all elimini subito il database locale, incluse impostazioni, memorie e cronologia delle chat.",
+            French: "Relance la configuration initiale au prochain démarrage. Ajouter all efface immédiatement la base locale, y compris les réglages, les souvenirs et l’historique des discussions.",
+            German: "Beim nächsten Start beginnt die Ersteinrichtung. Der Zusatz all löscht sofort die lokale Datenbank samt Einstellungen, Erinnerungen und Chatverlauf.",
+            Spanish: "Repite la configuración inicial en el próximo inicio. Añadir all borra de inmediato la base de datos local con los ajustes, las memorias y el historial de chat.",
+            Vietnamese: "Chạy lại thiết lập ban đầu vào lần mở tiếp theo. Thêm all sẽ xóa ngay cơ sở dữ liệu cục bộ, bao gồm cài đặt, ghi nhớ và lịch sử trò chuyện."));
         entries.Add("Help.Browse.DiagnoseExample", new(
             English: "dotnet build failed",
             Italian: "dotnet build non riesce",

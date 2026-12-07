@@ -112,13 +112,7 @@ public sealed class NativeFiles
     /// <summary>Registers a local documentation root after rejecting unsupported paths and reparse points.</summary>
     public WorkspaceInfo Open(string root)
     {
-        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        if (!Directory.Exists(root) || root.StartsWith("\\\\", StringComparison.Ordinal))
-        {
-            throw Error("invalid-folder", "Choose a local documentation folder.");
-        }
-
-        RejectLinks(root);
+        root = ValidateLocalFolder(root);
         var id = Id(root);
         _roots[id] = root;
         var name = Path.GetFileName(root);
@@ -132,6 +126,18 @@ public sealed class NativeFiles
             CanReopen: true,
             CanWriteSidecars: true,
             CanOpenParent: Directory.GetParent(root) != null));
+    }
+
+    /// <summary>Validates a local directory and its ancestors without registering it as a workspace grant.</summary>
+    public static string ValidateLocalFolder(string path)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!Directory.Exists(fullPath) || fullPath.StartsWith("\\\\", StringComparison.Ordinal))
+        {
+            throw Error("invalid-folder", "Choose a local documentation folder.");
+        }
+        RejectLinks(fullPath);
+        return fullPath;
     }
 
     /// <summary>Reopens the remembered local workspace or reports that it is unavailable.</summary>

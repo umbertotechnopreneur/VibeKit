@@ -44,6 +44,8 @@ Vignette uses the .NET Desktop Runtime 10 x64. The other four individual Windows
 
 ## Build from source
 
+Build each distribution on its native operating system: build Windows packages on Windows and Linux packages on Linux. Do not use virtual machines for Nostalgia builds.
+
 Run these commands from this directory. Windows requires the .NET 10 SDK, WinUI build tools, MSVC x64, the Windows SDK, Python and WiX 5.0.2. The local channel signs the executable and MSI with the registered VibeWare development certificate. Use `-Channel public` to produce the unsigned Windows distribution.
 
 ```powershell
@@ -85,7 +87,7 @@ python3 build/build-linux.py
 For example, on amd64 install the suite with:
 
 ```sh
-sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.2_amd64.deb
+sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.11_amd64.deb
 ```
 
 APT resolves the operating-system dependencies, including GNOME Shell 50. Open **Nostalgia** from the GNOME application menu to switch effects on or off, open their independent panels, and choose whether the launcher starts at sign-in. GNOME manages the extensions in the current session. Water Ripple and Retro Sound keep their existing sign-in controls in their own panels.

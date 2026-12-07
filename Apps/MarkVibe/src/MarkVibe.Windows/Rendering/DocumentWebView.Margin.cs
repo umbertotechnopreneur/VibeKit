@@ -6,7 +6,6 @@
  * VBWR E */
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
-using MarkVibe.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -25,7 +24,7 @@ internal sealed partial class DocumentWebView
     private readonly ColumnDefinition _sourceEdgeColumn = new();
     private readonly ColumnDefinition _paperEdgeColumn = new();
     private readonly ImageBrush _paperImage = new() { Stretch = Stretch.Fill };
-    private string? _tileName;
+    private string? _tilePath;
     private byte[]? _tilePixels;
     private (int Width, double Phase)? _paintedMargin;
 
@@ -43,10 +42,10 @@ internal sealed partial class DocumentWebView
         Control.SizeChanged += PaperEdgeSizeChanged;
     }
 
-    /// <summary>Uses the native splitter ratio and gives Source-only mode its entire viewport back.</summary>
-    public void SetPaperMargin(string view, double sourceRatio)
+    /// <summary>Uses the full viewport for Focus and leaves a paper edge in Split and map previews.</summary>
+    public void SetPaperMargin(string view, double sourceRatio, bool preview = false)
     {
-        _margin.Visibility = view is "read" or "split" ? Visibility.Visible : Visibility.Collapsed;
+        _margin.Visibility = view == "split" || (view == "read" && preview) ? Visibility.Visible : Visibility.Collapsed;
         var fraction = view == "split" ? sourceRatio : 0;
         _sourceEdgeColumn.Width = new GridLength(fraction, GridUnitType.Star);
         _paperEdgeColumn.Width = new GridLength(1 - fraction, GridUnitType.Star);
@@ -63,20 +62,20 @@ internal sealed partial class DocumentWebView
         }
         var paper = Text(material, "paper");
         var dark = material.TryGetProperty("dark", out var value) && value.ValueKind == JsonValueKind.True;
-        var name = ReaderPaper.Options.Any(option => option.Id == paper) ? $"paper-{paper}-{(dark ? "dark" : "light")}.png" : null;
-        if (_tileName == name && _tilePixels != null) { return; }
+        var path = _rendererEnvironment.PaperTilePath(paper, dark);
+        if (_tilePath == path && _tilePixels != null) { return; }
         _paperEdge.Background = paperBrush;
-        if (_tileName == name) { return; }
-        _tileName = name;
+        if (_tilePath == path) { return; }
+        _tilePath = path;
         _tilePixels = null;
         _paintedMargin = null;
-        if (name == null) { return; }
+        if (path == null) { return; }
 
-        using var file = File.OpenRead(Path.Combine(_options.AssetsDirectory, "images", name));
+        using var file = File.OpenRead(path);
         using var stream = file.AsRandomAccessStream();
         var tile = new WriteableBitmap(PaperTileSize, PaperTileSize);
         await tile.SetSourceAsync(stream);
-        if (_disposed || _tileName != name || tile.PixelWidth != PaperTileSize || tile.PixelHeight != PaperTileSize) { return; }
+        if (_disposed || _tilePath != path || tile.PixelWidth != PaperTileSize || tile.PixelHeight != PaperTileSize) { return; }
         var pixels = new byte[PaperTileSize * PaperTileSize * 4];
         using var buffer = tile.PixelBuffer.AsStream();
         buffer.ReadExactly(pixels);

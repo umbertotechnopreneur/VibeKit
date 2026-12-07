@@ -26,9 +26,112 @@ internal static partial class UiTextCatalog
     /// <summary>Adds the complete six-language conversation UI catalog.</summary>
     private static void AddConversationEntries(Dictionary<string, LocalizedText> entries)
     {
+        entries.Add("Chat.Suspended", new(
+            English: "Chat suspended. Start hm --chat and enter /resume to return.",
+            Italian: "Chat sospesa. Apri hm --chat e digita /resume per riprenderla.",
+            French: "Chat suspendu. Lancez hm --chat puis saisissez /resume pour reprendre.",
+            German: "Chat pausiert. Starte hm --chat und gib /resume ein, um fortzufahren.",
+            Spanish: "Chat en pausa. Abre hm --chat y escribe /resume para retomarlo.",
+            Vietnamese: "Đã tạm dừng. Mở hm --chat rồi nhập /resume để tiếp tục."));
+        entries.Add("Chat.ResumeFresh", new(
+            English: "Open a fresh chat to resume the saved session.",
+            Italian: "Apri una nuova chat per riprendere la sessione salvata.",
+            French: "Ouvrez un nouveau chat pour reprendre la session enregistrée.",
+            German: "Öffne einen neuen Chat, um die gespeicherte Sitzung fortzusetzen.",
+            Spanish: "Abre un chat nuevo para retomar la sesión guardada.",
+            Vietnamese: "Mở cuộc trò chuyện mới để tiếp tục phiên đã lưu."));
+        entries.Add("Chat.NoCheckpoint", new(
+            English: "No suspended chat found.",
+            Italian: "Non ci sono chat sospese.",
+            French: "Aucun chat suspendu.",
+            German: "Kein pausierter Chat gefunden.",
+            Spanish: "No hay chats en pausa.",
+            Vietnamese: "Chưa có cuộc trò chuyện tạm dừng."));
+        entries.Add("Chat.Resumed", new(
+            English: "Chat resumed · Results saved: {0} · View with /results",
+            Italian: "Chat ripresa · Esiti salvati: {0} · Apri con /results",
+            French: "Chat repris · Résultats enregistrés : {0} · Voir avec /results",
+            German: "Chat fortgesetzt · Gespeicherte Ergebnisse: {0} · Anzeigen mit /results",
+            Spanish: "Chat retomado · Resultados guardados: {0} · Ver con /results",
+            Vietnamese: "Đã tiếp tục · Kết quả đã lưu: {0} · Xem bằng /results"));
+        entries.Add("Chat.SuspendHelp", new(
+            English: "Save the current context and recent results, then exit.",
+            Italian: "Salva il contesto e gli ultimi esiti, poi esci.",
+            French: "Enregistrer le contexte et les derniers résultats, puis quitter.",
+            German: "Kontext und letzte Ergebnisse speichern und beenden.",
+            Spanish: "Guarda el contexto y los últimos resultados, y sal.",
+            Vietnamese: "Lưu ngữ cảnh và kết quả gần đây rồi thoát."));
+        entries.Add("Chat.ResumeHelp", new(
+            English: "Resume the last suspended session in a new chat.",
+            Italian: "Riprendi l’ultima sessione sospesa da una nuova chat.",
+            French: "Reprendre la dernière session suspendue dans un nouveau chat.",
+            German: "Letzte pausierte Sitzung in einem neuen Chat fortsetzen.",
+            Spanish: "Retoma la última sesión en pausa desde un chat nuevo.",
+            Vietnamese: "Tiếp tục phiên tạm dừng gần nhất trong cuộc trò chuyện mới."));
+        entries.Add("Chat.ResultsTitle", new(
+            English: "Command results",
+            Italian: "Esiti dei comandi",
+            French: "Résultats des commandes",
+            German: "Befehlsergebnisse",
+            Spanish: "Resultados de comandos",
+            Vietnamese: "Kết quả lệnh"));
+        entries.Add("Chat.ResultsEmpty", new(
+            English: "No command results in this chat yet.",
+            Italian: "Questa chat non ha ancora esiti da mostrare.",
+            French: "Ce chat ne contient encore aucun résultat.",
+            German: "In diesem Chat gibt es noch keine Ergebnisse.",
+            Spanish: "Este chat aún no tiene resultados.",
+            Vietnamese: "Cuộc trò chuyện này chưa có kết quả lệnh."));
+        entries.Add("Chat.ResultsHelp", new(
+            English: "Enter a result number to see its output.",
+            Italian: "Digita il numero di un esito per vederne l’output.",
+            French: "Saisissez le numéro d’un résultat pour voir sa sortie.",
+            German: "Gib eine Ergebnisnummer ein, um die Ausgabe zu sehen.",
+            Spanish: "Escribe el número de un resultado para ver su salida.",
+            Vietnamese: "Nhập số của kết quả để xem đầu ra."));
+        entries.Add("Chat.ResultsSelection", new(
+            English: "Use /results to see which result numbers you can open.",
+            Italian: "Usa /results per vedere i numeri degli esiti disponibili.",
+            French: "Utilisez /results pour voir les numéros disponibles.",
+            German: "Mit /results siehst du die verfügbaren Ergebnisnummern.",
+            Spanish: "Usa /results para ver los números de resultados disponibles.",
+            Vietnamese: "Dùng /results để xem các số kết quả có thể mở."));
+        entries.Add("Chat.GoalLabel", new("Goal", "Obiettivo", "Objectif", "Ziel", "Objetivo", "Mục tiêu"));
+        entries.Add("Chat.GoalEvidence", new("Result", "Risultato", "Résultat", "Ergebnis", "Resultado", "Kết quả"));
+        entries.Add("Chat.Guide.Goals", new("Goals and resuming", "Obiettivi e ripresa", "Objectifs et reprise", "Ziele und Fortsetzen", "Objetivos y reanudación", "Mục tiêu và tiếp tục"));
+        entries.Add("Chat.Guide.Commands", new("Running commands", "Esecuzione dei comandi", "Exécution des commandes", "Befehle ausführen", "Ejecución de comandos", "Chạy lệnh"));
+        entries.Add("Chat.Guide.Session", new("Chat session", "Sessione di chat", "Session de discussion", "Chatsitzung", "Sesión de chat", "Phiên trò chuyện"));
+        entries.Add("Chat.GoalHelp", new(
+            English: "Set a goal with /goal followed by a description. Use /done when you reach it.",
+            Italian: "Scrivi /goal seguito dal tuo obiettivo. Usa /done quando lo raggiungi.",
+            French: "Saisissez /goal suivi de votre objectif. Terminez avec /done.",
+            German: "Gib /goal und dein Ziel ein. Mit /done schließt du es ab.",
+            Spanish: "Escribe /goal seguido de tu objetivo. Termina con /done.",
+            Vietnamese: "Nhập /goal và mục tiêu. Dùng /done khi hoàn thành."));
+        entries.Add("Chat.GoalDecision", new(
+            English: "Use /done to close this goal, or type your next request to continue from this result.",
+            Italian: "Scrivi /done per chiudere l’obiettivo, oppure dimmi come proseguire da questo risultato.",
+            French: "Saisissez /done pour clore cet objectif, ou indiquez comment poursuivre à partir de ce résultat.",
+            German: "Schließe das Ziel mit /done ab oder gib ein, wie du mit diesem Ergebnis weiterarbeiten möchtest.",
+            Spanish: "Escribe /done para cerrar el objetivo o indica cómo continuar a partir de este resultado.",
+            Vietnamese: "Nhập /done để kết thúc mục tiêu hoặc cho biết bạn muốn tiếp tục thế nào từ kết quả này."));
+        entries.Add("Chat.GoalDone", new(
+            English: "Goal closed. You can keep chatting.",
+            Italian: "Obiettivo chiuso. Puoi continuare la chat.",
+            French: "Objectif clos. Vous pouvez continuer la discussion.",
+            German: "Ziel abgeschlossen. Du kannst weiterchatten.",
+            Spanish: "Objetivo cerrado. Puedes seguir conversando.",
+            Vietnamese: "Đã đóng mục tiêu. Bạn có thể tiếp tục trò chuyện."));
+        entries.Add("Chat.DoneHelp", new(
+            English: "Close the current goal.",
+            Italian: "Chiude l’obiettivo corrente.",
+            French: "Clôture l’objectif en cours.",
+            German: "Schließt das aktuelle Ziel ab.",
+            Spanish: "Cierra el objetivo actual.",
+            Vietnamese: "Đóng mục tiêu hiện tại."));
         entries.Add("Chat.SessionSummaryUnavailable", new(
             English: "The final session summary could not be refreshed. Totals are unavailable.",
-            Italian: "Impossibile aggiornare lo specchietto finale della sessione. I totali non sono disponibili.",
+            Italian: "Impossibile aggiornare il riepilogo finale della sessione. I totali non sono disponibili.",
             French: "Impossible d'actualiser le résumé final de la session. Les totaux sont indisponibles.",
             German: "Die abschließende Sitzungsübersicht konnte nicht aktualisiert werden. Summen sind nicht verfügbar.",
             Spanish: "No se pudo actualizar el resumen final de la sesión. Los totales no están disponibles.",
@@ -56,7 +159,7 @@ internal static partial class UiTextCatalog
             Vietnamese: "Đã xóa hội thoại."));
         entries.Add("Chat.DisplayHint", new(
             English: "The session summary appears when the workflow ends. Use /status now, or ask to show it after every visible AI result in all workflows.",
-            Italian: "Lo specchietto sessione compare al termine del flusso. Usa /status ora, o chiedi di mostrarlo dopo ogni risultato AI visibile in tutti i flussi.",
+            Italian: "Il riepilogo della sessione compare al termine del flusso. Usa /status ora, o chiedi di mostrarlo dopo ogni risultato AI visibile in tutti i flussi.",
             French: "Le résumé apparaît à la fin du flux. Utilisez /status maintenant ou demandez à l'afficher après chaque résultat IA visible dans tous les flux.",
             German: "Die Sitzungsübersicht erscheint am Ende des Ablaufs. Mit /status sofort anzeigen oder nach jedem sichtbaren KI-Ergebnis in allen Abläufen anfordern.",
             Spanish: "El resumen aparece al terminar el flujo. Usa /status ahora o pide que se muestre después de cada resultado visible de IA en todos los flujos.",
@@ -95,25 +198,25 @@ internal static partial class UiTextCatalog
             Vietnamese: "Nhập tương tác cần terminal ANSI hỗ trợ dán có dấu phân định. Khi chẩn đoán, bạn cũng có thể dùng --input-file."));
         entries.Add("Chat.SessionSummaryShown", new(
             English: "Session summary **shown after every visible AI result** in all workflows.",
-            Italian: "Specchietto sessione **visibile dopo ogni risultato AI** in tutti i flussi.",
+            Italian: "Riepilogo sessione **visibile dopo ogni risultato AI** in tutti i flussi.",
             French: "Résumé de session **affiché après chaque résultat IA visible** dans tous les flux.",
             German: "Sitzungsübersicht wird **nach jedem sichtbaren KI-Ergebnis** in allen Abläufen angezeigt.",
             Spanish: "Resumen de sesión **visible después de cada resultado de IA** en todos los flujos.",
             Vietnamese: "**Hiện bảng tóm tắt phiên sau mỗi kết quả AI thấy được** trong mọi quy trình."));
         entries.Add("Chat.SessionSummaryHidden", new(
             English: "Session summary appears **only when a workflow ends**. View it now with `/status`.",
-            Italian: "Lo specchietto sessione compare **solo al termine del flusso**. Puoi vederlo ora con `/status`.",
+            Italian: "Il riepilogo della sessione compare **solo al termine del flusso**. Puoi vederlo ora con `/status`.",
             French: "Le résumé de session apparaît **uniquement à la fin d'un flux**. Consultez-le maintenant avec `/status`.",
             German: "Die Sitzungsübersicht erscheint **nur am Ende eines Ablaufs**. Mit `/status` jetzt anzeigen.",
             Spanish: "El resumen de sesión aparece **solo al terminar un flujo**. Consúltalo ahora con `/status`.",
             Vietnamese: "Bảng tóm tắt phiên chỉ xuất hiện **khi quy trình kết thúc**. Xem ngay bằng `/status`."));
         entries.Add("Chat.ExecutionConfirmationRequired", new(
-            English: "Every suggested command now requires your confirmation. `--direct` can still override this global preference for the current session.",
-            Italian: "Ogni comando suggerito ora richiede la tua conferma. `--direct` può ancora ignorare questa preferenza globale per la sessione corrente.",
-            French: "Chaque commande suggérée requiert désormais votre confirmation. `--direct` peut encore remplacer cette préférence globale pour la session en cours.",
-            German: "Jeder vorgeschlagene Befehl erfordert jetzt deine Bestätigung. `--direct` kann diese globale Einstellung für die aktuelle Sitzung weiterhin überschreiben.",
-            Spanish: "Cada comando sugerido requiere ahora tu confirmación. `--direct` todavía puede sustituir esta preferencia global para la sesión actual.",
-            Vietnamese: "Mỗi lệnh được gợi ý giờ đều cần bạn xác nhận. `--direct` vẫn có thể ghi đè tùy chọn toàn cục này cho phiên hiện tại."));
+            English: "I’ll ask before each command, including in future chats.",
+            Italian: "Ti chiederò conferma prima di ogni comando, anche nelle prossime chat.",
+            French: "Je demanderai votre accord avant chaque commande, y compris dans les prochaines discussions.",
+            German: "Ich frage vor jedem Befehl, auch in künftigen Chats.",
+            Spanish: "Te pediré permiso antes de cada comando, también en futuros chats.",
+            Vietnamese: "Tôi sẽ hỏi trước mỗi lệnh, kể cả trong các cuộc trò chuyện sau."));
         entries.Add("Chat.ExecutionConfirmationSavedForLater", new(
             English: "Manual confirmation is now the global default. `--direct` remains active for this session.",
             Italian: "La conferma manuale è ora l'impostazione globale. `--direct` resta attivo per questa sessione.",
@@ -122,12 +225,12 @@ internal static partial class UiTextCatalog
             Spanish: "La confirmación manual es ahora la opción global. `--direct` permanece activo durante esta sesión.",
             Vietnamese: "Xác nhận thủ công hiện là tùy chọn toàn cục. `--direct` vẫn hoạt động trong phiên này."));
         entries.Add("Chat.DirectExecutionEnabled", new(
-            English: "Direct execution is now the global default for questions and chat. Eligible commands still receive local and AI risk checks, then a cancellable countdown.",
-            Italian: "L'esecuzione diretta è ora l'impostazione globale per domande e chat. I comandi idonei ricevono comunque controlli di rischio locali e AI, poi un countdown annullabile.",
-            French: "L'exécution directe est maintenant le réglage global pour les questions et le chat. Les commandes admissibles reçoivent toujours des contrôles de risque locaux et IA, puis un délai annulable.",
-            German: "Direkte Ausführung ist jetzt die globale Einstellung für Fragen und Chats. Geeignete Befehle erhalten weiterhin lokale und KI-Risikoprüfungen, danach folgt ein abbrechbarer Countdown.",
-            Spanish: "La ejecución directa es ahora la opción global para preguntas y chat. Los comandos aptos siguen recibiendo controles de riesgo locales y de IA, y después una cuenta atrás cancelable.",
-            Vietnamese: "Thực thi trực tiếp hiện là tùy chọn toàn cục cho câu hỏi và chat. Các lệnh đủ điều kiện vẫn được kiểm tra rủi ro cục bộ và AI, sau đó có đếm ngược có thể hủy."));
+            English: "From now on, including future chats, I’ll run commands that pass local and AI checks. You’ll have 5 seconds to cancel with Esc. To switch back, say “Always ask me first”.",
+            Italian: "Da ora, anche nelle prossime chat, eseguirò i comandi che superano i controlli locali e la revisione AI. Avrai 5 secondi per fermarmi con Esc. Per tornare indietro, dimmi «Chiedimelo ogni volta».",
+            French: "Désormais, même dans les prochaines discussions, je lancerai les commandes validées localement et par l’IA. Vous aurez 5 secondes pour annuler avec Échap. Pour revenir, dites « Demande-moi à chaque fois ».",
+            German: "Auch in künftigen Chats führe ich Befehle nach lokaler Prüfung und KI-Freigabe aus. Du hast 5 Sekunden zum Abbrechen mit Esc. Sage „Frag mich jedes Mal“, um zurückzuwechseln.",
+            Spanish: "Desde ahora, también en futuros chats, ejecutaré los comandos que pasen las comprobaciones locales y de IA. Tendrás 5 segundos para cancelar con Esc. Para volver, dime «Pregúntame siempre».",
+            Vietnamese: "Từ nay, kể cả trong các cuộc trò chuyện sau, tôi sẽ chạy lệnh sau khi vượt qua kiểm tra cục bộ và AI. Bạn có 5 giây để hủy bằng Esc. Để đổi lại, hãy nói “Luôn hỏi tôi trước”."));
         entries.Add("Chat.CommandSuggestionsShown", new(
             English: "Command menu and previews **shown** in this chat.",
             Italian: "Menu e anteprime dei comandi **visibili** in questa chat.",
@@ -233,13 +336,9 @@ internal static partial class UiTextCatalog
             German: "Die Anfrage überschreitet den verfügbaren Kontext. Kürzen Sie sie, nutzen Sie /clear oder entfernen Sie Notizen mit /forget; der Chat bleibt geöffnet.",
             Spanish: "La solicitud supera el contexto disponible. Acórtala, usa /clear o elimina notas con /forget; el chat sigue abierto.",
             Vietnamese: "Yêu cầu vượt quá ngữ cảnh hiện có. Hãy rút ngắn, dùng /clear hoặc xóa ghi chú bằng /forget; cuộc trò chuyện vẫn mở."));
-        entries.Add("Chat.Exit", new(
-            English: "Chat closed.",
-            Italian: "Chat chiusa.",
-            French: "Chat fermé.",
-            German: "Chat geschlossen.",
-            Spanish: "Chat cerrado.",
-            Vietnamese: "Đã đóng chat."));
+        entries.Add("Chat.NoCommands", new(
+            "No commands ran.", "Nessun comando eseguito.", "Aucune commande exécutée.",
+            "Kein Befehl ausgeführt.", "No se ejecutó ningún comando.", "Không có lệnh nào được chạy."));
         entries.Add("Chat.Hint", new(
             English: "Commands: /run <command>, /exit, /clear, /costs, /status",
             Italian: "Comandi: /run <comando>, /exit, /clear, /costs, /status",
@@ -429,6 +528,62 @@ internal static partial class UiTextCatalog
             German: "Verbindung in {0} ms bestätigt.",
             Spanish: "Conexión confirmada en {0} ms.",
             Vietnamese: "Kết nối thành công trong {0} ms."));
+        entries.Add("Chat.CurrentDirectory", new(
+            English: "Working directory: {0}",
+            Italian: "Cartella di lavoro: {0}",
+            French: "Dossier de travail : {0}",
+            German: "Arbeitsordner: {0}",
+            Spanish: "Directorio de trabajo: {0}",
+            Vietnamese: "Thư mục làm việc: {0}"));
+        entries.Add("Chat.DirectoryLabel", new(
+            English: "Working directory",
+            Italian: "Cartella di lavoro",
+            French: "Dossier de travail",
+            German: "Arbeitsordner",
+            Spanish: "Directorio de trabajo",
+            Vietnamese: "Thư mục làm việc"));
+        entries.Add("Chat.DirectoryUnavailable", new(
+            English: "Can't open this directory: {0}",
+            Italian: "Impossibile aprire la cartella: {0}",
+            French: "Impossible d’ouvrir ce dossier : {0}",
+            German: "Ordner lässt sich nicht öffnen: {0}",
+            Spanish: "No se puede abrir el directorio: {0}",
+            Vietnamese: "Không mở được thư mục: {0}"));
+        entries.Add("Chat.DirectoryHelp", new(
+            English: "Show the current folder or change it with /cd <path>.",
+            Italian: "Mostra la cartella attuale o cambiala con /cd <percorso>.",
+            French: "Affichez le dossier courant ou changez-le avec /cd <chemin>.",
+            German: "Zeige den aktuellen Ordner oder wechsle mit /cd <Pfad>.",
+            Spanish: "Muestra el directorio actual o cámbialo con /cd <ruta>.",
+            Vietnamese: "Xem thư mục hiện tại hoặc đổi bằng /cd <đường dẫn>."));
+        entries.Add("Chat.ModeHelp", new(
+            English: "/mode ask or /mode auto applies to this chat. Add default to save it for future chats.",
+            Italian: "Usa /mode ask o /mode auto per questa chat. Aggiungi default per salvare la scelta per le prossime.",
+            French: "/mode ask ou /mode auto s’applique à cette discussion. Ajoutez default pour les prochaines.",
+            German: "/mode ask oder /mode auto gilt für diesen Chat. Mit default speicherst du die Auswahl für künftige Chats.",
+            Spanish: "Usa /mode ask o /mode auto para este chat. Añade default para guardar la opción para futuros chats.",
+            Vietnamese: "Dùng /mode ask hoặc /mode auto cho cuộc trò chuyện này. Thêm default để lưu cho các lần sau."));
+        entries.Add("Chat.ModeAsk", new(
+            English: "Ask every time",
+            Italian: "Chiedi sempre",
+            French: "Toujours demander",
+            German: "Immer fragen",
+            Spanish: "Preguntar siempre",
+            Vietnamese: "Luôn hỏi"));
+        entries.Add("Chat.ModeAuto", new(
+            English: "Automatic · 5 s",
+            Italian: "Automatico · 5 s",
+            French: "Automatique · 5 s",
+            German: "Automatisch · 5 s",
+            Spanish: "Automático · 5 s",
+            Vietnamese: "Tự động · 5 s"));
+        entries.Add("Chat.SessionMode", new(
+            English: "This chat · {0}",
+            Italian: "Questa chat · {0}",
+            French: "Cette discussion · {0}",
+            German: "Dieser Chat · {0}",
+            Spanish: "Este chat · {0}",
+            Vietnamese: "Cuộc trò chuyện này · {0}"));
         entries.Add("Test.Title", new(
             English: "AI connection test",
             Italian: "Test connessione AI",

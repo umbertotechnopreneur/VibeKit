@@ -126,7 +126,7 @@ internal static partial class UiTextCatalog
             Vietnamese: "Runtime"));
         entries.Add("Shell.Session", new(
             English: "Session snapshot",
-            Italian: "Specchietto sessione",
+            Italian: "Riepilogo sessione",
             French: "Aperçu de session",
             German: "Sitzungsübersicht",
             Spanish: "Resumen de sesión",
@@ -138,6 +138,13 @@ internal static partial class UiTextCatalog
             German: "Sitzungskosten",
             Spanish: "Coste de sesión",
             Vietnamese: "Chi phí phiên"));
+        entries.Add("Shell.FinalCommands", new(
+            "Commands executed {0} · Cancelled {1}", "Comandi eseguiti {0} · Annullati {1}",
+            "Commandes exécutées {0} · Annulées {1}", "Befehle ausgeführt {0} · Abgebrochen {1}",
+            "Comandos ejecutados {0} · Cancelados {1}", "Lệnh đã chạy {0} · Đã hủy {1}"));
+        entries.Add("Shell.FinalCost", new(
+            "Estimated cost {0}", "Costo stimato {0}", "Coût estimé {0}",
+            "Geschätzte Kosten {0}", "Coste estimado {0}", "Chi phí ước tính {0}"));
         entries.Add("Shell.SessionInput", new(
             English: "Session input total",
             Italian: "Input totale sessione",

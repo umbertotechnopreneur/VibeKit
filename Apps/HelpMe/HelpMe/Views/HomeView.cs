@@ -31,7 +31,7 @@ public interface IHomeView
 
     #region Methods
 
-    /// <summary>Waits for a single numbered key without requiring Enter or clearing terminal history.</summary>
+    /// <summary>Opens the focused destination with Enter or jumps directly to a numbered destination.</summary>
     Task<HomeAction> ChooseAsync(CancellationToken ct);
 
     /// <summary>Collects a request for a script or an error, with an empty response returning to the menu.</summary>
@@ -49,6 +49,8 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
 
     #region Fields
 
+    private HomeAction _selected = HomeAction.Chat;
+    private bool _opened;
     private const string WebsiteUrl = "https://umbertogiacobbi.biz";
     private const string RepositoryUrl = "https://github.com/umbertotechnopreneur/PromptMeUp";
 
@@ -59,47 +61,60 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
     /// <summary>Waits for a single numbered key without requiring Enter or clearing terminal history.</summary>
     public async Task<HomeAction> ChooseAsync(CancellationToken ct)
     {
-        WelcomeBanner.Render(console);
-        console.MarkupLine($"[{TerminalTheme.Muted}]Copyright (c) 2026 [link={WebsiteUrl}]Umberto Giacobbi[/] · [link={RepositoryUrl}]GitHub[/][/] ");
+        var compact = console.Profile.Height < 32;
+        if (!_opened)
+        {
+            WelcomeBanner.Render(console, compact);
+            console.MarkupLine($"[{TerminalTheme.Muted}][link={WebsiteUrl}]Umberto Giacobbi[/] · [link={RepositoryUrl}]GitHub[/][/]");
+            _opened = true;
+        }
         console.WriteLine();
-        console.MarkupLine($"[{TerminalTheme.Accent}]{Markup.Escape(TerminalTheme.IconPrefix(shell.Options, "⭐", "*"))}[/][{TerminalTheme.Info} link={RepositoryUrl}]{Markup.Escape(text.Text("Home.StarPrompt"))}[/]");
-        TerminalTheme.WriteRule(console,
-            TerminalTheme.IconPrefix(shell.Options, "✨", "*") + text.Text("Home.Question"), TerminalTheme.Accent);
+        TerminalTheme.WriteRule(console, text.Text("Home.Question"), TerminalTheme.Primary);
         var rows = new[]
         {
             ("💬", "Chat"), ("📝", "Script"), ("🔎", "Diagnose"), ("🧠", "Memories"),
             ("🧩", "Skills"), ("⚙️", "Settings"), ("❓", "Help")
         };
-        var showDescriptions = console.Profile.Height >= 32;
+        var showDescriptions = !compact;
         var choices = rows.Select((row, index) => new TerminalMenuChoice<int>(index + 1,
             TerminalTheme.IconPrefix(shell.Options, row.Item1, ">") + text.Text("Home." + row.Item2),
-            text.Text("Home." + row.Item2 + "Hint"))).ToArray();
-
-        console.Write(TerminalChoiceMenu.Numbered(choices, showDescriptions));
-        console.WriteLine();
-        console.Write(TerminalChoiceMenu.Numbered(
-            [new TerminalMenuChoice<int>(0, text.Text("Home.Exit"), Tone: TerminalMenuTone.Caution)],
-            showDetails: false));
-        console.Write(new ThemeSeparator());
-        console.MarkupLine($"[{TerminalTheme.Info}]{Markup.Escape(text.Text("Home.Hint"))}[/]");
-
-        while (true)
-        {
-            var key = await console.Input.ReadKeyAsync(intercept: true, ct).ConfigureAwait(false);
-
-            if (key is null || key.Value.Key == ConsoleKey.Escape || key.Value.KeyChar == '0')
+            text.Text("Home." + row.Item2 + "Hint")))
+            .Append(new(0, text.Text("Home.Exit"))).ToArray();
+        var selectedIndex = Array.FindIndex(choices, choice => choice.Value == (int)_selected);
+        console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Home.Hint"))}[/]");
+        await console.Live(TerminalChoiceMenu.Numbered(choices, showDescriptions, selectedIndex))
+            .AutoClear(true).StartAsync(async context =>
             {
-                return HomeAction.Exit;
-            }
+                while (true)
+                {
+                    var key = await (console.Input is EscapeAwareConsoleInput input
+                        ? input.ReadRawKeyAsync(intercept: true, ct)
+                        : console.Input.ReadKeyAsync(intercept: true, ct)).ConfigureAwait(false);
+                    if (key is null || key.Value.Key == ConsoleKey.Escape)
+                    {
+                        _selected = HomeAction.Exit;
+                        return;
+                    }
+                    if ((key.Value.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) != 0) continue;
+                    if (key.Value.KeyChar is >= '0' and <= '7')
+                    {
+                        _selected = (HomeAction)(key.Value.KeyChar - '0');
+                        return;
+                    }
+                    if (key.Value.Key == ConsoleKey.Enter)
+                    {
+                        _selected = (HomeAction)choices[selectedIndex].Value;
+                        return;
+                    }
+                    if (key.Value.Key is not (ConsoleKey.UpArrow or ConsoleKey.DownArrow)) continue;
 
-            if ((key.Value.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) == 0
-                && key.Value.KeyChar is >= '1' and <= '7')
-            {
-                console.WriteLine();
-
-                return (HomeAction)(key.Value.KeyChar - '0');
-            }
-        }
+                    var direction = key.Value.Key == ConsoleKey.UpArrow ? -1 : 1;
+                    selectedIndex = (selectedIndex + direction + choices.Length) % choices.Length;
+                    context.UpdateTarget(TerminalChoiceMenu.Numbered(choices, showDescriptions, selectedIndex));
+                    context.Refresh();
+                }
+            }).ConfigureAwait(false);
+        return _selected;
     }
 
     /// <summary>Collects a request for a script or an error, with an empty response returning to the menu.</summary>
@@ -116,7 +131,7 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
         console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Home.InputHelp"))}[/]");
         console.MarkupLine($"[bold {TerminalTheme.Accent}]{Markup.Escape(text.Text(title))}[/]");
 
-        return Task.FromResult(new MultilineChatPrompt(console, text).Read(">", maximumCharacters));
+        return Task.FromResult(new MultilineChatPrompt(console, text).Read("›", maximumCharacters, isHomeRequest: true));
     }
 
     /// <summary>Gives redirected invocations a short useful response without waiting for keyboard input.</summary>

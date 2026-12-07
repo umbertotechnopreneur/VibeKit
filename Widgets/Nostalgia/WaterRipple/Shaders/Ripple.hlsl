@@ -49,6 +49,15 @@ float2 Displacement(float2 position, float4 wave, out float highlight)
     return displacement;
 }
 
+void AddReflection(float2 position, float4 wave, float2 reflectedCenter, float strength,
+    inout float2 shift, inout float highlight)
+{
+    wave.xy = reflectedCenter;
+    float reflectedHighlight;
+    shift += strength * Displacement(position, wave, reflectedHighlight);
+    highlight += strength * reflectedHighlight;
+}
+
 float4 PSMain(VertexOutput input) : SV_TARGET
 {
     [branch] if (Timing.w != 0)
@@ -63,8 +72,38 @@ float4 PSMain(VertexOutput input) : SV_TARGET
     [loop] for (int i = 0; i < min(8, (int)Timing.z); ++i)
     {
         float waveHighlight;
-        shift += Displacement(position, Waves[i], waveHighlight);
+        float4 wave = Waves[i];
+        shift += Displacement(position, wave, waveHighlight);
         highlight += waveHighlight;
+
+        // Screen mode uses one surface per monitor. Mirroring the source across
+        // its edges produces reflected fronts without treating windows as walls.
+        // Skip images until the wave's band can actually reach the edge/corner.
+        [branch] if (Filters.w > 0.5 && wave.w >= 0.5)
+        {
+            float2 center = wave.xy * Surface.xy;
+            float reach = max(0.0, wave.z) * Timing.x + max(1.0, Surface.w);
+            float2 farEdge = Surface.xy - center;
+            bool left = reach >= center.x;
+            bool right = reach >= farEdge.x;
+            bool top = reach >= center.y;
+            bool bottom = reach >= farEdge.y;
+            const float reflection = 0.7;
+            if (left) AddReflection(position, wave, float2(-wave.x, wave.y), reflection, shift, highlight);
+            if (right) AddReflection(position, wave, float2(2.0 - wave.x, wave.y), reflection, shift, highlight);
+            if (top) AddReflection(position, wave, float2(wave.x, -wave.y), reflection, shift, highlight);
+            if (bottom) AddReflection(position, wave, float2(wave.x, 2.0 - wave.y), reflection, shift, highlight);
+
+            const float cornerReflection = reflection * reflection;
+            if (left && top && reach >= length(center))
+                AddReflection(position, wave, float2(-wave.x, -wave.y), cornerReflection, shift, highlight);
+            if (right && top && reach >= length(float2(farEdge.x, center.y)))
+                AddReflection(position, wave, float2(2.0 - wave.x, -wave.y), cornerReflection, shift, highlight);
+            if (left && bottom && reach >= length(float2(center.x, farEdge.y)))
+                AddReflection(position, wave, float2(-wave.x, 2.0 - wave.y), cornerReflection, shift, highlight);
+            if (right && bottom && reach >= length(farEdge))
+                AddReflection(position, wave, float2(2.0 - wave.x, 2.0 - wave.y), cornerReflection, shift, highlight);
+        }
     }
     float2 uvShift = shift / max(Surface.xy, float2(1, 1));
     float2 samplePosition = saturate(input.UV + uvShift);

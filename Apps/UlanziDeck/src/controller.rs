@@ -146,6 +146,7 @@ fn foreground_process(detect_applications: bool) -> ForegroundProcess {
 }
 
 mod routing;
+mod studio;
 pub(crate) use routing::{route_button, ButtonRoute};
 
 impl Controller {
@@ -420,6 +421,8 @@ impl Controller {
     /// Process input on connected `dock` before lower-priority polling/redraw work.
     /// Connection errors bubble up to recovery. Only a normal exit attempts the shutdown fade.
     fn session(&mut self, dock: &Dock) -> Result<()> {
+        let mut studio = studio::StudioDisplay::new();
+        let mut last_studio = Instant::now();
         let mut last_clock = Instant::now();
         let mut last_focus = Instant::now();
         let mut last_page_save = Instant::now();
@@ -443,10 +446,14 @@ impl Controller {
             // Handle queued presses/releases before disk polling, clock writes or
             // focus redraws. read_timeout returns immediately when input is ready.
             if let Some(event) = dock.read_button(Duration::ZERO)? {
-                if self.handle_button(dock, event)? {
+                if studio.button(self, dock, event)? {
                     last_focus = Instant::now();
                 }
                 continue;
+            }
+            if last_studio.elapsed() >= Duration::from_millis(150) {
+                studio.refresh(self, dock)?;
+                last_studio = Instant::now();
             }
             if last_preferences.elapsed() >= Duration::from_millis(100) {
                 let previous_brightness = self.config.brightness;
@@ -460,8 +467,8 @@ impl Controller {
                     self.held_key = None;
                     self.config.refresh_theme_selector(self.theme)?;
                     self.page_is_active = actions::page_available(self.page(), &self.foreground());
-                    self.show_page(dock)?;
-                } else if brightness_changed {
+                    if !studio.active() { self.show_page(dock)?; }
+                } else if brightness_changed && !studio.active() {
                     self.apply_brightness(dock, brightness)?;
                 }
                 last_preferences = Instant::now();
@@ -475,12 +482,12 @@ impl Controller {
             let runtime = self.options.runtime(self.config.runtime);
             let focus_check_due =
                 last_focus.elapsed() >= Duration::from_secs(runtime.focus_poll_seconds);
-            if runtime.detect_applications && focus_check_due {
+            if !studio.active() && runtime.detect_applications && focus_check_due {
                 self.refresh_focus(dock)?;
                 last_focus = Instant::now();
             }
 
-            if (self.options.clock || self.uses_status_display())
+            if !studio.active() && (self.options.clock || self.uses_status_display())
                 && last_clock.elapsed() >= Duration::from_secs(1)
             {
                 if self.uses_status_display() {
@@ -492,7 +499,7 @@ impl Controller {
             }
 
             if let Some(event) = dock.read_button(Duration::from_millis(100))? {
-                let page_changed = self.handle_button(dock, event)?;
+                let page_changed = studio.button(self, dock, event)?;
                 if page_changed {
                     last_focus = Instant::now();
                 }

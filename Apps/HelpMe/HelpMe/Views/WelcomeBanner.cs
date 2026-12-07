@@ -46,10 +46,10 @@ internal sealed class WelcomeBanner(bool compact = false) : IRenderable
     #region Methods
 
     /// <summary>Adds the shared wordmark to a scrolling surface with one blank row on either side.</summary>
-    internal static void Render(IAnsiConsole console)
+    internal static void Render(IAnsiConsole console, bool compact)
     {
         console.WriteLine();
-        console.Write(new WelcomeBanner());
+        console.Write(new WelcomeBanner(compact));
         console.WriteLine();
     }
 

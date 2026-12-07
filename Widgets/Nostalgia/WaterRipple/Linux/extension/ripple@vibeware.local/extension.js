@@ -394,7 +394,10 @@ export default class RippleExtension extends Extension {
             actor.set_clip(0, 0, width, height);
             const clone = new Clutter.Clone({source, reactive: false, x: -left, y: -top});
             actor.add_child(clone);
-            const effect = new RippleEffect(width, height, [localX - left, localY - top], this._values());
+            const effect = new RippleEffect(width, height, [localX - left, localY - top], this._values(), [
+                viewport.x - left, viewport.y - top,
+                viewport.x + viewport.width - left, viewport.y + viewport.height - top,
+            ]);
             patch.effect = effect;
             actor.add_effect(effect);
             // Sibling of the source: cloning can never recurse into our own overlay.

@@ -27,6 +27,13 @@ public sealed class NavigationHistory
     public bool CanForward => _cursor + 1 < _entries.Count;
     public IReadOnlyList<HistoryEntry> Entries => _entries;
 
+    /// <summary>Reads a visit relative to the selected entry without moving the history cursor.</summary>
+    public HistoryEntry? Peek(int offset)
+    {
+        var index = _cursor + offset;
+        return _cursor >= 0 && index >= 0 && index < _entries.Count ? _entries[index] : null;
+    }
+
     /// <summary>Adds a document visit, discards the abandoned forward branch and bounds retained history.</summary>
     public HistoryEntry Push(string workspaceId, string path, string anchor = "")
     {

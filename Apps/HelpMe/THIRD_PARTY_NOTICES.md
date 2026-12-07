@@ -1,12 +1,16 @@
+> **File name** `THIRD_PARTY_NOTICES.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\THIRD_PARTY_NOTICES.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\THIRD_PARTY_NOTICES.md`
+
 # Third-party notices
 
-PromptMeUp's code is MIT-licensed; its dependencies and bundled legacy artwork retain their own terms and copyright notices. This direct-package overview was checked against the project dependencies on 2026-09-17. Full upstream texts are preserved in [LICENSES](LICENSES/README.md).
+HelpMe's code is MIT-licensed. Dependencies retain their own terms and copyright notices. Full upstream texts are preserved in [LICENSES](LICENSES/README.md).
 
-Release archives also contain a `THIRD_PARTY_INVENTORY.json` with every resolved application package, including transitive dependencies and, when redistributed, the exact .NET runtime pack. The release exporter copies package-supplied licenses and notices into the archive's `LICENSES` directory, alongside the preserved upstream texts. New package families stop packaging until their attribution is reviewed.
+Release archives contain a `THIRD_PARTY_INVENTORY.json` with the resolved application packages and transitive dependencies. The release exporter copies their licenses and notices into the archive's `LICENSES` directory, alongside the preserved upstream texts. New package families stop packaging until their attribution is reviewed.
 
 ## Transitive components and runtime
 
-The resolved application also includes Microsoft.Data.Sqlite.Core; Microsoft.Extensions configuration, abstractions, diagnostics, options, and primitives packages; Spectre.Console.Ansi; and SQLitePCLRaw core, native SQLite, and provider packages. Their versions and attribution are recorded per archive. Microsoft and Spectre components use MIT; SQLitePCLRaw uses Apache-2.0, and the deliverable SQLite library is [public domain](https://www.sqlite.org/copyright.html). Windows packages use the separately installed .NET 10 runtime. The .NET runtime pack uses MIT and carries additional third-party notices, copied from the selected runtime pack. YamlDotNet's upstream libyaml notice is preserved as well.
+The resolved application also includes Microsoft.Data.Sqlite.Core; Microsoft.Extensions configuration, abstractions, diagnostics, options, and primitives packages; Spectre.Console.Ansi; and SQLitePCLRaw core, native SQLite, and provider packages. Their versions and attribution are recorded per archive. Microsoft and Spectre components use MIT; SQLitePCLRaw uses Apache-2.0, and the deliverable SQLite library is [public domain](https://www.sqlite.org/copyright.html). YamlDotNet's upstream libyaml notice is preserved as well. Install the shared [Microsoft .NET 10 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for your architecture (x64 or Arm64) to use these packages.
 
 ## Runtime dependencies
 
@@ -40,3 +44,7 @@ PromptMeUp does not bundle these components:
 - JetBrainsMono Nerd Font is installed only through that explicit opt-in flow; the font is not distributed in this repository.
 
 Run `hm --third-party` for the in-product direct runtime inventory.
+
+> **File name** `THIRD_PARTY_NOTICES.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\THIRD_PARTY_NOTICES.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\THIRD_PARTY_NOTICES.md`

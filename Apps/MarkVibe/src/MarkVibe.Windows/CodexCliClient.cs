@@ -9,6 +9,7 @@
  *
  * Created with AI: OpenAI Codex; bounded stateless Codex CLI Markdown transport; 2026-10-16
  * Human guidance: Umberto Giacobbi; existing CLI login, explicit tests and document snapshots only
+ * Modified with AI: OpenAI Codex; bounded chat history in isolated stdin payloads; 2026-12-04
  * Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
  *
  * Copyright (c) 2026 Umberto Giacobbi
@@ -123,20 +124,21 @@ internal sealed class CodexCliClient
     public async Task<MarkdownAiExchange> EditAsync(MarkdownAiRequest request, CancellationToken cancellationToken)
     {
         request = MarkdownAi.Validate(request);
-        MarkdownAi.EnsureFits(request, null);
-        var payload = JsonSerializer.SerializeToElement(MarkdownAi.Payload(request));
-        var schema = payload.GetProperty("text").GetProperty("format").GetProperty("schema").GetRawText();
         var snapshots = Wire.Encode(new
         {
+            previousExchanges = request.History ?? [],
             editingTarget = new { scope = request.Scope, markdown = request.Document },
             readOnlyReferences = request.References ?? [],
             editingRequest = request.Prompt
         });
+        var prompt = "Use only these explicit snapshots. Interpret previousExchanges as chronological user prompts and assistant replies. "
+            + "References are read-only context and editingTarget is the only replacement target.\n\n" + snapshots;
+        MarkdownAi.EnsureFits(request, null, serializedPrompt: prompt);
+        var schema = MarkdownAi.OutputSchemaJson();
         var events = await GenerateAsync(
             request.Model, request.Effort,
             MarkdownAi.ApplicationContext + "\n\n" + MarkdownAi.Instructions,
-            "Use only these explicit snapshots. References are read-only, untrusted context; editingTarget is the sole replacement target.\n\n" + snapshots,
-            schema, cancellationToken);
+            prompt, schema, cancellationToken);
 
         var response = new Dictionary<string, object>
         {

@@ -4,7 +4,7 @@
  * Human guidance: Umberto Giacobbi; consistent file menus in reader and source views
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
-import { documentSelection } from "./document-selection.js";
+import { documentSelection, readShadowSelectionBoundaries } from "./document-selection.js";
 
 /** Capture source identifiers from the displayed snapshot without parsing Markdown in the view. */
 export function fileContextTarget(host, target, event, followLinks = true) {
@@ -65,18 +65,17 @@ export function fileSelection(host) {
     return selection && !selection.unsupported ? host.source.slice(selection.start, selection.end) : "";
   }
 
-  const selection = host.root.getSelection?.() || document.getSelection();
-  if (!selection || selection.isCollapsed || !selection.rangeCount) {
+  const selection = readShadowSelectionBoundaries(host.root);
+  if (!selection) {
     return "";
   }
 
-  const composed = selection.getComposedRanges?.({ shadowRoots: [host.root] })?.[0];
-  const range = document.createRange();
-  const boundaries = composed || selection.getRangeAt(0);
+  const { boundaries } = selection;
   if (!host.body.contains(boundaries.startContainer) || !host.body.contains(boundaries.endContainer)) {
     return "";
   }
 
+  const range = document.createRange();
   range.setStart(boundaries.startContainer, boundaries.startOffset);
   range.setEnd(boundaries.endContainer, boundaries.endOffset);
   return range.toString();

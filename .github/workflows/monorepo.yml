@@ -178,10 +178,20 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.projects), 'reporadar')
     uses: ./.github/workflows/ci-reporadar.yml
 
+  nostalgia-suite:
+    needs: changes
+    if: >-
+      contains(fromJSON(needs.changes.outputs.projects), 'desktop-ripple') ||
+      contains(fromJSON(needs.changes.outputs.projects), 'retro-terminal') ||
+      contains(fromJSON(needs.changes.outputs.projects), 'vignette') ||
+      contains(fromJSON(needs.changes.outputs.projects), 'crt-degauss') ||
+      contains(fromJSON(needs.changes.outputs.projects), 'retro-sound')
+    uses: ./.github/workflows/ci-nostalgia-suite.yml
+
   required:
     name: VibeKit CI required
     if: always()
-    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, crt-degauss, retro-sound, studio-controls, reporadar]
+    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, crt-degauss, retro-sound, studio-controls, reporadar, nostalgia-suite]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every selected pipeline to succeed

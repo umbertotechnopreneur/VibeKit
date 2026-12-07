@@ -126,18 +126,18 @@ public sealed class ReviewImprovementTests
 
     /// <summary>Exercises actual localized risk rendering instead of checking only catalog key counts.</summary>
     [Theory]
-    [InlineData("en", "Local review")]
-    [InlineData("it", "Valutazione locale")]
-    [InlineData("fr", "Évaluation locale")]
-    [InlineData("de", "Lokale Bewertung")]
-    [InlineData("es", "Evaluación local")]
-    [InlineData("vi", "Đánh giá cục bộ")]
-    public void AssessLocally_AllLanguages_RenderLocalizedExplanations(string language, string heading)
+    [InlineData("en", "awaiting approval")]
+    [InlineData("it", "attesa di conferma")]
+    [InlineData("fr", "attend votre confirmation")]
+    [InlineData("de", "wartet auf Bestätigung")]
+    [InlineData("es", "pendiente de confirmación")]
+    [InlineData("vi", "đang chờ xác nhận")]
+    public void AssessLocally_AllLanguages_RenderLocalizedExplanations(string language, string approvalState)
     {
         foreach (var command in new[] { "Get-Date", "Remove-Item sample -Recurse", "Set-Content sample value", "curl example.invalid", "unknown-command" })
         {
             var result = CommandRiskAssessmentService.AssessLocally(command, language, CommandShell.PowerShell);
-            Assert.Contains(heading, result.DescriptionMarkdown, StringComparison.Ordinal);
+            Assert.Contains(approvalState, result.DescriptionMarkdown, StringComparison.Ordinal);
             Assert.DoesNotContain("{0}", result.DescriptionMarkdown, StringComparison.Ordinal);
             if (language != "en")
             {

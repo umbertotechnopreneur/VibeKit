@@ -53,16 +53,16 @@ Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). Th
 >
 > Want to maintain a Mac version? [Start here](https://github.com/umbertotechnopreneur/VibeKit/issues/new?title=%5BOpenAI%20Usage%5D%20) with ideas for a native widget, tray controls and reliable shutdown. Use synthetic data in reports; keep account details private.
 
-## Install OpenAI Usage 0.4.34
+## Install OpenAI Usage 0.4.35
 
-Download the package for your platform from the [OpenAI Usage 0.4.34 release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.34).
+Download the package for your platform from the [OpenAI Usage 0.4.35 release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.35).
 
-- **Windows x64 installer.** Open `OpenAIUsage-0.4.34-windows-x64-<build timestamp>.msi`, then launch **OpenAI Usage** from Start. The MSI installs for the current user under `%LOCALAPPDATA%\Programs\OpenAI Usage`. You can uninstall it in **Settings > Apps**. Personal settings and history are kept separately.
-- **Windows x64 portable ZIP.** Extract `OpenAIUsage-0.4.34-windows-x64-portable.zip` to a folder of your choice, then run `OpenAIUsage.Windows.exe` from that folder. Keep the extracted files together.
-- **Linux amd64.** On Ubuntu 24.04 or a compatible Debian-based distribution, use the command below to install `openai-usage_0.4.34-1_amd64.deb`. Launch **OpenAI Usage** from the applications menu or run `openai-usage`. APT resolves the shared .NET 10 runtime, GTK and Python dependencies from your configured repositories.
+- **Windows x64 installer.** Open `OpenAIUsage-0.4.35-windows-x64-<build timestamp>.msi`, then launch **OpenAI Usage** from Start. The MSI installs for the current user under `%LOCALAPPDATA%\Programs\OpenAI Usage`. You can uninstall it in **Settings > Apps**. Personal settings and history are kept separately.
+- **Windows x64 portable ZIP.** Extract `OpenAIUsage-0.4.35-windows-x64-portable.zip` to a folder of your choice, then run `OpenAIUsage.Windows.exe` from that folder. Keep the extracted files together.
+- **Linux amd64.** On Ubuntu 24.04 or a compatible Debian-based distribution, use the command below to install `openai-usage_0.4.35-1_amd64.deb`. Launch **OpenAI Usage** from the applications menu or run `openai-usage`. APT resolves the shared .NET 10 runtime, GTK and Python dependencies from your configured repositories.
 
 ```sh
-sudo apt install ./openai-usage_0.4.34-1_amd64.deb
+sudo apt install ./openai-usage_0.4.35-1_amd64.deb
 ```
 
 Both Windows packages include the Windows App SDK components and use the shared **Microsoft .NET Runtime 10.0 (x64)**. If a compatible runtime is already installed, either package is ready to use. Otherwise, install the runtime separately. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)

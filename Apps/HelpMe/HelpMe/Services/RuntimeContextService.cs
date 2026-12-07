@@ -28,7 +28,7 @@ public interface IRuntimeContextService
     #region Methods
 
     /// <summary>Returns the sanitized runtime context for the current working environment.</summary>
-    RuntimeContext GetCurrent(ScriptLanguage preferredScriptLanguage, CommandShell commandShell);
+    RuntimeContext GetCurrent(ScriptLanguage preferredScriptLanguage, CommandShell commandShell, string? workingDirectory = null);
 
     #endregion
 }
@@ -59,7 +59,7 @@ public sealed class RuntimeContextService : IRuntimeContextService
     #region Methods
 
     /// <summary>Returns the OS, effective shell, selected script interpreter, machine name, and an account-safe local working directory.</summary>
-    public RuntimeContext GetCurrent(ScriptLanguage preferredScriptLanguage, CommandShell commandShell)
+    public RuntimeContext GetCurrent(ScriptLanguage preferredScriptLanguage, CommandShell commandShell, string? workingDirectory = null)
     {
         if (!Enum.IsDefined(preferredScriptLanguage))
         {
@@ -72,7 +72,7 @@ public sealed class RuntimeContextService : IRuntimeContextService
             new RuntimeContextSnapshot(
                 DetectPlatform(),
                 Environment.OSVersion.Version,
-                Environment.CurrentDirectory,
+                workingDirectory ?? Environment.CurrentDirectory,
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
             {
                 MachineName = Environment.MachineName

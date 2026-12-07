@@ -14,6 +14,8 @@ static class Entry
 
     public static async Task<int> Run(string[] args)
     {
+        if (args is ["--lenna"]) return VibeKit.Terminal.LennaConsole.Run();
+
         Console.OutputEncoding = Encoding.UTF8;
         bool dashboardOwnsCancellation = false;
         Console.CancelKeyPress += (_, e) =>
@@ -34,6 +36,7 @@ static class Entry
                     {ProductBrand.Command} --dry-run --root FOLDER     Inspect local state only
                     {ProductBrand.Command} --tools                     Open clone, update and branch tools
                     {ProductBrand.Command} --demo SCREEN               Preview home, select, location, settings, progress
+                    {ProductBrand.Command} --lenna                     Show the Lenna calibration image
                     {ProductBrand.Command} --self-test                 Run offline Git integration tests in artifacts
                     {ProductBrand.Command} --version
 

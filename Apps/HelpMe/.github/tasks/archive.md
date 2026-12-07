@@ -1,11 +1,13 @@
+> **File name** `archive.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\.github\tasks\archive.md`
+
 # Latest completed task
 
-## 2026-11-15 — Linux delivery and architecture checks
+## 2026-12-07 — Chat workflow improvements
 
-- Committed and pushed Linux shell support, Debian packaging, and the consolidated build commands, then opened the pull request.
-- Verified 1,164 tests and CLI smoke checks on Windows x64, Linux x64, and Linux ARM64. Both native Linux Debian packaging jobs passed.
-- Moved Debian package creation into the shared quality workflow so pull requests and release drafts use the same checks and build steps.
-- Removed only the retired macOS required check, preserving all other remote branch protection settings.
-- Kept source versions unchanged and left release publication, tags, and merge untouched.
+Public update: First-run setup and Personalization share the assistant name used above chat replies. The chat guide groups commands by task. Chat goals show the observed result when a command provides matching evidence. Plans show confirmed steps and expected results. Terminal help documents command variants, file previews adapt to the actual path widths, and command review actions have distinct symbols.
 
-Public update: HelpMe has Debian packaging for Linux x64 and ARM64, a shared build command, and one build and packaging guide. GitHub release automation prepares a draft for manual publication.
+> **File name** `archive.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>
+> **Path relative to the VibeKit repository root** `Apps\HelpMe\.github\tasks\archive.md`

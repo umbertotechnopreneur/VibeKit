@@ -63,7 +63,8 @@ Windows
        [-Version <four-part-version>] [-Unsigned] [-CertificateThumbprint <thumbprint>]
   install-debug-msix -Version <four-part-version> [-Architecture x64|arm64]
   store-msix [-Version <three-part-version>]
-  Store artifacts are built in GitHub Actions. Windows distribution is MSIX-only.
+  The Windows x64 MSI is packaged by the HelpMe CI workflow.
+  Store MSIX artifacts are built in a separate GitHub Actions workflow.
 
 Utilities
   notices -Runtime <rid> -OutputDirectory artifacts/<payload> [-AssetsFile <path>]

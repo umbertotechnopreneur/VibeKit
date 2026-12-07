@@ -8,6 +8,32 @@ namespace HelpMe.Tests;
 /// <summary>Protects the interpreter boundary and conservative Bash review without starting processes.</summary>
 public sealed class CommandShellTests
 {
+    /// <summary>Recognizes literal chat navigation without consuming questions or multi-step tasks.</summary>
+    [Theory]
+    [InlineData("spostiamoci in src", true)]
+    [InlineData("entra in \"My Project\"", true)]
+    [InlineData("/cd ../My Project", true)]
+    [InlineData("entra in src e dimmi quali file contiene", false)]
+    [InlineData("come posso entrare in src?", false)]
+    public void WorkingDirectory_RecognizesOneLocalRequest(string input, bool expected)
+    {
+        Assert.Equal(expected, ChatWorkingDirectory.TryReadRequest(input, out _));
+    }
+
+    /// <summary>Passes the reviewed directory into PowerShell without changing the parent directory.</summary>
+    [Fact]
+    public void PowerShell_StartInfo_UsesReviewedDirectory()
+    {
+        using var fixture = new RegressionFixture();
+        var assessment = CommandRiskAssessmentService.AssessLocally("Get-Location", "en", CommandShell.PowerShell)
+            with
+        { WorkingDirectory = fixture.Paths.DataDirectory };
+        var start = CommandExecutionService.BuildStartInfo(ApprovedCommand.Create("Get-Location", assessment));
+        Assert.Equal("0", start.Environment["GIT_TERMINAL_PROMPT"]);
+        Assert.Equal("0", start.Environment["GCM_INTERACTIVE"]);
+        Assert.Equal(fixture.Paths.DataDirectory, start.WorkingDirectory);
+    }
+
     /// <summary>Persists the user's shell choice without saving an invocation override.</summary>
     [Fact]
     public async Task Settings_ShellPreference_PersistsIndependentlyOfEffectiveShell()
@@ -37,6 +63,27 @@ public sealed class CommandShellTests
         await fixture.Database.InitializeAsync(default);
         Assert.Equal(original, await fixture.Database.LoadSettingsAsync(default));
         Assert.Equal("auto", await fixture.ScalarAsync("SELECT command_shell FROM app_settings;"));
+    }
+
+    /// <summary>Persists CMD on upgraded databases and refuses to bind execution approval to this dialect.</summary>
+    [Fact]
+    public async Task VersionNine_PreservesShellAndAllowsCopyOnlyCmd()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        await fixture.ScalarAsync("""
+            ALTER TABLE app_settings DROP COLUMN command_shell;
+            ALTER TABLE app_settings ADD COLUMN command_shell TEXT NOT NULL DEFAULT 'auto'
+                CHECK (command_shell IN ('auto', 'pwsh', 'bash'));
+            UPDATE app_settings SET command_shell = 'pwsh';
+            PRAGMA user_version = 9;
+            """);
+        await fixture.Database.InitializeAsync(default);
+        var settings = await fixture.Database.LoadSettingsAsync(default);
+        Assert.Equal(CommandShell.PowerShell, settings.PreferredCommandShell);
+        await fixture.Database.SaveSettingsAsync(settings with { PreferredCommandShell = CommandShell.Cmd }, default);
+        Assert.Equal(CommandShell.Cmd, (await fixture.Database.LoadSettingsAsync(default)).PreferredCommandShell);
+        Assert.Throws<InvalidOperationException>(() => CommandShellResolver.Require(CommandShell.Cmd, "en"));
     }
 
     /// <summary>Distinguishes an absent switch from an explicit Auto override of a saved preference.</summary>
@@ -79,6 +126,7 @@ public sealed class CommandShellTests
     /// <summary>Keeps shell selection independent of the question and its execution mode.</summary>
     [Theory]
     [InlineData("bash", CommandShell.Bash)]
+    [InlineData("cmd", CommandShell.Cmd)]
     [InlineData("pwsh", CommandShell.PowerShell)]
     [InlineData("auto", CommandShell.Auto)]
     public void Parser_Shell_PreservesQuestion(string name, CommandShell shell)
@@ -136,12 +184,24 @@ public sealed class CommandShellTests
     [Fact]
     public void Bash_StartInfo_PreservesCommandAndDisablesStartup()
     {
-        if (OperatingSystem.IsWindows()) return;
         const string command = "printf '%s' 'quoted value; $HOME'";
         var approved = ApprovedCommand.Create(command,
             CommandRiskAssessmentService.AssessLocally(command, "en", CommandShell.Bash));
+        if (CommandShellResolver.BashExecutable is null)
+        {
+            Assert.DoesNotContain(CommandShell.Bash, CommandShellResolver.Choices);
+            Assert.Throws<PlatformNotSupportedException>(() => CommandExecutionService.BuildStartInfo(approved));
+            return;
+        }
+
         var start = CommandExecutionService.BuildStartInfo(approved);
-        Assert.Equal("bash", start.FileName);
+        Assert.Contains(CommandShell.Bash, CommandShellResolver.Choices);
+        Assert.Equal(CommandShellResolver.BashExecutable, start.FileName);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(Path.IsPathFullyQualified(start.FileName));
+            Assert.EndsWith(@"\usr\bin\bash.exe", start.FileName, StringComparison.OrdinalIgnoreCase);
+        }
         Assert.Equal(["--noprofile", "--norc", "-p", "-c", command], start.ArgumentList);
         Assert.False(start.Environment.ContainsKey("BASH_ENV"));
         Assert.False(start.Environment.ContainsKey("ENV"));

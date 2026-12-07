@@ -167,6 +167,29 @@ public sealed class OpenAiResponseParserTests
         Assert.Equal([new SuggestedCommand("Show help", "hm --help")], result.SuggestedCommands);
     }
 
+    /// <summary>A guide request during an active check remains an intermediate response with no goal evidence.</summary>
+    [Fact]
+    public void ParseResponse_GoalResultCanRequestGuideWithoutOfferingClosure()
+    {
+        const string request = """{"answer_markdown":"","commands":[],"guide_topics":["commands"],"goal_evidence":""}""";
+        var result = OpenAiResponseParser.ParseResponse(CreateTextResponse(request), 200, 1, null, true, true, checksGoal: true);
+        Assert.Empty(result.Text);
+        Assert.Equal(["commands"], result.GuideTopics);
+        Assert.True(string.IsNullOrEmpty(result.GoalEvidence));
+    }
+
+    /// <summary>Rejects missing, multiline or actionable goal results before the local workflow offers closure.</summary>
+    [Theory]
+    [InlineData("""{"answer_markdown":"Found","commands":[],"guide_topics":[]}""")]
+    [InlineData("""{"answer_markdown":"Found","commands":[],"guide_topics":[],"goal_evidence":"line\nnext"}""")]
+    [InlineData("""{"answer_markdown":"Run Get-Date","commands":[{"label":"Date","command":"Get-Date"}],"guide_topics":[],"goal_evidence":"found"}""")]
+    [InlineData("""{"answer_markdown":"","commands":[],"guide_topics":["commands"],"goal_evidence":"found"}""")]
+    public void ParseResponse_RejectsMalformedGoalResult(string structured)
+    {
+        Assert.Throws<OpenAiRequestException>(() =>
+            OpenAiResponseParser.ParseResponse(CreateTextResponse(structured), 200, 1, null, true, true, checksGoal: true));
+    }
+
     /// <summary>Verifies malformed, unbounded, unknown, duplicate, or mixed guide requests fail before command filtering.</summary>
     [Theory]
     [InlineData("""{"answer_markdown":"Answer","commands":[]}""")]
@@ -266,13 +289,14 @@ public sealed class OpenAiResponseParserTests
     [Fact]
     public void ParseRiskAssessment_FencedHighLevel_PreservesVeto()
     {
-        const string response = "```json\n{\"score\":15,\"level\":\"high\",\"description_markdown\":\"  destructive  \"}\n```";
+        const string response = "```json\n{\"score\":15,\"level\":\"high\",\"description_markdown\":\"  destructive  \",\"explanation_markdown\":\"Replaces files.\"}\n```";
 
         var result = OpenAiResponseParser.ParseRiskAssessment(response);
 
         Assert.Equal(15, result.Score);
         Assert.Equal(CommandRiskLevel.High, result.Level);
         Assert.Equal("destructive", result.DescriptionMarkdown);
+        Assert.Equal("Replaces files.", result.ExplanationMarkdown);
         Assert.True(result.UsedAi);
     }
 

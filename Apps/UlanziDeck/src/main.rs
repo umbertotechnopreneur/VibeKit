@@ -57,6 +57,7 @@ use ulanzi_dock_vibeware::paths;
     name = "ulanzi-dock-vibeware",
     version,
     disable_help_subcommand = true,
+    after_help = "  --lenna  Show the Lenna calibration image.",
     about = "Independent Ulanzi D200H controller participating in the VibeWare initiative"
 )]
 /// Parsed top-level command. Individual variants document their user-visible options.
@@ -124,7 +125,7 @@ enum Command {
     Render {
         #[arg(long, default_value = "settings.json")]
         config: PathBuf,
-        #[arg(long, default_value = "dist/artwork")]
+        #[arg(long, default_value = "artifacts/artwork")]
         output: PathBuf,
         /// Restrict the export to one theme.
         #[arg(long, value_enum)]
@@ -309,6 +310,7 @@ fn execute(control: Arc<tray::Control>) -> Result<()> {
                 cli_pages::print_about();
                 return Ok(());
             }
+            Some("--lenna") => return cli_pages::print_lenna(),
             _ => {}
         }
     }

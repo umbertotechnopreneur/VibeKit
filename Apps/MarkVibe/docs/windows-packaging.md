@@ -38,10 +38,11 @@ Use PowerShell 7, existing Node >=22.12, a stable .NET 10 SDK >=10.0.402 and Win
 ./scripts/package-windows.ps1 -Configuration Release -Architectures x64,arm64
 ```
 
-Each invocation writes the distribution under `artifacts/<build-id>/` and keeps
-staging under `artifacts/.work/<build-id>/`. The build ID includes configuration,
-version and a unique suffix. Existing build outputs are available for manual
-cleanup. Signed builds use the [shared Windows development certificate](../../../docs/windows-development-signing.md).
+Each invocation writes to **artifacts/<build-id>/**. It removes the temporary
+work for that invocation when packaging ends. The build ID includes the version,
+configuration and a unique suffix. When the new distribution is ready, newer
+validated builds replace older ones that cover the same package formats and
+architectures for the same signing and identity settings. Signed builds use the [shared Windows development certificate](../../../docs/windows-development-signing.md).
 The Windows account signs from `CurrentUser\My`. The distribution includes
 the public certificate.
 
@@ -90,17 +91,16 @@ See Microsoft's [MSIX signing and certificate trust guidance](https://learn.micr
 
 ## Markdown file association
 
-The MSIX helper and a full/reduced-UI MSI installation offer to use MarkVibe for
-`.md` and `.markdown`. Choosing **Yes** opens Windows Default apps, where the
-user selects MarkVibe for each extension. **No** keeps the existing defaults.
-The response is remembered per Windows user and distribution, including updates.
-The same choice remains available in Settings, alongside the effective default
-status for each extension, even after answering No during installation.
+MarkVibe offers to handle `.md` and `.markdown` the first time it opens after MSI
+installation or after opening the MSIX directly. The MSIX helper can show the
+same prompt during setup. Use `-SkipFileAssociationPrompt` for an unattended
+helper run.
 
-Double-clicked MSIX installations and quiet MSI installations offer the same
-choice at the first normal app launch. For an unattended MSIX helper run, use
-`-SkipFileAssociationPrompt`. Portable and source builds do not register file
-types or display this request. Repair and uninstall do not display it.
+Choosing **Yes** opens Windows Default apps, where the user selects MarkVibe for
+each extension. **No** keeps the existing defaults. The response is remembered
+per Windows user and distribution, including updates. The choice remains
+available in Settings alongside the effective default for each extension.
+Portable and source builds do not register file types or display this request.
 
 Windows controls the final default selection; the installer only registers an
 available handler. See Microsoft's [Default Apps setup](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings).
@@ -123,11 +123,13 @@ acceptance is required. The MSI includes the framework-dependent app and license
 installs for the current user under LocalAppData, and creates a Start menu shortcut.
 WebView2 Runtime remains a prerequisite. It is not installed by the MSI.
 
-Double-click the MSI to see the product links and installation progress. If the
-matching .NET 10 runtime is missing, use the link in the installer to open the
-Microsoft download page. Install the runtime, then reopen the MSI. The basic and
-silent modes verify the same prerequisite. The layout follows the
-[VibeKit installer specifications](../../../docs/installers/README.md).
+Double-click the MSI to start installation. The progress window shows MarkVibe,
+the application version, the per-user installation scope and **Cancel**. When
+the installation succeeds, the full installer shows **Installation completed
+successfully**. Select **Finish** to close it. If the matching .NET 10 runtime is
+missing, use the link in the installer to open the Microsoft download page.
+Install the runtime, then reopen the MSI. Basic and silent modes verify the same
+prerequisite.
 
 Debug/Release and x64/ARM64 have separate stable upgrade identities. The MSI
 compares three version fields, so application version `major.minor.build.revision`
@@ -144,10 +146,8 @@ msiexec.exe /i "MarkVibe-<version>-release-win-x64.msi"
 
 MSI upgrades replace the same channel/architecture; uninstall removes installed
 payload files and shortcuts, retaining the separate user profile and source
-documents. MSI and MSIX are separate products and can coexist. Local Release x64
-delivery on this workstation continues to replace the existing MSIX; generating
-an MSI does not establish its installation, upgrade or uninstall acceptance.
-Do not install a second distribution implicitly.
+documents. MSI and MSIX have separate registrations and can coexist. An upgrade
+applies to the installation format selected for that delivery.
 
 The native authoring script and table definitions live under `packaging/windows/`.
 Keep component identities stable across upgrades and never add wildcard deletion

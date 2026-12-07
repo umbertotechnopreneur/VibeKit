@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
@@ -46,11 +45,13 @@ internal sealed partial class WindowsMapView
             return;
         }
         _cardFlyout?.Hide();
-        var presenter = new Style(typeof(FlyoutPresenter));
-        presenter.Setters.Add(new Setter(Control.BackgroundProperty, MapSurface(_palette.Panel)));
-        presenter.Setters.Add(new Setter(FrameworkElement.RequestedThemeProperty, ActualTheme));
-        presenter.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12)));
-        var menu = new Flyout { FlyoutPresenterStyle = presenter };
+        var presenter = ActualTheme switch
+        {
+            ElementTheme.Light => "MapCardFlyoutPresenterLightStyle",
+            ElementTheme.Dark => "MapCardFlyoutPresenterDarkStyle",
+            _ => "MapCardFlyoutPresenterStyle"
+        };
+        var menu = new Flyout { FlyoutPresenterStyle = (Style)Application.Current.Resources[presenter] };
         WindowsPaperSurface.AttachFlyout(menu);
         _cardFlyout = menu;
         menu.Closed += (_, _) =>
@@ -63,14 +64,12 @@ internal sealed partial class WindowsMapView
 
         var width = XamlRoot?.Size.Width ?? 380;
         var contents = new StackPanel { Spacing = 10, RequestedTheme = ActualTheme, Width = Math.Clamp(width - 44, 220, 330) };
-        var title = new Grid { ColumnSpacing = 8 };
-        title.ColumnDefinitions.Add(new ColumnDefinition());
-        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        title.Children.Add(Title(T("Customize card")));
-        var close = ButtonFor("×", menu.Hide, T("Close"), localized: false);
-        Grid.SetColumn(close, 1);
-        title.Children.Add(close);
-        contents.Children.Add(title);
+        contents.Children.Add(new WindowsPanelHeader
+        {
+            Heading = Title(T("Customize card")),
+            DismissButton = ButtonFor("×", menu.Hide, T("Close"), localized: false),
+            ColumnGap = 8
+        });
 
         var previewIcon = new ContentControl();
         var previewRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
@@ -78,47 +77,37 @@ internal sealed partial class WindowsMapView
         previewRow.Children.Add(new TextBlock { Text = card.Title, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 245, TextTrimming = TextTrimming.CharacterEllipsis });
         var previewContent = new StackPanel { Spacing = 6 };
         previewContent.Children.Add(previewRow);
-        previewContent.Children.Add(new TextBlock { Text = path, FontFamily = new FontFamily("Consolas"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        previewContent.Children.Add(_documentPresentation.PreviewPath(path));
         var previewCard = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Child = previewContent };
         contents.Children.Add(previewCard);
 
-        var colorCaption = Label("");
-        var iconCaption = Label("");
-        var colorPanel = new NativeWrapPanel { Spacing = 6 };
-        var iconPanel = new NativeWrapPanel { Spacing = 6 };
-        var colors = new Dictionary<string, ToggleButton>(StringComparer.Ordinal);
-        var icons = new Dictionary<string, ToggleButton>(StringComparer.Ordinal);
-        contents.Children.Add(colorCaption);
-        contents.Children.Add(colorPanel);
-        foreach (var color in MapLayoutCodec.Colors)
-        {
-            var swatch = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(WindowsGraphCanvas.ParseColor(color.Value)) };
-            var choice = GalleryChoice(color.Label, swatch);
-            choice.Click += (_, _) => UpdateAppearance(color.Value, null);
-            colorPanel.Children.Add(choice);
-            colors.Add(color.Value, choice);
-        }
-        contents.Children.Add(iconCaption);
-        contents.Children.Add(iconPanel);
+        var colors = new WindowsMapChoiceGallery("Card color", MapLayoutCodec.Colors.Select(color => (color.Value, color.Label)),
+            value => new Border
+            {
+                Width = 20,
+                Height = 20,
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(WindowsGraphCanvas.ParseColor(value))
+            });
         var galleryBackground = new SolidColorBrush(_palette.CardBackground);
-        foreach (var icon in MapLayoutCodec.Icons)
-        {
-            var glyph = new Border
+        var icons = new WindowsMapChoiceGallery("Card icon", MapLayoutCodec.Icons.Select(icon => (icon.Value, icon.Label)),
+            value => new Border
             {
                 Background = galleryBackground,
                 CornerRadius = new CornerRadius(4),
-                Child = CardIcon(icon.Value, _palette.CardText)
-            };
-            var choice = GalleryChoice(icon.Label, glyph);
-            choice.Click += (_, _) => UpdateAppearance(null, icon.Value);
-            iconPanel.Children.Add(choice);
-            icons.Add(icon.Value, choice);
-        }
+                Child = CardIcon(value, _palette.CardText)
+            });
+        colors.SelectionRequested += value => UpdateAppearance(value, null);
+        icons.SelectionRequested += value => UpdateAppearance(null, value);
+        var galleryRows = new StackPanel { Spacing = 10 };
+        galleryRows.Children.Add(colors.Row);
+        galleryRows.Children.Add(icons.Row);
+        contents.Children.Add(WindowsSettingsFormRow.Center(galleryRows, preferredFieldWidth: 200));
 
         var navigation = new NativeWrapPanel { Spacing = 6 };
-        navigation.Children.Add(ButtonFor("Read here", () => Navigate(() => PreviewDocument?.Invoke(path, ""))));
-        navigation.Children.Add(ButtonFor("Open document", () => Navigate(() => OpenDocument?.Invoke(path, ""))));
-        navigation.Children.Add(ButtonFor(ReferenceLabel(path), () => Navigate(() => ToggleAiContext?.Invoke(path))));
+        AddDocumentCommand(ReadHereCommand(path));
+        AddDocumentCommand(OpenDocumentCommand(path));
+        AddDocumentCommand(ReferenceDocumentCommand(path));
         contents.Children.Add(navigation);
         var target = new FileMenuTarget(model.WorkspaceId, path, card.Title);
         var fileActions = new NativeWrapPanel { Spacing = 6 };
@@ -148,6 +137,10 @@ internal sealed partial class WindowsMapView
             menu.ShowAt(anchor);
         }
 
+        /// <summary>Adds a document action that closes this card's menu before navigating.</summary>
+        void AddDocumentCommand(MapDocumentCommand command) =>
+            navigation.Children.Add(ButtonFor(command.LabelKey, () => Navigate(command.Execute)));
+
         /// <summary>Applies one choice against the current layout and reads back accepted state.</summary>
         void UpdateAppearance(string? color, string? icon)
         {
@@ -166,10 +159,8 @@ internal sealed partial class WindowsMapView
             previewCard.BorderBrush = new SolidColorBrush(tint);
             previewCard.Background = new SolidColorBrush(_palette.CardFill(tint, selected: true));
             previewIcon.Content = CardIcon(current.Icon, _palette.IconColor(tint));
-            colorCaption.Text = T("Card color") + " · " + T(MapLayoutCodec.Colors.First(item => item.Value == current.Color).Label);
-            iconCaption.Text = T("Card icon") + " · " + T(MapLayoutCodec.Icons.First(item => item.Value == current.Icon).Label);
-            UpdateGallerySelection(colors, current.Color);
-            UpdateGallerySelection(icons, current.Icon);
+            colors.UpdateSelection(current.Color);
+            icons.UpdateSelection(current.Icon);
         }
 
         /// <summary>Closes the popup before navigating or showing a confirmation dialog.</summary>
@@ -189,28 +180,6 @@ internal sealed partial class WindowsMapView
         if (ReferenceEquals(_model, model) && model.Document(target.Path) != null)
         {
             FileActionRequested?.Invoke(target, action);
-        }
-    }
-
-    /// <summary>Creates a keyboard-accessible gallery choice with a localized name and tooltip.</summary>
-    private static ToggleButton GalleryChoice(string label, FrameworkElement glyph)
-    {
-        var caption = T(label);
-        var button = new ToggleButton { Content = glyph, Width = 39, Height = 39, Padding = new Thickness(5), BorderThickness = new Thickness(2) };
-        AutomationProperties.SetName(button, caption);
-        ToolTipService.SetToolTip(button, caption);
-        return button;
-    }
-
-    /// <summary>Marks the chosen swatch or icon without changing keyboard focus.</summary>
-    private static void UpdateGallerySelection(Dictionary<string, ToggleButton> choices, string value)
-    {
-        foreach (var (key, button) in choices)
-        {
-            var selected = key == value;
-            button.IsChecked = selected;
-            button.BorderBrush = new SolidColorBrush(selected ? Color.FromArgb(255, 98, 184, 255) : Color.FromArgb(0, 0, 0, 0));
-            AutomationProperties.SetHelpText(button, selected ? T("Selected") : "");
         }
     }
 
@@ -255,17 +224,7 @@ internal sealed partial class WindowsMapView
     private void ConfigureCompactList()
     {
         AutomationProperties.SetName(_compact, T("Map documents"));
-        _compact.ItemTemplate = (DataTemplate)XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-                <StackPanel Spacing="5" Margin="6,5,6,8">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Introduction}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Path}" FontFamily="Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
-                    <ContentControl x:Name="MapInlinePreviewHost" IsTabStop="False" HorizontalContentAlignment="Stretch" />
-                </StackPanel>
-            </DataTemplate>
-            """);
+        _compact.ItemTemplate = _documentPresentation.CompactTemplate;
         _compact.ItemClick += (_, args) =>
         {
             if (args.ClickedItem is DocumentCard card && _model is { } model)
@@ -284,7 +243,7 @@ internal sealed partial class WindowsMapView
                 var picking = IsCompactPicking(model);
                 if (!picking && firstTap is { } first && ReferenceEquals(first.Model, model) && first.Path == card.Path)
                 {
-                    OpenDocument?.Invoke(card.Path, "");
+                    OpenDocumentCommand(card.Path).Execute();
                 }
                 else
                 {
@@ -306,7 +265,7 @@ internal sealed partial class WindowsMapView
                 _compactPlainTap = null;
                 if (args.Key == VirtualKey.Enter)
                 {
-                    OpenDocument?.Invoke(card.Path, "");
+                    OpenDocumentCommand(card.Path).Execute();
                 }
                 else
                 {

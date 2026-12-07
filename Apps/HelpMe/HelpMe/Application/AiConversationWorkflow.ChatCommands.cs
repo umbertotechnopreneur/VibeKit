@@ -56,6 +56,72 @@ public sealed partial class AiConversationWorkflow
 
     #region Implementation
 
+    /// <summary>Applies a shell change to subsequent turns without overwriting the saved default.</summary>
+    private bool TrySelectChatShell(string input, AppSettings settings, out AppSettings next)
+    {
+        next = settings;
+        var parts = input.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+        var directive = parts.Length > 0 && parts[0].Equals("/shell", StringComparison.OrdinalIgnoreCase);
+        var name = directive && parts.Length == 2 ? parts[1] : null;
+
+        if (!directive)
+        {
+            // Only a whole, unquoted user instruction switches dialect. Free-form tasks stay in the conversation.
+            var request = input.TrimEnd('.', '!', ' ').ToLowerInvariant();
+            string[] prefixes = ["work in ", "let's work in ", "let’s work in ", "switch to ", "lavoriamo in ", "adesso lavoriamo in ",
+                "passa a ", "travaillons en ", "passons à ", "wechsle zu ", "trabajemos en ", "cambia a ", "chuyển sang "];
+            var prefix = prefixes.FirstOrDefault(value => request.StartsWith(value, StringComparison.Ordinal));
+            if (prefix is null) return false;
+            name = request[prefix.Length..].Trim();
+            if (name is not ("bash" or "powershell" or "pwsh" or "cmd" or "zsh" or "fish" or "sh" or "dash" or "nushell")) return false;
+        }
+
+        if (name is not null)
+        {
+            try
+            {
+                var preference = CommandShellResolver.Parse(name);
+                var selected = CommandShellResolver.ForGeneration(preference, _text.Language);
+                next = settings with { CommandShell = selected, CommandShellOverride = preference };
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                _shell.RenderWarning(_text.Text("Shell.Choose"));
+            }
+        }
+
+        var choices = CommandShellResolver.ChatChoices;
+        _shell.RenderNotice(_text.Text("Shell.Current", _text.Text("Shell." + next.CommandShell), choices));
+        return true;
+    }
+
+    /// <summary>Changes the session approval mode locally, with an optional explicit saved default.</summary>
+    private async Task<bool> HandleChatModeAsync(string sessionId, string input, ConversationState memory, CancellationToken ct)
+    {
+        var parts = input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || !parts[0].Equals("/mode", StringComparison.OrdinalIgnoreCase)) return false;
+        if (parts.Length == 1)
+        {
+            _shell.RenderNotice(_text.Text("Chat.ModeHelp") + " " +
+                _text.Text("Chat.SessionMode", _text.Text(memory.ExecutionMode == CommandExecutionMode.Direct ? "Chat.ModeAuto" : "Chat.ModeAsk")));
+            return true;
+        }
+
+        var mode = parts[1].ToLowerInvariant();
+        if (mode is not ("ask" or "auto") || parts.Length > 3
+            || (parts.Length == 3 && !parts[2].Equals("default", StringComparison.OrdinalIgnoreCase)))
+        {
+            _shell.RenderWarning(_text.Text("Chat.ModeHelp"));
+            return true;
+        }
+
+        var preference = new ChatExecutionPreference(
+            mode == "ask" ? CommandExecutionMode.Confirm : CommandExecutionMode.Direct, parts.Length == 3);
+        var confirmation = await ApplyDisplayIntentAsync(sessionId, memory, new ChatDisplayIntent(null, null, preference, false), ct).ConfigureAwait(false);
+        _shell.RenderMuted(confirmation);
+        return true;
+    }
+
     /// <summary>Keeps skill and proposal commands local to the app, outside provider context.</summary>
     /// <param name="input">Direct user input to check for a local command.</param>
     /// <param name="settings">Current application preferences.</param>

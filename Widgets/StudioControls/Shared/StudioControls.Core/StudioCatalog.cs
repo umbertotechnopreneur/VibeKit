@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace VibeKit.StudioControls.Core;
 
 public sealed record SceneDefinition(string Name, string Title, string Description);
-public sealed record CardSourceDefinition(string SourceName, string FileName);
+public sealed record CardSourceDefinition(string SourceName, string FileName, string? WorkflowScene = null);
 public sealed record VignetteDefinition(string Key, string SourceName, string TargetSource, string Label);
 public sealed record LayoutRectangle(int X, int Y, int Width, int Height);
 

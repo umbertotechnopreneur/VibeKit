@@ -5,6 +5,7 @@
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
 using MarkVibe.Core;
+using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace MarkVibe.Windows;
@@ -16,7 +17,12 @@ internal sealed record WindowsMapPalette(Color Canvas, Color Panel, Color Border
 {
     private static readonly Dictionary<string, (WindowsMapPalette Light, WindowsMapPalette Dark)> Palettes =
         GraphThemeCatalog.Options.ToDictionary(theme => theme.Id,
-            theme => (Create(theme.Light, dark: false), Create(theme.Dark, dark: true)), StringComparer.Ordinal);
+            theme => theme.Id == "system"
+                ? (Focus(dark: false), Focus(dark: true))
+                : (Create(theme.Light, dark: false), Create(theme.Dark, dark: true)), StringComparer.Ordinal);
+
+    /// <summary>Identifies the default Focus treatment independently of named custom presets.</summary>
+    public bool IsFocus { get; init; }
 
     public static WindowsMapPalette Dark { get; } = Palettes["system"].Dark;
 
@@ -62,6 +68,16 @@ internal sealed record WindowsMapPalette(Color Canvas, Color Panel, Color Border
             return s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
         }
         return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+    }
+
+    /// <summary>Preserves directional contrast within the default neutral and violet Focus palette.</summary>
+    private static WindowsMapPalette Focus(bool dark)
+    {
+        var palette = WindowsThemeResources.Palette(dark);
+        Color Read(string role) => ((SolidColorBrush)palette["MapFocus" + role + "Brush"]).Color;
+        return new(Read("Canvas"), Read("Panel"), Read("Border"), Read("Card"), Read("Hover"),
+            Read("Selected"), Read("Text"), Read("Detail"), Read("Accent"), Read("Incoming"), Read("Outgoing"),
+            Read("Route"), Read("Attention"), Read("Reference"), Read("Visited")) { IsFocus = true };
     }
 
     /// <summary>Uses each preset's distinct link colors and derives consistent, readable graph surfaces.</summary>

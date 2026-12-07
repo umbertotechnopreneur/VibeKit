@@ -124,25 +124,25 @@ internal sealed class WindowsPaperSurface
     /// <summary>Installs the finish on each popup realization, including later openings of the same flyout.</summary>
     public static void AttachFlyout(FlyoutBase flyout)
     {
+        if (flyout is MenuFlyout menu)
+        {
+            // The native presenter owns the popup surface, pointer routing, and submenu stacking.
+            menu.MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["FocusMenuPresenterStyle"];
+            return;
+        }
         flyout.Opened -= FlyoutOpened;
         flyout.Opened += FlyoutOpened;
     }
 
-    /// <summary>Finds the presenter belonging to this flyout from its own realized content or menu item.</summary>
+    /// <summary>Finds the presenter that owns the flyout's realized content.</summary>
     private static void FlyoutOpened(object? sender, object args)
     {
-        var content = sender switch
-        {
-            Flyout { Content: FrameworkElement element } => element,
-            MenuFlyout menu => menu.Items.FirstOrDefault(),
-            _ => null
-        };
-        if (content == null) { return; }
+        if (sender is not Flyout { Content: FrameworkElement content }) { return; }
         content.DispatcherQueue.TryEnqueue(() =>
         {
             for (DependencyObject? parent = content; parent != null; parent = VisualTreeHelper.GetParent(parent))
             {
-                if (parent is Control presenter && presenter is FlyoutPresenter or MenuFlyoutPresenter)
+                if (parent is FlyoutPresenter presenter)
                 {
                     Attach(presenter);
                     break;
@@ -248,6 +248,8 @@ internal sealed class WindowsPaperSurface
         {
             _compositor = compositor;
             Layer = compositor.CreateContainerVisual();
+            // Let pointer hits pass through every decorative tile and edge to the underlying XAML controls.
+            Layer.IsHitTestVisible = false;
             _clip = compositor.CreateRoundedRectangleGeometry();
             Layer.Clip = compositor.CreateGeometricClip(_clip);
             _tiles = compositor.CreateContainerVisual();

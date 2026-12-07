@@ -106,7 +106,7 @@ public sealed partial class CommandRiskAssessmentService : ICommandRiskAssessmen
                 ? Translate(language, "Risk.LocalWins")
                 : Translate(language, "Risk.Advisory");
 
-            return new CommandRiskAssessment(score, level, ai.DescriptionMarkdown, true, advisory) { Shell = shell };
+            return ai with { Score = score, Level = level, Advisory = advisory, Shell = shell };
         }
         catch (Exception exception) when (exception is OpenAiRequestException or HttpRequestException or JsonException)
         {
@@ -127,7 +127,8 @@ public sealed partial class CommandRiskAssessmentService : ICommandRiskAssessmen
         var score = 35;
         var effect = Translate(language, "Risk.Unknown");
 
-        if (CriticalPattern().IsMatch(normalized) || RecursiveRmPattern().IsMatch(normalized))
+        if (RecursiveRmPattern().IsMatch(normalized) || (CriticalPattern().IsMatch(normalized)
+            && !(shell == CommandShell.PowerShell && DateFormatQuery().IsMatch(normalized))))
         {
             score = 95;
             effect = Translate(language, "Risk.Critical");
@@ -196,6 +197,10 @@ public sealed partial class CommandRiskAssessmentService : ICommandRiskAssessmen
 
         return ReadOnlyPattern().IsMatch(command) || GitReadOnlyPattern().IsMatch(command);
     }
+
+    /// <summary>Recognizes a complete date query with a literal format, including the PowerShell parameter named Format.</summary>
+    [GeneratedRegex("""\AGet-Date[ \t]+-Format[ \t]+(?:[a-z0-9:./_-]+|'[a-z0-9 :./_-]+'|"[a-z0-9 :./_-]+")\z""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DateFormatQuery();
 
     /// <summary>Matches operations that can erase broad state, reboot the machine, or discard repository work.</summary>
     [GeneratedRegex(@"(?ix)(\bformat(?:\.com)?\b|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bremove-item\b[^\r\n]*(?:-recurse|-force)|\bgit\s+(?:reset\s+--hard|clean\s+-[^\s]*f)|\b(?:stop|restart)-computer\b|\bshutdown(?:\.exe)?\b)")]

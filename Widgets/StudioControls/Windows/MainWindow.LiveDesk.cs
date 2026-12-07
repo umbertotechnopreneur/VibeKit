@@ -24,19 +24,21 @@ public sealed partial class MainWindow
         nextDeskScene.FontSize = 22;
         remainingDeskTime.FontSize = 38;
         panel.Children.Add(ResponsiveColumns(520, 3, Card(Heading("On air"), onAirScene),
-            Card(Heading("Next scene"), nextDeskScene), Card(Heading("Remaining"), remainingDeskTime)));
+            Card(Heading("Next scene"), nextDeskScene), Card(Heading("Remaining"), remainingDeskTime, deskForecast)));
 
         var controls = new ActionStrip();
         deskPlay.Click += async (_, _) => await StartWorkflowAsync(true);
         ActionHelp(deskPlay, "Play in OBS");
         controls.Children.Add(deskPlay);
         WireTransport(controls, deskPause, deskNext, deskEndWorkflow);
-        deskHideVideo.Click += async (_, _) => await SelectSceneAsync("Privacy");
-        Help(deskHideVideo, "Scene changes use OBS’s configured transition. Privacy hides video; audio keeps its current mute state.");
+        deskHideVideo.Click += async (_, _) => await TogglePrivacyAsync();
+        Help(deskHideVideo, "Switch to the privacy scene and mute the microphone and desktop audio. Press again to restore the previous scene and audio.");
         controls.Children.Add(deskHideVideo);
-        panel.Children.Add(Card(controls, deskMic));
+        controls.Children.Add(BuildRetakeButton());
+        panel.Children.Add(Card(controls, deskMic, deskSignal));
 
         var preparation = Row();
+        panel.Children.Add(retakeReceipt);
         Help(checkWorkflow, "Run workflow checks without switching scenes or starting recording.");
         checkWorkflow.Click += async (_, _) =>
         {
@@ -61,7 +63,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private LiveCommands AvailableCommands => liveModel.Commands(connecting, commandBusy, manualTakeoverPending || disconnecting, recordingCue?.IsPending == true);
+    private LiveCommands AvailableCommands => liveModel.Commands(connecting, commandBusy || importingDemo, manualTakeoverPending || disconnecting, recordingCue?.IsPending == true);
 
     private async Task SelectSceneAsync(string name)
     {
@@ -74,11 +76,13 @@ public sealed partial class MainWindow
     private void UpdateDeskControls()
     {
         deskPlay.IsEnabled = checkWorkflow.IsEnabled = live.IsEnabled;
-        deskPause.Content = player.State == WorkflowState.Paused ? "Resume" : "Pause";
+        deskPause.Content = PauseLabel(player.State == WorkflowState.Paused);
+        PauseHelp(deskPause, player.State == WorkflowState.Paused, true);
         deskPause.IsEnabled = pauseWorkflow.IsEnabled;
         deskNext.IsEnabled = nextWorkflow.IsEnabled;
         deskEndWorkflow.IsEnabled = stopWorkflow.IsEnabled;
-        deskHideVideo.IsEnabled = service is not null && AvailableCommands.CanTakeOver;
+        deskHideVideo.Content = PrivacyActive ? "Restore scene and audio" : "Privacy: video and audio";
+        deskHideVideo.IsEnabled = CanTogglePrivacy;
         bool showResult = checkedFlow is not null && ReferenceEquals(checkedFlow, CurrentWorkflow);
         checkResult.Visibility = showResult ? Visibility.Visible : Visibility.Collapsed;
         reviewStep.Visibility = showResult && missingStep >= 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -93,6 +97,7 @@ public sealed partial class MainWindow
         nextDeskScene.Text = next is null ? "—" : SceneTitle(next);
         remainingDeskTime.Text = PlaybackActive ? ClockText(snapshot.RemainingSeconds) : "—";
         deskMic.Text = snapshot.MicrophoneMessage;
+        RefreshLiveSignals(snapshot.FiveMinuteOffsetSeconds);
     }
 
     private void RefreshStopReceipt()

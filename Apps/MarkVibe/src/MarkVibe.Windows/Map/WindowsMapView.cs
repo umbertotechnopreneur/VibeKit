@@ -1,11 +1,11 @@
 /* VBWR B
  * Project: MarkVibe | Creator: Umberto Giacobbi
  * Created with AI: OpenAI Codex; WinUI map toolbar, inspector and native graph interactions
+ * Modified with AI: OpenAI Codex; separated the map inspector and shared its link colors with the map legend
  * Human guidance: retain the complete document navigation and layout tools in the main Windows application
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
 using MarkVibe.Core;
-using MarkVibe.Native;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -27,7 +27,17 @@ namespace MarkVibe.Windows;
 /// <summary>Presents the Windows map model through native toolbars, controls and a Win2D drawing surface.</summary>
 internal sealed partial class WindowsMapView : UserControl, IDisposable
 {
+    private readonly DesktopDialogService _dialogs;
+    private readonly WindowsMapModelFactory _models;
     private readonly WindowsGraphCanvas _canvas = new();
+    private readonly WindowsViewerZoomBar _zoomBar = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(16, 0, 16, 14),
+        Visibility = Visibility.Collapsed
+    };
+    private (double Percentage, bool CanZoomOut, bool CanZoomIn, bool CanFit)? _shownZoom;
     private readonly bool _touchOnly = new TouchCapabilities().TouchPresent > 0 && new MouseCapabilities().MousePresent == 0;
     private readonly CommandBar _toolbar = new()
     {
@@ -52,33 +62,51 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         Visibility = Visibility.Collapsed,
         IsHitTestVisible = false
     };
-    private readonly TextBlock _incomingCaption = new() { FontSize = 12 };
-    private readonly TextBlock _outgoingCaption = new() { FontSize = 12 };
+    private readonly TextBlock _incomingCaption = new() { FontSize = WindowsThemeResources.Size("UiTextSize12") };
+    private readonly TextBlock _outgoingCaption = new() { FontSize = WindowsThemeResources.Size("UiTextSize12") };
     private readonly SolidColorBrush _incomingInk = new();
     private readonly SolidColorBrush _outgoingInk = new();
-    private readonly ThemeShadow _toolbarShadow = new();
-    private bool _toolbarPointerOver;
-    private bool _toolbarFocused;
     private bool _highContrast;
     private readonly NativeWrapPanel _arrangements = new() { Spacing = 6 };
     private readonly StackPanel _picked = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
     private readonly ScrollViewer _pickedScroll;
-    private readonly StackPanel _inspector = new() { Spacing = 7, Margin = new Thickness(12) };
+    private readonly WindowsMapInspector _inspector = new(ink => CardIcon(MapLayoutCodec.DefaultIcon, ink));
     private readonly Border _chrome = new()
     {
         Padding = new Thickness(12, 2, 12, 2),
+        Margin = new Thickness(12, 12, 12, 0),
         HorizontalAlignment = HorizontalAlignment.Stretch,
         VerticalAlignment = VerticalAlignment.Top
     };
     private readonly HashSet<string> _referencePaths = new(StringComparer.Ordinal);
+    private readonly WindowsMapDocumentPresentation _documentPresentation = new();
     private readonly AutoSuggestBox _search = new() { Width = 220, TextMemberPath = "Title", QueryIcon = new SymbolIcon(Symbol.Find) };
     private readonly TextBlock _searchFeedback = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly ToggleButton _folders = new() { Content = "Folders" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ListView _compact = new() { IsItemClickEnabled = true, Visibility = Visibility.Collapsed };
     private readonly Border _comparison = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(10), Padding = new Thickness(12), CornerRadius = new CornerRadius(8) };
-    private readonly StackPanel _comparisonDocuments = new() { Orientation = Orientation.Horizontal, Spacing = 12 };
+    private readonly StackPanel _comparisonDocuments = new()
+    {
+        Orientation = Orientation.Horizontal,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top,
+        Spacing = 12
+    };
+    private readonly ScrollViewer _comparisonScroll = new()
+    {
+        HorizontalScrollMode = ScrollMode.Enabled,
+        VerticalScrollMode = ScrollMode.Enabled,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        ZoomMode = ZoomMode.Enabled,
+        MinZoomFactor = .1f,
+        MaxZoomFactor = 4
+    };
+    private readonly WindowsViewerZoomBar _comparisonZoomBar = new() { Margin = new Thickness(0, 0, 0, 4) };
+    private readonly TextBlock _comparisonTitle = Title("");
     private Button? _comparisonClose;
+    private CancellationTokenSource? _comparisonRead;
     private IReadOnlyList<MapExplorationDocument> _displayedComparison = [];
     private IReadOnlyList<MapExplorationDocument> _displayedPicked = [];
     private IReadOnlyList<MapExplorationDocument> _displayedTrail = [];
@@ -96,11 +124,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     private bool _reloading;
     private bool _details;
     private bool _compactDetails;
-    private bool _incomingOpen;
-    private bool _outgoingOpen;
-    private bool _outlineOpen;
-    private bool _routeOpen;
-    private bool _actionsOpen;
     private bool _acrylic;
     private string _graphFont = "system";
     private WindowsMapPalette _palette = WindowsMapPalette.Dark;
@@ -120,11 +143,19 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     public event Action<string>? StatusChanged;
     public event Action<double>? InspectorWidthChanged;
     public Func<bool>? IsPreviewOpen { get; set; }
-    public double PreviewTop => _chrome.ActualHeight + _chrome.Margin.Top + _chrome.Margin.Bottom;
+
+    /// <summary>Reads the effective document revision through the owning workspace.</summary>
+    public Func<string, CancellationToken, Task<MarkdownModel>>? ReadComparisonDocument { get; set; }
+
+    /// <summary>Reports the space occupied by the visible graph commands.</summary>
+    public double PreviewTop => _chrome.Visibility == Visibility.Visible
+        ? _chrome.ActualHeight + _chrome.Margin.Top + _chrome.Margin.Bottom : 0;
 
     /// <summary>Creates native map chrome and routes every graph gesture to an application model command.</summary>
-    public WindowsMapView()
+    public WindowsMapView(DesktopDialogService dialogs, WindowsMapModelFactory models)
     {
+        _dialogs = dialogs;
+        _models = models;
         var root = new Grid();
         var chrome = new StackPanel { Spacing = 3 };
         chrome.Children.Add(_toolbar);
@@ -136,8 +167,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _status.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _chrome.Child = chrome;
-        WindowsPaperSurface.Attach(_chrome);
-        _chrome.BorderThickness = new Thickness(0, 0, 0, 1);
+        WindowsViewerGlass.Attach(_chrome, _canvas, _compact);
         _chrome.Loaded += (_, _) => UpdateChromeInset();
         _chrome.SizeChanged += (_, _) => UpdateChromeInset();
 
@@ -147,24 +177,18 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         body.Children.Add(_canvas);
         body.Children.Add(_compact);
         BuildComparison();
+        WindowsViewerGlass.Attach(_comparison, _canvas, _compact);
         body.Children.Add(_comparison);
         Grid.SetColumn(_split, 1);
         AutomationProperties.SetAutomationId(_split, "MapInspectorGrip");
         AutomationProperties.SetName(_split, "Resize map inspector");
-        _split.DragDelta += (_, args) =>
-        {
-            RestoreInspectorWidth(_inspectorWidth - args.HorizontalChange);
-        };
-        _split.DragCompleted += (_, _) => InspectorWidthChanged?.Invoke(_inspectorWidth);
-        _split.KeyDown += (_, args) =>
-        {
-            if (args.Key is VirtualKey.Left or VirtualKey.Right)
+        WindowsPaneResizeBehavior.Attach(_split, 20, PreviewInspectorResize,
+            _ => InspectorWidthChanged?.Invoke(_inspectorWidth),
+            change =>
             {
-                RestoreInspectorWidth(_inspectorWidth + (args.Key == VirtualKey.Left ? 20 : -20));
+                PreviewInspectorResize(change);
                 InspectorWidthChanged?.Invoke(_inspectorWidth);
-                args.Handled = true;
-            }
-        };
+            });
         _inspectorScroll = new ScrollViewer
         {
             Content = _inspector,
@@ -185,17 +209,21 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         body.Children.Add(_chrome);
         body.Children.Add(_legend);
         body.Children.Add(_split);
-        _toolbarShadow.Receivers.Add(_canvas);
-        _toolbarShadow.Receivers.Add(_compact);
-        _chrome.PointerEntered += (_, _) => { _toolbarPointerOver = true; UpdateToolbarElevation(); };
-        _chrome.PointerExited += (_, _) => { _toolbarPointerOver = false; UpdateToolbarElevation(); };
-        _chrome.GotFocus += (_, _) => { _toolbarFocused = true; UpdateToolbarElevation(); };
-        _chrome.LostFocus += (_, _) => { _toolbarFocused = false; UpdateToolbarElevation(); };
+        body.Children.Add(_zoomBar);
+        _zoomBar.AddShadowReceiver(_canvas);
+        _zoomBar.ZoomOutRequested += () => _canvas.StepZoom(zoomIn: false);
+        _zoomBar.ZoomInRequested += () => _canvas.StepZoom(zoomIn: true);
+        _zoomBar.FitHorizontalRequested += _canvas.FitHorizontal;
+        _zoomBar.FitVerticalRequested += _canvas.FitVertical;
+        _zoomBar.Loaded += (_, _) => UpdateZoomBarArea();
+        _zoomBar.LayoutUpdated += (_, _) => UpdateZoomBarArea();
         root.Children.Add(body);
         Content = root;
         SizeChanged += (_, _) => UpdateViewport();
         _canvas.SizeChanged += (_, args) =>
         {
+            UpdateZoomBarArea();
+            UpdateZoomBar();
             if (_details && args.NewSize.Width < args.PreviousSize.Width && _canvas.Visibility == Visibility.Visible)
             {
                 _canvas.KeepSelectionVisible(args.PreviousSize, args.NewSize);
@@ -216,16 +244,23 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         ApplyLanguage();
         UiStrings.Changed += ApplyLanguage;
         _canvas.Selected += path => Select(path, false);
-        _canvas.Opened += path => OpenDocument?.Invoke(path, "");
-        _canvas.PreviewLink += edge => PreviewDocument?.Invoke(edge.Target, edge.Anchor);
-        _canvas.ReadHere += path => PreviewDocument?.Invoke(path, "");
+        _canvas.Opened += path => OpenDocumentCommand(path).Execute();
+        _canvas.PreviewLink += edge => ReadHereCommand(edge.Target, edge.Anchor).Execute();
+        _canvas.ReadHere += path => ReadHereCommand(path).Execute();
         _canvas.Moved += (path, x, y) => Change(model => model.Move(path, x, y));
         _canvas.Resized += (path, width, height) => Change(model => model.Resize(path, width, height));
         _canvas.Picked += path => Change(model => model.TogglePick(path));
         _canvas.RectanglePicked += (paths, append) => Change(model => model.Pick(paths, append));
         _canvas.FolderToggled += path => Change(model => model.ToggleFolder(path));
         _canvas.ContextMenu += ShowCardMenu;
-        _canvas.ViewportDrawn += () => PreviewPlacementChanged?.Invoke();
+        _canvas.ViewportDrawn += () =>
+        {
+            UpdateZoomBar();
+            PreviewPlacementChanged?.Invoke();
+        };
+
+        /// <summary>Previews the inspector width as its leading edge moves.</summary>
+        void PreviewInspectorResize(double horizontalChange) => RestoreInspectorWidth(_inspectorWidth - horizontalChange);
     }
 
     /// <summary>Restores the shell model's preferred inspector width within schema limits.</summary>
@@ -250,7 +285,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     }
 
     /// <summary>Loads the workspace layout after the shell has a complete catalog inventory.</summary>
-    public async Task LoadAsync(NativeFiles files, WorkspaceInfo workspace, DocumentCatalog catalog, string? selectedPath,
+    public async Task LoadAsync(WorkspaceInfo workspace, DocumentCatalog catalog, string? selectedPath,
         IReadOnlyList<string> visitedPaths, CancellationToken token)
     {
         if (_model?.IsCurrent(workspace, catalog) == true)
@@ -259,7 +294,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
             return;
         }
         var generation = ++_loadGeneration;
-        var model = new WindowsMapModel(files, workspace, catalog);
+        var model = _models.Create(workspace, catalog);
         model.SetDepth(_depth.IsOn);
         model.SetAdvanced(_advanced.IsOn);
         model.SeedTrail(visitedPaths);
@@ -271,9 +306,11 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         }
         _workspaceLifetime = token;
         _model = model;
-        _incomingOpen = _outgoingOpen = _outlineOpen = _routeOpen = _actionsOpen = false;
+        _inspectorSnapshot = null;
+        _inspector.ResetSections();
         ClearSearch();
         RenderModel();
+        UpdateZoomBar();
         _canvas.Fit();
         _canvas.AnimateEntrance();
         await SaveQuietlyAsync(model);
@@ -298,14 +335,18 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _model = null;
         UpdateLegendVisibility();
         _canvas.Clear();
+        UpdateZoomBar();
         _compact.ItemsSource = null;
-        _inspector.Children.Clear();
+        _inspector.Clear();
         _inspectorSnapshot = null;
         _inspectorPresentation = default;
         _picked.Children.Clear();
         _trail.Children.Clear();
         _pickedScroll.Visibility = _trailSection.Visibility = Visibility.Collapsed;
         _comparison.Visibility = Visibility.Collapsed;
+        _comparisonRead?.Cancel();
+        _comparisonDocuments.Children.Clear();
+        _chrome.Visibility = Visibility.Visible;
         _displayedComparison = _displayedPicked = _displayedTrail = [];
         ClearSearch();
         PresentStatus("");
@@ -324,17 +365,12 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         {
             return true;
         }
-        var choice = await WindowsDialogs.ShowAsync(new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = "Unsaved map layout",
-            Content = "Save a separate copy or explicitly discard your layout changes before leaving this workspace.",
-            PrimaryButtonText = "Save a copy…",
-            SecondaryButtonText = "Discard",
-            CloseButtonText = "Stay here",
-            DefaultButton = ContentDialogButton.Close
-        });
-        return choice == ContentDialogResult.Secondary || choice == ContentDialogResult.Primary && await SaveCopyAsync(model);
+        var request = new DesktopDialogRequest(DesktopDialogKind.UnsavedMapLayout, T("Unsaved map layout"),
+            T("Save a separate copy or explicitly discard your layout changes before leaving this workspace."),
+            T("Save a copy…"), T("Discard"), T("Stay here"));
+        var choice = await WindowsDialogs.ShowChoiceAsync(_dialogs, XamlRoot, request, token);
+        return _model == model && (choice == ContentDialogResult.Secondary ||
+            choice == ContentDialogResult.Primary && await SaveCopyAsync(model));
     }
 
     /// <summary>Populates native arrangement, exploration, search and viewpoint controls in keyboard order.</summary>
@@ -358,7 +394,8 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _optionsButton.Flyout = BuildMapOptions();
         WindowsPaperSurface.AttachFlyout(_arrangeButton.Flyout);
         WindowsPaperSurface.AttachFlyout(_optionsButton.Flyout);
-        _inspectorToggle.Click += (_, _) => ToggleInspector();
+        _inspectorToggle.Checked += (_, _) => SetInspectorOpen(open: true);
+        _inspectorToggle.Unchecked += (_, _) => SetInspectorOpen(open: false);
         _legend.Children.Add(CreateLegendKey(_incomingCaption, _incomingInk, incoming: true));
         _legend.Children.Add(CreateLegendKey(_outgoingCaption, _outgoingInk, incoming: false));
 
@@ -368,14 +405,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         }
         _arrangements.Children.Add(_folders);
         _folders.Click += (_, _) => Arrange("folders");
-        _search.ItemTemplate = (DataTemplate)XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                <StackPanel Spacing="2" AutomationProperties.Name="{Binding Path}" ToolTipService.ToolTip="{Binding Path}">
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Path}" FontSize="11" Opacity="0.75" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </DataTemplate>
-            """);
+        _search.ItemTemplate = _documentPresentation.SuggestionTemplate;
         _search.TextChanged += (_, args) =>
         {
             if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
@@ -435,16 +465,21 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _deleteView.IsEnabled = _restoreView.IsEnabled;
     }
 
-    /// <summary>Toggles the shared inspector in the current responsive layout.</summary>
-    private void ToggleInspector()
+    /// <summary>Applies the inspector state from native pointer, keyboard or automation toggles.</summary>
+    private void SetInspectorOpen(bool open)
     {
-        if (_compact.Visibility == Visibility.Visible)
+        var compact = _compact.Visibility == Visibility.Visible;
+        if (open == (compact ? _compactDetails : _details))
         {
-            _compactDetails = !_compactDetails;
+            return;
+        }
+        if (compact)
+        {
+            _compactDetails = open;
         }
         else
         {
-            _details = !_details;
+            _details = open;
         }
         UpdateViewport();
     }
@@ -479,6 +514,11 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
                 }
             }
             _search.PlaceholderText = T("Find a document");
+            _comparisonTitle.Text = T("Compare documents");
+            if (_comparisonClose != null)
+            {
+                SetToolbarHint(_comparisonClose, T("Close"), "Close");
+            }
             AutomationProperties.SetName(_toolbar, T("Map toolbar"));
             _fitButton.Label = T("Fit map");
             _arrangeButton.Label = T("Arrange");
@@ -612,8 +652,9 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
                 _picked.Children.Add(Label(T("{0} selected", stats.Picked.Count)));
                 foreach (var document in stats.Picked)
                 {
-                    _picked.Children.Add(ButtonFor(document.Title, () => Select(document.Path, true), localized: false));
-                    _picked.Children.Add(ButtonFor("×", () => Change(model => model.TogglePick(document.Path)), "Remove " + document.Title));
+                    var open = ButtonFor(document.Title, () => Select(document.Path, true), localized: false);
+                    var remove = ButtonFor("×", () => Change(model => model.TogglePick(document.Path)), "Remove " + document.Title);
+                    _picked.Children.Add(new WindowsRemovableDocumentRow(open, remove, spacing: 5));
                 }
                 _picked.Children.Add(ButtonFor("Clear", () => Change(model => model.Pick([], false))));
                 if (stats.Picked.Count >= 2)
@@ -652,294 +693,121 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         var presentation = (model.SelectedPath, cardStyle?.Color, cardStyle?.Icon, model.Advanced, model.Layout.Atlas);
         if (!ReferenceEquals(_inspectorSnapshot, model.Snapshot) || _inspectorPresentation != presentation)
         {
-            RenderInspector(model);
+            _inspector.Show(CreateInspectorSnapshot(model), command => ExecuteInspectorCommand(model, command),
+                link => CreateInspectorLinkMenu(model, link));
             _inspectorSnapshot = model.Snapshot;
             _inspectorPresentation = presentation;
         }
     }
 
-    /// <summary>Renders the current document, headings, graph links and related native commands.</summary>
-    private void RenderInspector(WindowsMapModel model)
+    /// <summary>Projects the current card and resolved relationships for the inspector without exposing the map model.</summary>
+    private MapInspectorSnapshot? CreateInspectorSnapshot(WindowsMapModel model)
     {
-        _inspector.Children.Clear();
         if (model.Document(model.SelectedPath) is not { } card)
         {
-            _inspector.Children.Add(Label("No documents in this map"));
-            return;
+            return null;
         }
-        var heading = Label(card.Title, 20);
-        heading.FontWeight = FontWeights.Light;
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        _inspector.Children.Add(heading);
-        _inspector.Children.Add(Label(card.Path, 13));
-        if (card.Introduction.Length > 0)
-        {
-            _inspector.Children.Add(Label(card.Introduction));
-        }
-        if (model.Advanced)
-        {
-            _inspector.Children.Add(Label(WindowsGraphCanvas.Statistics(card.Statistics), 12));
-        }
-        var primary = new NativeWrapPanel { Spacing = 8, Margin = new Thickness(0, 3, 0, 5) };
-        primary.Children.Add(InspectorButton("Open document", () => OpenDocument?.Invoke(card.Path, "")));
-        primary.Children.Add(InspectorButton("Read here", () => PreviewDocument?.Invoke(card.Path, "")));
-        _inspector.Children.Add(primary);
 
         var map = model.Snapshot;
+        var atlas = model.Atlas;
         var relations = model.DocumentRelations(card.Path);
-        var incoming = relations.Incoming.Select(document => (document.Title, document.Path, "")).ToArray();
-        var outgoing = relations.Outgoing.Select(link => (model.Document(link.Path)?.Title ?? Path.GetFileName(link.Path), link.Path, link.Anchor)).ToArray();
-        _inspector.Children.Add(LinkSection("Links to this page", true, incoming));
-        _inspector.Children.Add(LinkSection("Links from this page", false, outgoing));
+        var incoming = relations.Incoming.Select(document => new MapInspectorLink(document.Title, document.Path, "", true)).ToArray();
+        var outgoing = relations.Outgoing.Select(link => ResolveLink(link.Path, link.Anchor, Path.GetFileName(link.Path))).ToArray();
+        var route = (map.Route ?? []).Select(path => ResolveLink(path, "", path)).ToArray();
+        IReadOnlyList<MapInspectorFolder> folders = atlas.FolderGroups && map.Folders != null
+            ? map.Folders.Select(folder => new MapInspectorFolder(folder,
+                atlas.CollapsedFolders?.Contains(folder.Path, StringComparer.Ordinal) == true)).ToArray()
+            : [];
+        return new MapInspectorSnapshot(card, model.Advanced ? WindowsGraphCanvas.Statistics(card.Statistics) : null,
+            incoming, outgoing, route, model.RouteStart, map.RouteMessage, ReferenceLabel(card.Path), folders);
 
-        var headings = card.Headings.Take(12).ToArray();
-        if (headings.Length > 0)
+        /// <summary>Provides catalog titles and missing-target state for a captured link or route step.</summary>
+        MapInspectorLink ResolveLink(string path, string anchor, string fallbackTitle)
         {
-            var caption = T("Outline") + " · " + headings.Length.ToString(System.Globalization.CultureInfo.CurrentCulture);
-            _inspector.Children.Add(InspectorSection(caption, BuildOutline, _outlineOpen, open => _outlineOpen = open));
-        }
-
-        var start = model.RouteStart.Length > 0 ? T("Route start: {0}", model.RouteStart) : null;
-        var result = map.RouteMessage.Length > 0 ? T(map.RouteMessage, Math.Max(0, (map.Route?.Count ?? 1) - 1)) : null;
-        _inspector.Children.Add(InspectorSection(T("Route"), BuildRoute, _routeOpen, open => _routeOpen = open, result ?? start));
-        _inspector.Children.Add(InspectorSection(T("More actions"), BuildActions, _actionsOpen, open => _actionsOpen = open));
-
-        if (model.Atlas.FolderGroups && map.Folders is { Count: > 0 })
-        {
-            var folders = new StackPanel { Spacing = 4 };
-            foreach (var folder in map.Folders)
-            {
-                var collapsed = model.Atlas.CollapsedFolders?.Contains(folder.Path, StringComparer.Ordinal) == true;
-                var name = folder.Path.Length == 0 ? "Workspace" : folder.Path;
-                folders.Children.Add(ButtonFor($"{(collapsed ? "Expand" : "Collapse")} {name} ({folder.Count})", () => Change(state => state.ToggleFolder(folder.Path))));
-            }
-            _inspector.Children.Add(Section("Folder islands", folders, false));
-        }
-
-        /// <summary>Shows the selected page's bounded heading list with the existing reader and preview behavior.</summary>
-        StackPanel BuildOutline()
-        {
-            var rows = new StackPanel { Spacing = 4 };
-            foreach (var heading in headings)
-            {
-                var row = InspectorButton(heading.Text, () => OpenFromInspector(card.Path, heading.Id), localized: false);
-                row.HorizontalAlignment = HorizontalAlignment.Stretch;
-                row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                rows.Children.Add(row);
-            }
-            return rows;
-        }
-
-        /// <summary>Creates route commands and clickable steps only when the route section is expanded.</summary>
-        StackPanel BuildRoute()
-        {
-            var panel = new StackPanel { Spacing = 5 };
-            if (result != null && start != null)
-            {
-                panel.Children.Add(Label(start));
-            }
-            var commands = new NativeWrapPanel { Spacing = 6 };
-            commands.Children.Add(InspectorButton("Set route start", () => Change(state => state.StartRoute())));
-            if (start != null)
-            {
-                commands.Children.Add(InspectorButton("Find route to this document", () => Change(state => state.FinishRoute())));
-                commands.Children.Add(InspectorButton("Clear route", () => Change(state => state.ClearRoute())));
-            }
-            panel.Children.Add(commands);
-            if (result != null)
-            {
-                panel.Children.Add(Label(T("Connections in either direction")));
-                foreach (var path in map.Route ?? [])
-                {
-                    panel.Children.Add(LinkRow(model.Document(path)?.Title ?? path, path, "", incoming: false, center: true));
-                }
-            }
-            return panel;
-        }
-
-        /// <summary>Exposes card appearance and the current AI context action for the selected document.</summary>
-        StackPanel BuildActions()
-        {
-            var panel = new StackPanel { Spacing = 4 };
-            panel.Children.Add(InspectorButton("Customize card", () => ShowCardMenu(card.Path, _inspectorScroll)));
-            panel.Children.Add(InspectorButton(ReferenceLabel(card.Path), () => ToggleAiContext?.Invoke(card.Path)));
-            return panel;
+            var document = model.Document(path);
+            return new MapInspectorLink(document?.Title ?? fallbackTitle, path, anchor, document != null);
         }
     }
 
-    /// <summary>Shows a native disclosure with an optional summary that remains visible when collapsed.</summary>
-    private static Expander InspectorSection(string title, Func<FrameworkElement> buildContent, bool expanded,
-        Action<bool> expansionChanged, string? summary = null)
+    /// <summary>Routes inspector intents through the current model and existing map and reader commands.</summary>
+    private void ExecuteInspectorCommand(WindowsMapModel model, MapInspectorCommand command)
     {
-        var header = new StackPanel { Spacing = 2 };
-        header.Children.Add(Label(title));
-        if (summary != null)
+        if (!ReferenceEquals(_model, model))
         {
-            header.Children.Add(Label(summary, 12));
+            return;
         }
-        var section = new Expander
+
+        switch (command.Action)
         {
-            Header = header,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
-        AutomationProperties.SetName(section, summary == null ? title : title + " · " + summary);
-        section.Expanding += (_, _) =>
-        {
-            section.Content ??= buildContent();
-            expansionChanged(true);
-        };
-        section.Collapsed += (_, _) => expansionChanged(false);
-        if (expanded)
-        {
-            section.Content = buildContent();
-            section.IsExpanded = true;
+            case MapInspectorAction.OpenDocument:
+                OpenDocumentCommand(command.Path).Execute();
+                break;
+            case MapInspectorAction.ReadHere:
+                ReadHereCommand(command.Path).Execute();
+                break;
+            case MapInspectorAction.FollowLink:
+            case MapInspectorAction.FocusLink:
+                if (model.Document(command.Path) == null)
+                {
+                    PresentStatus(T("Missing document") + " · " + command.Path);
+                }
+                else if (command.Action == MapInspectorAction.FocusLink)
+                {
+                    FocusDocumentCommand(command.Path).Execute();
+                }
+                else
+                {
+                    OpenFromInspector(command.Path, command.Anchor);
+                }
+                break;
+            case MapInspectorAction.StartRoute:
+                Change(state => state.StartRoute());
+                break;
+            case MapInspectorAction.FinishRoute:
+                Change(state => state.FinishRoute());
+                break;
+            case MapInspectorAction.ClearRoute:
+                Change(state => state.ClearRoute());
+                break;
+            case MapInspectorAction.CustomizeCard:
+                ShowCardMenu(command.Path, _inspectorScroll);
+                break;
+            case MapInspectorAction.ToggleReference:
+                ReferenceDocumentCommand(command.Path).Execute();
+                break;
+            case MapInspectorAction.ToggleFolder:
+                Change(state => state.ToggleFolder(command.Path));
+                break;
         }
-        return section;
     }
 
-    /// <summary>Creates a keyboard-focusable command whose native caption wraps in the narrow inspector.</summary>
-    private static Button InspectorButton(string label, Action action, bool localized = true)
+    /// <summary>Creates the existing file menu and map commands for a link in the captured workspace.</summary>
+    private MenuFlyout? CreateInspectorLinkMenu(WindowsMapModel model, MapInspectorLink link)
     {
-        var caption = localized ? T(label) : label;
-        var button = ButtonFor(caption, action, caption, localized: false);
-        button.Content = Label(caption);
-        return button;
+        if (!ReferenceEquals(_model, model) || CreateLinkMenu?.Invoke(new FileMenuTarget(model.WorkspaceId, link.Path, link.Title)) is not { } menu)
+        {
+            return null;
+        }
+
+        menu.Items.Insert(0, MenuItem(FocusDocumentCommand(link.Path)));
+        menu.Items.Insert(0, MenuItem(OpenDocumentCommand(link.Path, link.Anchor)));
+        menu.Items.Insert(0, MenuItem(ReadHereCommand(link.Path, link.Anchor)));
+        return menu;
     }
 
-    /// <summary>Displays direction and known link counts, creating rows only when the section is expanded.</summary>
-    private Expander LinkSection(string title, bool incoming, IReadOnlyList<(string Title, string Path, string Anchor)> links)
+    /// <summary>Stretches a native map disclosure and its content while letting each caller provide the heading.</summary>
+    private static Expander CreateMapExpander(FrameworkElement heading) => new()
     {
-        var count = links.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
-        var section = new Expander
-        {
-            Header = Label((incoming ? "← " : "→ ") + T(title) + " · " + count),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
-        AutomationProperties.SetName(section, T(title) + " · " + count);
-        section.Expanding += (_, _) =>
-        {
-            section.Content ??= BuildRows();
-            if (incoming) { _incomingOpen = true; }
-            else { _outgoingOpen = true; }
-        };
-        section.Collapsed += (_, _) =>
-        {
-            if (incoming) { _incomingOpen = false; }
-            else { _outgoingOpen = false; }
-        };
-        if (incoming ? _incomingOpen : _outgoingOpen)
-        {
-            section.Content = BuildRows();
-            section.IsExpanded = true;
-        }
-        return section;
-
-        /// <summary>Materializes links in batches so a highly connected page can expose all links without creating every control at once.</summary>
-        StackPanel BuildRows()
-        {
-            var rows = new StackPanel { Spacing = 5 };
-            if (links.Count == 0)
-            {
-                rows.Children.Add(Label(T("No links yet")));
-                return rows;
-            }
-            const int batchSize = 40;
-            var rendered = 0;
-            var more = new Button { Content = T("Show more links") };
-            more.Click += (_, _) => AppendBatch(moveFocus: true);
-            AppendBatch(moveFocus: false);
-            return rows;
-
-            /// <summary>Appends the next stable batch and moves focus away from a removed footer button.</summary>
-            void AppendBatch(bool moveFocus)
-            {
-                rows.Children.Remove(more);
-                FrameworkElement? first = null;
-                var end = Math.Min(rendered + batchSize, links.Count);
-                for (; rendered < end; rendered++)
-                {
-                    var (label, path, anchor) = links[rendered];
-                    var row = LinkRow(label, path, anchor, incoming);
-                    first ??= row;
-                    rows.Children.Add(row);
-                }
-                if (rendered < links.Count)
-                {
-                    AutomationProperties.SetName(more, T("Show more links") + " · " + T("{0} of {1}", rendered, links.Count));
-                    rows.Children.Add(more);
-                }
-                if (moveFocus && first is Control control)
-                {
-                    control.Focus(FocusState.Programmatic);
-                }
-            }
-        }
-    }
-
-    /// <summary>Builds a keyboard-focusable link row with native file actions.</summary>
-    private FrameworkElement LinkRow(string title, string path, string anchor, bool incoming, bool center = false)
-    {
-        var available = _model?.Document(path) != null;
-        var row = ButtonFor(title, () =>
-        {
-            if (!available) { PresentStatus(T("Missing document") + " · " + path); }
-            else if (center) { Select(path, true); }
-            else { OpenFromInspector(path, anchor); }
-        }, localized: false);
-        var text = new StackPanel { Spacing = 3 };
-        text.Children.Add(Label(title));
-        var reference = path + (anchor.Length > 0 ? "#" + anchor : "");
-        text.Children.Add(new TextBlock { Text = reference, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
-        var content = new Grid { ColumnSpacing = 8 };
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        content.ColumnDefinitions.Add(new ColumnDefinition());
-        content.Children.Add(CardIcon(MapLayoutCodec.DefaultIcon, incoming ? Color.FromArgb(255, 113, 215, 241) : Color.FromArgb(255, 175, 131, 239)));
-        Grid.SetColumn(text, 1);
-        content.Children.Add(text);
-        row.Content = content;
-        row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        row.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var description = available ? reference : reference + " · " + T("Missing document");
-        AutomationProperties.SetName(row, title + " · " + description);
-        ToolTipService.SetToolTip(row, description);
-        if (!available)
-        {
-            text.Children.Add(Label(T("Missing document")));
-            return row;
-        }
-        if (_model is { } model)
-        {
-            var target = new FileMenuTarget(model.WorkspaceId, path, title);
-            row.ContextRequested += (_, args) =>
-            {
-                if (!ReferenceEquals(_model, model) || CreateLinkMenu?.Invoke(target) is not { } menu)
-                {
-                    return;
-                }
-                menu.Items.Insert(0, MenuItem("Focus on this page", () => Select(path, true)));
-                menu.Items.Insert(0, MenuItem("Open document", () => OpenDocument?.Invoke(path, anchor)));
-                menu.Items.Insert(0, MenuItem("Read here", () => PreviewDocument?.Invoke(path, anchor)));
-                if (args.TryGetPosition(row, out var point)) { menu.ShowAt(row, new FlyoutShowOptions { Position = point }); }
-                else { menu.ShowAt(row); }
-                args.Handled = true;
-            };
-        }
-        return row;
-    }
+        Header = heading,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
 
     /// <summary>Follows inspector links in the open preview, or opens the normal reader if that preview is closed.</summary>
     private void OpenFromInspector(string path, string anchor)
     {
-        if (IsPreviewOpen?.Invoke() == true)
-        {
-            PreviewDocument?.Invoke(path, anchor);
-        }
-        else
-        {
-            OpenDocument?.Invoke(path, anchor);
-        }
+        var command = IsPreviewOpen?.Invoke() == true ? ReadHereCommand(path, anchor) : OpenDocumentCommand(path, anchor);
+        command.Execute();
     }
 
     /// <summary>Hosts the native comparison beside the graph's existing navigation and shelves.</summary>
@@ -948,16 +816,30 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         var panel = new Grid { RowSpacing = 8 };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition());
-        var header = new Grid();
-        header.Children.Add(Title(T("Compare documents")));
+        _comparisonTitle.FontSize = WindowsThemeResources.Size("UiTextSize21");
+        _comparisonTitle.FontWeight = FontWeights.SemiBold;
+        AutomationProperties.SetHeadingLevel(_comparisonTitle, AutomationHeadingLevel.Level1);
         _comparisonClose = ButtonFor("×", () => Change(model => model.SetCompare(false)), T("Close"), localized: false);
-        _comparisonClose.HorizontalAlignment = HorizontalAlignment.Right;
-        header.Children.Add(_comparisonClose);
-        panel.Children.Add(header);
-        var scroll = new ScrollViewer { Content = _comparisonDocuments, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Grid.SetRow(scroll, 1);
-        panel.Children.Add(scroll);
-        _comparison.BorderThickness = new Thickness(1);
+        panel.Children.Add(new WindowsPanelHeader
+        {
+            Heading = _comparisonTitle,
+            DismissButton = _comparisonClose,
+            ColumnGap = 8
+        });
+        _comparisonScroll.Content = _comparisonDocuments;
+        _comparisonScroll.ViewChanged += (_, _) => UpdateComparisonZoom();
+        _comparisonScroll.SizeChanged += (_, _) => SizeComparisonCards();
+        _comparisonDocuments.SizeChanged += (_, _) => UpdateComparisonZoom();
+        var viewer = new Grid();
+        viewer.Children.Add(_comparisonScroll);
+        viewer.Children.Add(_comparisonZoomBar);
+        _comparisonZoomBar.AddShadowReceiver(_comparisonScroll);
+        _comparisonZoomBar.ZoomOutRequested += () => StepComparisonZoom(1 / 1.25f);
+        _comparisonZoomBar.ZoomInRequested += () => StepComparisonZoom(1.25f);
+        _comparisonZoomBar.FitHorizontalRequested += () => FitComparison(horizontal: true);
+        _comparisonZoomBar.FitVerticalRequested += () => FitComparison(horizontal: false);
+        Grid.SetRow(viewer, 1);
+        panel.Children.Add(viewer);
         _comparison.Child = panel;
         _comparison.KeyDown += (_, args) =>
         {
@@ -969,31 +851,149 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         };
     }
 
-    /// <summary>Shows bounded side-by-side comparison using only the catalog's previews.</summary>
+    /// <summary>Displays scrollable comparison cards while loading their current document sections.</summary>
     private void RenderComparison(MapExplorationSnapshot stats)
     {
         var wasOpen = _comparison.Visibility == Visibility.Visible;
         _comparison.Visibility = stats.CompareOpen ? Visibility.Visible : Visibility.Collapsed;
-        if (!stats.CompareOpen || (wasOpen && stats.Picked.SequenceEqual(_displayedComparison)))
+        _chrome.Visibility = stats.CompareOpen ? Visibility.Collapsed : Visibility.Visible;
+        if (wasOpen != stats.CompareOpen)
+        {
+            UpdateChromeInset();
+            UpdateLegendVisibility();
+        }
+        UpdateZoomBar();
+        if (!stats.CompareOpen)
+        {
+            if (wasOpen)
+            {
+                _comparisonRead?.Cancel();
+                _comparisonDocuments.Children.Clear();
+            }
+            return;
+        }
+        if (wasOpen && stats.Picked.SequenceEqual(_displayedComparison))
         {
             return;
         }
+
+        _comparisonRead?.Cancel();
         _displayedComparison = stats.Picked;
         _comparisonDocuments.Children.Clear();
+        var previews = new List<ComparisonCard>();
         foreach (var document in stats.Picked)
         {
-            var panel = new StackPanel { Width = 228, Spacing = 8 };
-            panel.Children.Add(Title(document.Title));
-            panel.Children.Add(Label(document.Path));
-            panel.Children.Add(Label(document.Introduction));
-            panel.Children.Add(Label(WindowsGraphCanvas.Statistics(document.Statistics)));
-            panel.Children.Add(ButtonFor("Open document", () => OpenDocument?.Invoke(document.Path, "")));
-            _comparisonDocuments.Children.Add(panel);
+            var command = OpenDocumentCommand(document.Path);
+            var open = ButtonFor(command.LabelKey, command.Execute);
+            var card = new ComparisonCard(document, ComparisonBrush(_palette.CardBackground), open);
+            previews.Add(card);
+            _comparisonDocuments.Children.Add(card);
         }
+        SizeComparisonCards();
         if (!wasOpen)
         {
             _comparisonClose?.Focus(FocusState.Programmatic);
         }
+        if (ReadComparisonDocument is { } read)
+        {
+            _ = LoadComparisonAsync(previews, read);
+        }
+    }
+
+    /// <summary>Uses an opaque readable comparison surface in the active map or Windows contrast palette.</summary>
+    private SolidColorBrush ComparisonBrush(Color color)
+    {
+        if (_highContrast)
+        {
+            var systemColors = new global::Windows.UI.ViewManagement.UISettings();
+            color = systemColors.GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Background);
+        }
+        return new SolidColorBrush(color);
+    }
+
+    /// <summary>Sizes two cards to the visible comparison area and leaves additional selections reachable by scrolling.</summary>
+    private void SizeComparisonCards()
+    {
+        var width = Math.Clamp((_comparisonScroll.ActualWidth - _comparisonDocuments.Spacing - 4) / 2, 255, 620);
+        var height = Math.Clamp(_comparisonScroll.ActualHeight - 5, 230, 730);
+        foreach (var card in _comparisonDocuments.Children.OfType<ComparisonCard>())
+        {
+            card.Width = width;
+            card.Height = height;
+        }
+        UpdateComparisonZoom();
+    }
+
+    /// <summary>Loads a bounded set of catalog document sections without starting another renderer for each card.</summary>
+    private async Task LoadComparisonAsync(IReadOnlyList<ComparisonCard> previews,
+        Func<string, CancellationToken, Task<MarkdownModel>> read)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_workspaceLifetime);
+        _comparisonRead = request;
+        try
+        {
+            foreach (var card in previews)
+            {
+                request.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    var document = await read(card.DocumentPath, request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    card.ShowPreview(document);
+                }
+                catch (Exception error) when (error is WorkspaceException or IOException or UnauthorizedAccessException)
+                {
+                    // The available catalog introduction remains readable if a local file cannot be opened.
+                }
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // Another selection, workspace or closed pane owns the comparison now.
+        }
+        finally
+        {
+            if (ReferenceEquals(_comparisonRead, request))
+            {
+                _comparisonRead = null;
+            }
+        }
+    }
+
+    /// <summary>Keeps the independent comparison zoom synchronized with native gestures and buttons.</summary>
+    private void UpdateComparisonZoom()
+    {
+        var zoom = _comparisonScroll.ZoomFactor;
+        var canFit = _comparisonDocuments.ActualWidth > 0 && _comparisonDocuments.ActualHeight > 0;
+        _comparisonZoomBar.UpdateZoom(zoom * 100, canFit && zoom > _comparisonScroll.MinZoomFactor,
+            canFit && zoom < _comparisonScroll.MaxZoomFactor);
+        _comparisonZoomBar.SetFitAvailability(canFit && _comparisonScroll.ViewportWidth > 0,
+            canFit && _comparisonScroll.ViewportHeight > 0);
+    }
+
+    /// <summary>Scales the comparison previews while keeping the same point near the viewport center.</summary>
+    private void StepComparisonZoom(float step)
+    {
+        var oldZoom = _comparisonScroll.ZoomFactor;
+        var zoom = Math.Clamp(oldZoom * step, _comparisonScroll.MinZoomFactor, _comparisonScroll.MaxZoomFactor);
+        var halfWidth = _comparisonScroll.ViewportWidth / 2;
+        var halfHeight = _comparisonScroll.ViewportHeight / 2;
+        var left = (_comparisonScroll.HorizontalOffset + halfWidth) * zoom / oldZoom - halfWidth;
+        var top = (_comparisonScroll.VerticalOffset + halfHeight) * zoom / oldZoom - halfHeight;
+        _comparisonScroll.ChangeView(Math.Max(0, left), Math.Max(0, top), zoom, disableAnimation: true);
+    }
+
+    /// <summary>Fits one measured dimension of the comparison card group without affecting the graph camera.</summary>
+    private void FitComparison(bool horizontal)
+    {
+        var extent = horizontal ? _comparisonDocuments.ActualWidth : _comparisonDocuments.ActualHeight;
+        var available = horizontal ? _comparisonScroll.ViewportWidth : _comparisonScroll.ViewportHeight;
+        if (extent <= 0 || available <= 0)
+        {
+            return;
+        }
+        var zoom = Math.Clamp((float)(available / extent), _comparisonScroll.MinZoomFactor, _comparisonScroll.MaxZoomFactor);
+        _comparisonScroll.ChangeView(horizontal ? 0 : null, horizontal ? null : 0, zoom, disableAnimation: true);
     }
 
     /// <summary>Saves the camera and selects the matching viewpoint for immediate restore or delete.</summary>
@@ -1133,6 +1133,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _compact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         _canvas.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         _fitButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        UpdateZoomBar();
         var showInspector = compact ? _compactDetails : _details;
         var dockInspector = showInspector && !compact;
         _inspectorScroll.Visibility = showInspector ? Visibility.Visible : Visibility.Collapsed;
@@ -1155,18 +1156,61 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         UpdateChromeInset();
     }
 
+    /// <summary>Projects the graph camera without displaying graph controls over a compact document list or comparison.</summary>
+    private void UpdateZoomBar()
+    {
+        var show = _model != null && _canvas.Visibility == Visibility.Visible && _comparison.Visibility != Visibility.Visible;
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (_zoomBar.Visibility != visibility)
+        {
+            _zoomBar.Visibility = visibility;
+            UpdateZoomBarArea();
+        }
+        if (!show)
+        {
+            return;
+        }
+
+        var align = _canvas.ActualWidth < 620 || IsPreviewOpen?.Invoke() == true
+            ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        if (_zoomBar.HorizontalAlignment != align)
+        {
+            _zoomBar.HorizontalAlignment = align;
+        }
+        var state = (Percentage: Math.Round(_canvas.ZoomPercentage, 1), _canvas.CanZoomOut, _canvas.CanZoomIn,
+            CanFit: _canvas.CanAdjustZoom);
+        if (_shownZoom == state)
+        {
+            return;
+        }
+        _shownZoom = state;
+        _zoomBar.UpdateZoom(state.Percentage, state.CanZoomOut, state.CanZoomIn);
+        _zoomBar.SetFitAvailability(state.CanFit, state.CanFit);
+    }
+
+    /// <summary>Passes the measured floating control bounds to the camera and hit-testing model.</summary>
+    private void UpdateZoomBarArea()
+    {
+        var covered = _zoomBar.IsLoaded && _canvas.IsLoaded && _zoomBar.Visibility == Visibility.Visible &&
+            _zoomBar.ActualWidth > 0 && _zoomBar.ActualHeight > 0
+            ? _zoomBar.TransformToVisual(_canvas).TransformBounds(new Rect(0, 0, _zoomBar.ActualWidth, _zoomBar.ActualHeight))
+            : default;
+        _canvas.SetZoomBarArea(covered);
+    }
+
     /// <summary>Places the transparent legend over the graph and reserves only the toolbar strip for layout and input.</summary>
     private void UpdateChromeInset()
     {
         var inset = PreviewTop;
-        var covered = _chrome.IsLoaded && _canvas.IsLoaded && _canvas.Visibility == Visibility.Visible
+        var covered = _chrome.IsLoaded && _chrome.Visibility == Visibility.Visible &&
+            _canvas.IsLoaded && _canvas.Visibility == Visibility.Visible
             ? _chrome.TransformToVisual(_canvas).TransformBounds(new Rect(0, 0, _chrome.ActualWidth, _chrome.ActualHeight))
             : default;
         _canvas.SetToolbarArea(inset, covered);
         _legend.Margin = new Thickness(16, inset + 6, 0, 0);
         _compact.Margin = new Thickness(0, inset, 0, 0);
         _inspectorScroll.Margin = _compact.Visibility == Visibility.Visible ? new Thickness(0, inset, 10, 10) : new Thickness(0);
-        _comparison.Margin = new Thickness(10, inset, 10, 10);
+        _comparison.Margin = new Thickness(10, Math.Max(10, inset), 10, 10);
         PreviewPlacementChanged?.Invoke();
     }
 
@@ -1189,7 +1233,11 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         }
         var palette = WindowsMapPalette.Resolve(graphPalette, dark);
         var highContrast = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
-        if (ReferenceEquals(_palette, palette) && _acrylic == acrylic && _highContrast == highContrast && _chrome.Background != null)
+        var contrastInk = highContrast
+            ? new global::Windows.UI.ViewManagement.UISettings().GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Foreground)
+            : default;
+        if (ReferenceEquals(_palette, palette) && _acrylic == acrylic && _highContrast == highContrast &&
+            (!highContrast || _incomingInk.Color == contrastInk) && _canvas.Background != null)
         {
             return;
         }
@@ -1200,14 +1248,18 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _arrangements.RequestedTheme = theme;
         _optionsPanel.RequestedTheme = theme;
         _canvas.SetAppearance(palette, MapSurface(palette.Canvas));
-        var panelStyle = (Style)Application.Current.Resources[acrylic ? "AcrylicMapPanelStyle" : "MapPanelStyle"];
-        _chrome.Style = _comparison.Style = panelStyle;
+        if (acrylic && !highContrast)
+        {
+            _comparison.ClearValue(Border.BackgroundProperty);
+        }
+        else
+        {
+            _comparison.Background = ComparisonBrush(palette.Canvas);
+        }
         _inspectorScroll.Style = (Style)Application.Current.Resources[acrylic ? "AcrylicMapInspectorStyle" : "MapInspectorStyle"];
         if (highContrast)
         {
-            var systemColors = new global::Windows.UI.ViewManagement.UISettings();
-            var foreground = systemColors.GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Foreground);
-            _incomingInk.Color = _outgoingInk.Color = foreground;
+            _incomingInk.Color = _outgoingInk.Color = contrastInk;
             _incomingCaption.Foreground = _outgoingCaption.Foreground = _incomingInk;
         }
         else
@@ -1216,15 +1268,14 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
             _outgoingInk.Color = palette.OutgoingColor;
             _incomingCaption.Foreground = _outgoingCaption.Foreground = new SolidColorBrush(palette.CardText);
         }
-        _chrome.Shadow = highContrast ? null : _toolbarShadow;
-        UpdateToolbarElevation();
+        _inspector.SetLinkColors(_incomingInk.Color, _outgoingInk.Color);
         _compact.Background = new SolidColorBrush(palette.Canvas);
     }
 
     /// <summary>Provides graph material with a matching opaque fallback when transparency is unavailable.</summary>
-    private Brush MapSurface(Color color) => _acrylic
-        ? new AcrylicBrush { TintColor = color, TintOpacity = .78, FallbackColor = color }
-        : new SolidColorBrush(color);
+    private Brush MapSurface(Color color) => _acrylic && !_highContrast
+        ? new AcrylicBrush { TintColor = color, TintOpacity = .42, TintLuminosityOpacity = .48, FallbackColor = color }
+        : ComparisonBrush(color);
 
     /// <summary>Groups secondary graph commands in a native, scrollable flyout.</summary>
     private static Flyout MapMenu(FrameworkElement content) => new()
@@ -1260,16 +1311,9 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     /// <summary>Shows the relation key only when the graph can display links to a selected document.</summary>
     private void UpdateLegendVisibility()
     {
-        var visible = _canvas.Visibility == Visibility.Visible && _lens.IsOn
+        var visible = _comparison.Visibility != Visibility.Visible && _canvas.Visibility == Visibility.Visible && _lens.IsOn
             && _model is { SelectedPath.Length: > 0, Snapshot.Edges.Count: > 0 };
         _legend.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>Raises the toolbar's native shadow for pointer and keyboard interaction without changing layout.</summary>
-    private void UpdateToolbarElevation()
-    {
-        var elevation = _toolbarPointerOver || _toolbarFocused ? 10 : 3;
-        _chrome.Translation = new System.Numerics.Vector3(0, 0, _highContrast ? 0 : elevation);
     }
 
     /// <summary>Pairs a localized visible command name with native hover and screen-reader help.</summary>
@@ -1277,12 +1321,8 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     {
         var description = T(help);
         AutomationProperties.SetName(element, caption);
-        AutomationProperties.SetHelpText(element, description);
-        ToolTipService.SetToolTip(element, description);
+        WindowsControlHints.SetDescription(element, description);
     }
-
-    /// <summary>Uses the same membership label for toolbar, inspector and card menu actions.</summary>
-    private string ReferenceLabel(string path) => _referencePaths.Contains(path) ? "Remove from AI context" : "Add selected document to AI context";
 
     /// <summary>Gives each layout preset the descriptive keyboard and pointer label used by the graph.</summary>
     private static string CommandHint(string label) => label switch
@@ -1311,12 +1351,12 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         }
     }
 
-    /// <summary>Prompts for an explicit destructive graph action using the owning window's XAML root.</summary>
-    private async Task<bool> ConfirmAsync(string title, string message, string command) => await WindowsDialogs.ShowAsync(new ContentDialog
+    /// <summary>Dismisses the options flyout before presenting the map confirmation in its owning window.</summary>
+    private Task<bool> ConfirmAsync(string title, string message, string command)
     {
-        XamlRoot = XamlRoot, Title = T(title), Content = T(message), PrimaryButtonText = T(command),
-        CloseButtonText = T("Cancel"), DefaultButton = ContentDialogButton.Close
-    }) == ContentDialogResult.Primary;
+        _optionsButton.Flyout?.Hide();
+        return WindowsDialogs.ConfirmAsync(_dialogs, XamlRoot, title, message, command, _workspaceLifetime);
+    }
 
     /// <summary>Allows long, optional action lists to scroll without widening the map.</summary>
     private static ScrollViewer ScrollRow(StackPanel row) => new()
@@ -1362,34 +1402,32 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     }
 
     /// <summary>Creates one native flyout item with a scoped presentation command.</summary>
-    private static MenuFlyoutItem MenuItem(string label, Action action)
+    private static MenuFlyoutItem MenuItem(MapDocumentCommand command)
     {
-        var item = new MenuFlyoutItem { Text = T(label) };
+        var item = new MenuFlyoutItem { Text = T(command.LabelKey) };
         ToolTipService.SetToolTip(item, item.Text);
-        item.Click += (_, _) => action();
+        item.Click += (_, _) => command.Execute();
         return item;
     }
 
     /// <summary>Creates a wrapping native label for document metadata and status.</summary>
-    private static TextBlock Label(string text, double size = 14) => new()
+    private static TextBlock Label(string text, string size = "UiTextSize14") => new()
     {
-        Text = text, FontSize = size, FontWeight = FontWeights.Normal,
+        Text = text, FontSize = WindowsThemeResources.Size(size), FontWeight = FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
 
     /// <summary>Creates a native section heading.</summary>
-    private static TextBlock Title(string text) => new() { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-
-    /// <summary>Creates a keyboard-accessible native disclosure for secondary controls.</summary>
-    private static Expander Section(string title, FrameworkElement content, bool expanded) => new()
+    private static TextBlock Title(string text, string size = "UiTextSize17") => new()
     {
-        Header = title, Content = content, IsExpanded = expanded, HorizontalAlignment = HorizontalAlignment.Stretch
+        Text = text, FontSize = WindowsThemeResources.Size(size), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
     };
 
     /// <summary>Releases Win2D resources when the owning native desktop window closes.</summary>
     public void Dispose()
     {
         UiStrings.Changed -= ApplyLanguage;
+        _comparisonRead?.Cancel();
         _canvas.Dispose();
     }
 }

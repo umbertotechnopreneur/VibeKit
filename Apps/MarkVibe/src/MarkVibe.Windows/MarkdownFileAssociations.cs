@@ -26,13 +26,13 @@ using static MarkVibe.Core.UiStrings;
 namespace MarkVibe.Windows;
 
 /// <summary>Offers installed users Windows-controlled Markdown defaults once per installation identity.</summary>
-internal static class MarkdownFileAssociations
+internal sealed class MarkdownFileAssociations(DesktopOptions options, DesktopDialogService dialogs)
 {
     /// <summary>Identifies the installed handler and the Windows query used to recognize it.</summary>
     private sealed record Registration(string SettingsUri, string DefaultIdentifier, uint AssociationString);
 
     /// <summary>Reads effective per-extension defaults without changing Windows or the remembered offer.</summary>
-    internal static FileAssociationStatus GetStatus(DesktopOptions options)
+    internal FileAssociationStatus GetStatus()
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
@@ -46,7 +46,7 @@ internal static class MarkdownFileAssociations
     }
 
     /// <summary>Opens Windows setup on an explicit Settings action, independently of the one-time offer.</summary>
-    internal static void OpenSettings(DesktopOptions options)
+    internal void OpenSettings()
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
@@ -86,7 +86,7 @@ internal static class MarkdownFileAssociations
     }
 
     /// <summary>Asks once, defaults to No, and opens Windows Settings only after an explicit Yes.</summary>
-    internal static async Task OfferAsync(DesktopOptions options, XamlRoot root)
+    internal async Task OfferAsync(XamlRoot root, CancellationToken token = default)
     {
         if (options.SmokeTest || File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
         {
@@ -125,19 +125,19 @@ internal static class MarkdownFileAssociations
             SHChangeNotify(associationChanged, 0, IntPtr.Zero, IntPtr.Zero);
 
             var message = T("Would you like to use MarkVibe to open Markdown files (.md and .markdown)? Choose Yes to open Windows Settings, then select MarkVibe for these file types.");
-            var dialog = new ContentDialog
+            var request = new DesktopDialogRequest(DesktopDialogKind.FileAssociations, "MarkVibe", message,
+                T("Yes"), CloseAction: T("No"));
+            await dialogs.ShowAsync(request, async lifetime =>
             {
-                XamlRoot = root, Title = "MarkVibe", PrimaryButtonText = T("Yes"), CloseButtonText = T("No"),
-                DefaultButton = ContentDialogButton.Close,
-                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
-            };
-            if (await WindowsDialogs.ShowAsync(dialog) == ContentDialogResult.Primary)
-            {
-                Process.Start(new ProcessStartInfo(settingsUri) { UseShellExecute = true });
-            }
-
-            // This records that the offer was answered, not that Windows changed its defaults.
-            marker.WriteByte(1);
+                var decision = await WindowsDialogs.ShowChoiceContentAsync(root, request, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                if (decision == ContentDialogResult.Primary)
+                {
+                    Process.Start(new ProcessStartInfo(settingsUri) { UseShellExecute = true });
+                }
+                // Mark an answered offer only after its dialog actually occupied the window.
+                marker.WriteByte(1);
+            }, token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or
             System.Security.SecurityException or Win32Exception or InvalidOperationException)
@@ -145,13 +145,9 @@ internal static class MarkdownFileAssociations
             DesktopLog.Error("fileAssociations.offerFailed", error);
             if (options.ConfigureFileAssociations)
             {
-                var dialog = new ContentDialog
-                {
-                    XamlRoot = root, Title = "MarkVibe", CloseButtonText = T("Close"),
-                    DefaultButton = ContentDialogButton.Close,
-                    Content = new TextBlock { Text = T("Default-app setup could not be opened. Open Windows Settings > Apps > Default apps and select MarkVibe."), TextWrapping = TextWrapping.Wrap }
-                };
-                await WindowsDialogs.ShowAsync(dialog);
+                var request = new DesktopDialogRequest(DesktopDialogKind.FileAssociations, "MarkVibe",
+                    T("Default-app setup could not be opened. Open Windows Settings > Apps > Default apps and select MarkVibe."));
+                await WindowsDialogs.ShowChoiceAsync(dialogs, root, request, token);
             }
         }
     }

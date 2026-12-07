@@ -19,6 +19,7 @@
 
 using HelpMe.Services;
 using Spectre.Console;
+using CommandDecision = HelpMe.Views.CommandAuthorizationView.CommandDecision;
 
 namespace HelpMe.Views;
 
@@ -41,10 +42,10 @@ internal sealed class CommandCountdownView(
 
     /// <summary>Shows a five-second progress bar and returns early for Enter or cancellation without clearing scrollback.</summary>
     /// <param name="cancellationToken">The token used to cancel the countdown.</param>
-    /// <param name="copyAndExit">An optional action for copying the command and closing the application.</param>
+    /// <param name="allowEdit">Whether E stops the countdown and opens the command editor.</param>
     /// <exception cref="InvalidOperationException">The terminal is not interactive.</exception>
     /// <exception cref="OperationCanceledException">The countdown was cancelled.</exception>
-    internal async Task<bool> WaitAsync(CancellationToken cancellationToken, Action? copyAndExit = null)
+    internal async Task<CommandDecision> WaitAsync(CancellationToken cancellationToken, bool allowEdit = false)
     {
         if (!(isInteractive ?? console.Profile.Capabilities.Interactive))
         {
@@ -53,13 +54,14 @@ internal sealed class CommandCountdownView(
 
         ConversationText.Write(console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(text.Text("Direct.Keys"))}[/]"));
 
-        if (copyAndExit is not null)
-        {
-            ConversationText.Write(console, new Markup($"[bold {TerminalTheme.Info}]C[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.CopyAndExit"))}[/]"));
-        }
+        var keys = $"[bold {TerminalTheme.Info}]C[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.CopyAndExit"))}[/]";
+        if (allowEdit) keys += $"   [bold {TerminalTheme.Info}]E[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.Edit"))}[/]";
+        if (allowEdit) keys += $"   [bold {TerminalTheme.Info}]T[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.TerminalTitle"))}[/]";
+        keys += $"   [bold {TerminalTheme.Info}]?[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.Explain"))}[/]";
+        ConversationText.Write(console, new Markup(keys));
 
         console.WriteLine();
-        var authorized = await console.Progress().AutoClear(true).HideCompleted(false)
+        return await console.Progress().AutoClear(true).HideCompleted(false)
             .Columns(new TaskDescriptionColumn(), new ProgressBarColumn
             {
                 Width = Math.Clamp(console.Profile.Width / 3, 4, 40),
@@ -80,22 +82,13 @@ internal sealed class CommandCountdownView(
                     {
                         var key = await console.Input.ReadKeyAsync(true, cancellationToken).ConfigureAwait(false);
 
-                        if (key is { Key: ConsoleKey.C, Modifiers: 0 } && copyAndExit is not null)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            task.StopTask();
-                            copyAndExit();
-
-                            return false;
-                        }
-
-                        var decision = InterpretKey(key);
+                        var decision = InterpretKey(key, allowEdit);
 
                         if (decision.HasValue)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            task.Value = task.MaxValue;
-                            task.Description = Markup.Escape(text.Text(decision.Value ? "Command.Running" : "Command.Cancelled"));
+                            if (decision.Value == CommandDecision.Execute) task.Value = task.MaxValue;
+                            task.StopTask();
 
                             return decision.Value;
                         }
@@ -110,7 +103,7 @@ internal sealed class CommandCountdownView(
                         task.Value = task.MaxValue;
                         task.Description = Markup.Escape(text.Text("Command.Running"));
 
-                        return true;
+                        return CommandDecision.Execute;
                     }
 
                     task.Value = elapsed.TotalMilliseconds;
@@ -118,22 +111,19 @@ internal sealed class CommandCountdownView(
                     await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
                 }
             }).ConfigureAwait(false);
-
-        if (!authorized)
-        {
-            ConversationText.Write(console, new Markup($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Command.Cancelled"))}[/]"));
-        }
-
-        return authorized;
     }
 
     /// <summary>Recognizes immediate execution and both cancellation shortcuts, treating end of input as cancellation.</summary>
-    internal static bool? InterpretKey(ConsoleKeyInfo? key) => key switch
+    internal static CommandDecision? InterpretKey(ConsoleKeyInfo? key, bool allowEdit) => key switch
     {
-        null => false,
-        { Key: ConsoleKey.Escape } => false,
-        { Key: ConsoleKey.C, Modifiers: var modifiers } when modifiers.HasFlag(ConsoleModifiers.Control) => false,
-        { Key: ConsoleKey.Enter, Modifiers: 0 } => true,
+        null => CommandDecision.Cancel,
+        { Key: ConsoleKey.Escape } => CommandDecision.Cancel,
+        { Key: ConsoleKey.C, Modifiers: var modifiers } when modifiers.HasFlag(ConsoleModifiers.Control) => CommandDecision.Cancel,
+        { Key: ConsoleKey.T, Modifiers: 0 } when allowEdit => CommandDecision.Terminal,
+        { KeyChar: '?' } => CommandDecision.Explain,
+        { Key: ConsoleKey.Enter, Modifiers: 0 } => CommandDecision.Execute,
+        { Key: ConsoleKey.E, Modifiers: 0 } when allowEdit => CommandDecision.Edit,
+        { Key: ConsoleKey.C, Modifiers: 0 } => CommandDecision.CopyAndExit,
         _ => null
     };
 

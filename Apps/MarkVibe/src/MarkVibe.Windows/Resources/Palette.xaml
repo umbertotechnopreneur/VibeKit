@@ -1,0 +1,206 @@
+<!-- VBWR B
+  Project: MarkVibe | Creator: Umberto Giacobbi
+  Modified with AI: OpenAI Codex; consolidate shared WinUI resources; 2026-12-04
+  Human guidance: keep native styles, colors and typography in a small set of dictionaries
+  Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
+VBWR E -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+   <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+     <SolidColorBrush x:Key="SharedPaperBrush" Color="#FFFFFF" />
+     <SolidColorBrush x:Key="RendererTextBrush" Color="#20283A" />
+     <SolidColorBrush x:Key="RendererMutedBrush" Color="#596579" />
+     <SolidColorBrush x:Key="RendererLineBrush" Color="#DDE2EA" />
+     <SolidColorBrush x:Key="RendererAccentBrush" Color="#525CE8" />
+     <SolidColorBrush x:Key="RendererAccentSoftBrush" Color="#ECEEFE" />
+     <SolidColorBrush x:Key="RendererCodeBrush" Color="#F3F5FA" />
+     <SolidColorBrush x:Key="SourceTextBrush" Color="#171B2B" />
+     <SolidColorBrush x:Key="SourceMutedBrush" Color="#626C80" />
+     <SolidColorBrush x:Key="SourceHeadingBrush" Color="#6324B4" />
+     <SolidColorBrush x:Key="SourceLinkBrush" Color="#654C87" />
+     <SolidColorBrush x:Key="MapFocusCanvasBrush" Color="#FBFAFD" />
+     <StaticResource x:Key="MapFocusPanelBrush" ResourceKey="SharedPaperBrush" />
+     <SolidColorBrush x:Key="MapFocusBorderBrush" Color="#BAC0D2" />
+     <StaticResource x:Key="MapFocusCardBrush" ResourceKey="SharedPaperBrush" />
+     <SolidColorBrush x:Key="MapFocusHoverBrush" Color="#F6F2FF" />
+     <SolidColorBrush x:Key="MapFocusSelectedBrush" Color="#EFE9FF" />
+     <SolidColorBrush x:Key="MapFocusTextBrush" Color="#17162B" />
+     <SolidColorBrush x:Key="MapFocusDetailBrush" Color="#5B6077" />
+     <SolidColorBrush x:Key="MapFocusAccentBrush" Color="#5E35CC" />
+     <SolidColorBrush x:Key="MapFocusIncomingBrush" Color="#7A5EAD" />
+     <SolidColorBrush x:Key="MapFocusOutgoingBrush" Color="#6B58A2" />
+     <SolidColorBrush x:Key="MapFocusRouteBrush" Color="#805307" />
+     <SolidColorBrush x:Key="MapFocusAttentionBrush" Color="#A6360F" />
+     <SolidColorBrush x:Key="MapFocusReferenceBrush" Color="#9B266F" />
+     <SolidColorBrush x:Key="MapFocusVisitedBrush" Color="#665481" />
+     <SolidColorBrush x:Key="FocusShellBrush" Color="Transparent" />
+     <SolidColorBrush x:Key="FocusRailBackgroundBrush" Color="#22FEFCFF" />
+     <SolidColorBrush x:Key="FocusDividerBrush" Color="#EBEBF0" />
+     <SolidColorBrush x:Key="FocusFieldDividerBrush" Color="WhiteSmoke" Opacity="0.5" />
+     <SolidColorBrush x:Key="DialogSuccessBadgeBrush" Color="#D8F3DC" />
+     <SolidColorBrush x:Key="DialogSuccessGlyphBrush" Color="#107C10" />
+     <SolidColorBrush x:Key="InlineSuccessBadgeBrush" Color="#208041" />
+     <SolidColorBrush x:Key="InlineSuccessGlyphBrush" Color="#FFFFFF" />
+     <SolidColorBrush x:Key="FocusDialogVeilBrush" Color="#0D262231" />
+     <SolidColorBrush x:Key="FocusConfirmationVeilBrush" Color="#2C262231" />
+     <SolidColorBrush x:Key="FocusModeGroupBrush" Color="#66FFFFFF" />
+     <SolidColorBrush x:Key="FocusModeHoverBrush" Color="#EAE7F1" />
+     <SolidColorBrush x:Key="FocusModeSelectedBrush" Color="#E8E2FB" />
+     <SolidColorBrush x:Key="FocusModeSelectedHoverBrush" Color="#E0D7FA" />
+     <SolidColorBrush x:Key="FocusModeSelectedPressedBrush" Color="#D8CDF6" />
+     <SolidColorBrush x:Key="FocusModeSelectedTextBrush" Color="#141324" />
+     <SolidColorBrush x:Key="ViewerGlassOutlineBrush" Color="#ADB1BF" Opacity="0.5" />
+     <SolidColorBrush x:Key="ViewerGlassHoverOutlineBrush" Color="#ADB1BF" />
+     <AcrylicBrush x:Key="ViewerGlassMaterialBrush" TintColor="#F8F5FF" TintOpacity="0.16"
+                   TintLuminosityOpacity="0.36" FallbackColor="#F2EFF7" />
+     <AcrylicBrush x:Key="FocusDialogAcrylicBrush" TintColor="#FCFAFF" TintOpacity="0.53"
+                   TintLuminosityOpacity="0.82" FallbackColor="#F6F3FA" />
+     <SolidColorBrush x:Key="FocusDialogActionBrush" Color="#5427CC" />
+     <SolidColorBrush x:Key="FocusDialogActionTextBrush" Color="#FFFFFF" />
+     <SolidColorBrush x:Key="AssistantPaneBackgroundBrush" Color="#72FFFAFF" />
+     <SolidColorBrush x:Key="AssistantPaneBoundaryBrush" Color="#71827898" />
+     <AcrylicBrush x:Key="AssistantCredentialVeilBrush" TintColor="#F8F5FF" TintOpacity="0.26"
+                   TintLuminosityOpacity="0.65" FallbackColor="#F0EDF7" />
+     <AcrylicBrush x:Key="FocusPopupAcrylicBrush" TintColor="#F6F2FF" TintOpacity="0.27"
+                   TintLuminosityOpacity="0.68" FallbackColor="#F5F1FB" />
+     <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelected" ResourceKey="FocusModeSelectedBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedUnfocused" ResourceKey="FocusModeSelectedBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedPointerOver" ResourceKey="FocusModeSelectedHoverBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedPressed" ResourceKey="FocusModeSelectedHoverBrush" />
+     <StaticResource x:Key="ComboBoxItemPillFillBrush" ResourceKey="FocusDialogActionBrush" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+     <SolidColorBrush x:Key="SharedPaperBrush" Color="#191D23" />
+     <SolidColorBrush x:Key="RendererTextBrush" Color="#EDF0F5" />
+     <SolidColorBrush x:Key="RendererMutedBrush" Color="#AFB5C1" />
+     <SolidColorBrush x:Key="RendererLineBrush" Color="#30353F" />
+     <SolidColorBrush x:Key="RendererAccentBrush" Color="#A894F9" />
+     <SolidColorBrush x:Key="RendererAccentSoftBrush" Color="#252333" />
+     <SolidColorBrush x:Key="RendererCodeBrush" Color="#14171C" />
+     <StaticResource x:Key="SourceTextBrush" ResourceKey="RendererTextBrush" />
+     <SolidColorBrush x:Key="SourceMutedBrush" Color="#A0AABD" />
+     <SolidColorBrush x:Key="SourceHeadingBrush" Color="#CBB4FA" />
+     <SolidColorBrush x:Key="SourceLinkBrush" Color="#BCA8E3" />
+     <SolidColorBrush x:Key="MapFocusCanvasBrush" Color="#191A24" />
+     <SolidColorBrush x:Key="MapFocusPanelBrush" Color="#252632" />
+     <SolidColorBrush x:Key="MapFocusBorderBrush" Color="#5A5B71" />
+     <SolidColorBrush x:Key="MapFocusCardBrush" Color="#262735" />
+     <SolidColorBrush x:Key="MapFocusHoverBrush" Color="#303044" />
+     <SolidColorBrush x:Key="MapFocusSelectedBrush" Color="#393052" />
+     <SolidColorBrush x:Key="MapFocusTextBrush" Color="#F0EDFA" />
+     <SolidColorBrush x:Key="MapFocusDetailBrush" Color="#C2BDD3" />
+     <SolidColorBrush x:Key="MapFocusAccentBrush" Color="#C8ACFF" />
+     <SolidColorBrush x:Key="MapFocusIncomingBrush" Color="#B3A0E2" />
+     <SolidColorBrush x:Key="MapFocusOutgoingBrush" Color="#D1C2FC" />
+     <SolidColorBrush x:Key="MapFocusRouteBrush" Color="#E8C982" />
+     <SolidColorBrush x:Key="MapFocusAttentionBrush" Color="#FFAD78" />
+     <SolidColorBrush x:Key="MapFocusReferenceBrush" Color="#F995D5" />
+     <SolidColorBrush x:Key="MapFocusVisitedBrush" Color="#9B8CC1" />
+     <SolidColorBrush x:Key="FocusShellBrush" Color="Transparent" />
+     <SolidColorBrush x:Key="FocusRailBackgroundBrush" Color="#28131620" />
+     <SolidColorBrush x:Key="FocusDividerBrush" Color="#30343D" />
+     <SolidColorBrush x:Key="FocusFieldDividerBrush" Color="WhiteSmoke" Opacity="0.5" />
+     <SolidColorBrush x:Key="DialogSuccessBadgeBrush" Color="#183826" />
+     <SolidColorBrush x:Key="DialogSuccessGlyphBrush" Color="#76DE81" />
+     <SolidColorBrush x:Key="InlineSuccessBadgeBrush" Color="#208041" />
+     <SolidColorBrush x:Key="InlineSuccessGlyphBrush" Color="#FFFFFF" />
+     <SolidColorBrush x:Key="FocusDialogVeilBrush" Color="#2409070E" />
+     <SolidColorBrush x:Key="FocusConfirmationVeilBrush" Color="#4909070E" />
+     <SolidColorBrush x:Key="FocusModeGroupBrush" Color="#66272532" />
+     <SolidColorBrush x:Key="FocusModeHoverBrush" Color="#343043" />
+     <SolidColorBrush x:Key="FocusModeSelectedBrush" Color="#43355F" />
+     <SolidColorBrush x:Key="FocusModeSelectedHoverBrush" Color="#514271" />
+     <SolidColorBrush x:Key="FocusModeSelectedPressedBrush" Color="#5D4C80" />
+     <SolidColorBrush x:Key="FocusModeSelectedTextBrush" Color="#F4EFFF" />
+     <SolidColorBrush x:Key="ViewerGlassOutlineBrush" Color="#818898" Opacity="0.5" />
+     <SolidColorBrush x:Key="ViewerGlassHoverOutlineBrush" Color="#818898" />
+     <AcrylicBrush x:Key="ViewerGlassMaterialBrush" TintColor="#252231" TintOpacity="0.24"
+                   TintLuminosityOpacity="0.44" FallbackColor="#292633" />
+     <AcrylicBrush x:Key="FocusDialogAcrylicBrush" TintColor="#282532" TintOpacity="0.56"
+                   TintLuminosityOpacity="0.8" FallbackColor="#292633" />
+     <SolidColorBrush x:Key="FocusDialogActionBrush" Color="#7651DA" />
+     <SolidColorBrush x:Key="FocusDialogActionTextBrush" Color="#FFFFFF" />
+     <SolidColorBrush x:Key="AssistantPaneBackgroundBrush" Color="#70413A53" />
+     <SolidColorBrush x:Key="AssistantPaneBoundaryBrush" Color="#80B8A9D2" />
+     <AcrylicBrush x:Key="AssistantCredentialVeilBrush" TintColor="#292634" TintOpacity="0.30"
+                   TintLuminosityOpacity="0.66" FallbackColor="#26242D" />
+     <AcrylicBrush x:Key="FocusPopupAcrylicBrush" TintColor="#282334" TintOpacity="0.34"
+                   TintLuminosityOpacity="0.66" FallbackColor="#2C273A" />
+     <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="FocusPopupAcrylicBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelected" ResourceKey="FocusModeSelectedBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedUnfocused" ResourceKey="FocusModeSelectedBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedPointerOver" ResourceKey="FocusModeSelectedHoverBrush" />
+     <StaticResource x:Key="ComboBoxItemBackgroundSelectedPressed" ResourceKey="FocusModeSelectedHoverBrush" />
+     <StaticResource x:Key="ComboBoxItemPillFillBrush" ResourceKey="FocusDialogActionBrush" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="HighContrast">
+     <SolidColorBrush x:Key="FocusShellBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="FocusRailBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="FocusDividerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+     <StaticResource x:Key="FocusFieldDividerBrush" ResourceKey="FocusDividerBrush" />
+     <SolidColorBrush x:Key="DialogSuccessBadgeBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="DialogSuccessGlyphBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+     <StaticResource x:Key="InlineSuccessBadgeBrush" ResourceKey="DialogSuccessBadgeBrush" />
+     <StaticResource x:Key="InlineSuccessGlyphBrush" ResourceKey="DialogSuccessGlyphBrush" />
+     <SolidColorBrush x:Key="FocusDialogVeilBrush" Color="{ThemeResource SystemColorWindowColor}" Opacity="0.8" />
+     <StaticResource x:Key="FocusConfirmationVeilBrush" ResourceKey="FocusDialogVeilBrush" />
+     <SolidColorBrush x:Key="FocusModeGroupBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="FocusModeHoverBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="FocusModeSelectedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="FocusModeSelectedHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="FocusModeSelectedPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="FocusModeSelectedTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+     <SolidColorBrush x:Key="ViewerGlassOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+     <SolidColorBrush x:Key="ViewerGlassHoverOutlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="ViewerGlassMaterialBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <SolidColorBrush x:Key="FocusDialogAcrylicBrush" Color="{ThemeResource SystemColorWindowColor}" />
+     <StaticResource x:Key="FocusPopupAcrylicBrush" ResourceKey="FocusDialogAcrylicBrush" />
+     <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="FocusDialogAcrylicBrush" />
+     <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="FocusDialogAcrylicBrush" />
+     <SolidColorBrush x:Key="FocusDialogActionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+     <SolidColorBrush x:Key="FocusDialogActionTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+     <StaticResource x:Key="AssistantPaneBackgroundBrush" ResourceKey="FocusShellBrush" />
+     <StaticResource x:Key="AssistantPaneBoundaryBrush" ResourceKey="FocusDividerBrush" />
+     <SolidColorBrush x:Key="AssistantCredentialVeilBrush" Color="{ThemeResource SystemColorWindowColor}" />
+    </ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
+
+   <!-- WinUI template aliases are defined centrally and applied only to the relevant controls. -->
+   <ResourceDictionary x:Key="WorkspaceToggleResourceAliases">
+    <x:String x:Key="ToggleButtonBackgroundChecked">FocusModeSelectedBrush</x:String>
+    <x:String x:Key="ToggleButtonBackgroundCheckedPointerOver">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ToggleButtonBackgroundCheckedPressed">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ToggleButtonForegroundChecked">FocusModeSelectedTextBrush</x:String>
+    <x:String x:Key="ToggleButtonForegroundCheckedPointerOver">FocusModeSelectedTextBrush</x:String>
+    <x:String x:Key="ToggleButtonForegroundCheckedPressed">FocusModeSelectedTextBrush</x:String>
+    <x:String x:Key="ToggleButtonBorderBrushChecked">FocusModeSelectedBrush</x:String>
+    <x:String x:Key="ToggleButtonBorderBrushCheckedPointerOver">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ToggleButtonBorderBrushCheckedPressed">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ToggleButtonBorderBrushDisabled">TransparentSurfaceBrush</x:String>
+    <x:String x:Key="ToggleButtonBackgroundDisabled">TransparentSurfaceBrush</x:String>
+   </ResourceDictionary>
+   <ResourceDictionary x:Key="FindResultsSelectionResourceAliases">
+    <x:String x:Key="ListViewItemBackgroundSelected">FocusModeSelectedBrush</x:String>
+    <x:String x:Key="ListViewItemBackgroundSelectedPointerOver">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ListViewItemBackgroundSelectedPressed">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ListViewItemForegroundSelected">FocusModeSelectedTextBrush</x:String>
+   </ResourceDictionary>
+   <ResourceDictionary x:Key="ConnectionButtonResourceAliases">
+    <x:String x:Key="ButtonBackgroundPointerOver">FocusModeSelectedHoverBrush</x:String>
+    <x:String x:Key="ButtonBackgroundPressed">FocusModeSelectedPressedBrush</x:String>
+    <x:String x:Key="ButtonBorderBrushPointerOver">FocusModeSelectedPressedBrush</x:String>
+    <x:String x:Key="ButtonBorderBrushPressed">FocusModeSelectedPressedBrush</x:String>
+    <x:String x:Key="ButtonForegroundPointerOver">FocusModeSelectedTextBrush</x:String>
+    <x:String x:Key="ButtonForegroundPressed">FocusModeSelectedTextBrush</x:String>
+   </ResourceDictionary>
+   <SolidColorBrush x:Key="TransparentSurfaceBrush" Color="Transparent" />
+   <SolidColorBrush x:Key="RendererPrintCodeBrush" Color="#F4F5F7" />
+   <SolidColorBrush x:Key="FindMatchBackgroundBrush" Color="#FFF1A7" />
+   <SolidColorBrush x:Key="FindMatchForegroundBrush" Color="#2C230F" />
+</ResourceDictionary>

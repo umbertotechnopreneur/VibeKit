@@ -1,3 +1,7 @@
+> **File name** `settings.md`<br>
+> **Full path** `E:\vibekit\Apps\MarkVibe\docs\settings.md`<br>
+> **Path relative to the MarkVibe application root** `docs/settings.md`
+
 # Settings and workspace resumption
 
 C# `Preferences` owns settings. The native WinUI dialog updates validated values
@@ -27,9 +31,10 @@ next controls to move the highlight in the reader or source view.
 | Acrylic map surfaces | Optional material for the graph, toolbar and inspector |
 | Document presentation and themes | Technical, Editorial or Compact; independent light/dark document and code choices |
 | Hyperlink underline and reading size | Reader/export link decoration and bounded reading scale |
+| Recognize Markdown paths | Ctrl-click an inline-code path to open a Markdown document in the current workspace. Enabled by default. |
 | Show source as plain text | Read and copy Markdown without syntax highlighting |
 | Reopen the last document | Open the last workspace and document at the previous reading position |
-| AI provider | Explicit API-key or Windows Codex CLI selection, without automatic fallback |
+| AI provider | Choose OpenAI API key, OpenRouter or Windows Codex CLI |
 
 Folder reader choices can override the global document font and other reader
 appearance settings without writing into the source folder. The font catalog
@@ -38,7 +43,7 @@ families, including supported Nerd Font Mono variants. Each font name appears
 in its own typeface in the list and in the selected field.
 
 The Markdown reader starts with **Ivory** paper, with a darker version for dark mode.
-Choose **Paper** from the document context menu to preview ten textures in the
+Choose **Paper** beside the zoom controls to preview ten textures in the
 native gallery. **Apply paper** saves the choice for this workspace. Choose **Theme
 background** for a plain reading surface. Contrast themes use the system
 background for legibility.
@@ -63,10 +68,16 @@ The Markdown association action opens Windows Default apps. Effective status is
 queried separately for `.md` and `.markdown`; portable/source copies cannot register
 an installed handler. This action remains available after declining installation setup.
 
-AI validation is explicit. OpenAI Test sends one short prompt through Responses
-and replaces the saved user environment key only after a completed assistant
-reply. Codex Test uses a synthetic CLI request. Both tests can consume account
-usage and send no document content. Opening the assistant can load available
-models. Reading and export do not send document contents. See [AI](ai-editing.md)
-and [security](security.md). The retired browser application's localStorage is
-not read, migrated or removed.
+Both API-key fields mask the credential. **Test OpenAI key** sends a short
+diagnostic prompt through Responses and saves the candidate after a completed
+reply. **Verify OpenRouter key** checks the credential with OpenRouter and saves
+it after the check succeeds. Codex Test uses a synthetic CLI request. The OpenAI
+and Codex tests can consume account usage. All verification actions run
+independently of the conversation and document. Opening the assistant can load
+available models. [AI editing](ai-editing.md) · [Security](security.md)
+
+The retired browser application's localStorage is not read, migrated or removed.
+
+> **File name** `settings.md`<br>
+> **Full path** `E:\vibekit\Apps\MarkVibe\docs\settings.md`<br>
+> **Path relative to the MarkVibe application root** `docs/settings.md`

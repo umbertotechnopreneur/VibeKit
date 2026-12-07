@@ -65,6 +65,7 @@ internal static class WindowsVerification
             var project = new ProjectSettings { Name = "Synthetic verification", Description = "A local, synthetic renderer test.",
                 Links = ["https://example.invalid", "", ""], Logo = logo, VibeWare = true };
             ProjectSettings saved = CardRenderer.Prepare(project, CancellationToken.None);
+            DemoFileVerification.RunAsync(temporary, logo).GetAwaiter().GetResult();
             Require(saved.Logo == "Project-logo.png", "Logo was not copied into the project assets.");
             var hashes = new Dictionary<string, byte[]>();
             foreach (var card in StudioCatalog.Default.CardSources)
@@ -85,6 +86,7 @@ internal static class WindowsVerification
             Require(!hashes[Path.Combine(LocalSettings.AssetsPath, "Intro-card.png")].SequenceEqual(
                 SHA256.HashData(File.ReadAllBytes(Path.Combine(secondDirectory, "Intro-card.png")))),
                 "Project artwork was not rendered independently.");
+            VerifyWorkflowCards(secondDirectory, secondProject);
             string brokenLogo = Path.Combine(temporary, "broken.png");
             File.WriteAllText(brokenLogo, "synthetic malformed image");
             bool rejected = false;
@@ -105,7 +107,7 @@ internal static class WindowsVerification
                 Require(text.Contains("System.IO.IOException", StringComparison.Ordinal), "Diagnostic cause type was lost.");
                 Require(!text.Contains("synthetic private", StringComparison.Ordinal), "Diagnostic messages exposed private details.");
             }
-            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "windows-verification.txt"), "PASS: isolated DPAPI, settings, six GDI+ cards, transparency, failed-render preservation and diagnostic archive. No devices or OBS contacted.\n");
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "windows-verification.txt"), "PASS: isolated DPAPI, settings, six GDI+ cards, per-step chapter and comparison artwork, transparency, failed-render preservation and diagnostic archive. No devices or OBS contacted.\n");
             return 0;
         }
         catch (Exception error)
@@ -120,6 +122,31 @@ internal static class WindowsVerification
             try { Directory.Delete(temporary, true); }
             catch (IOException) { }
         }
+    }
+
+    private static void VerifyWorkflowCards(string directory, ProjectSettings project)
+    {
+        var first = new WorkflowStepCards("Start", "First chapter", "Before", "After");
+        var second = first with { Chapter = "Finish", ChapterDescription = "Second chapter", CompareA = "Then", CompareB = "Now" };
+        WorkflowStep Step(string scene, WorkflowStepCards? cards) => new(WorkflowLibrary.NewId(), scene, 10, Cards: cards);
+        var steps = new[] { Step("Chapter", first), Step("Chapter", second), Step("Comparison A-B", first),
+            Step("Comparison A-B", second), Step("Chapter", null), Step("Intro", null) };
+        var flow = new Workflow(WorkflowLibrary.NewId(), "Synthetic", null, steps);
+        var inputs = new Dictionary<string, string> { ["Chapter"] = "", ["Comparison A-B"] = "" };
+        string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        string legacy = Hash(Path.Combine(directory, "Chapter-card.png"));
+        CardRenderer.Prepare(project, default, directory, flow);
+        var files = CardRenderer.PrepareWorkflow(flow, project, directory, inputs, default);
+        string HashStep(int index) => Hash(files[steps[index].Id]);
+        Require(files.Count == 5 && HashStep(0) == Hash(Path.Combine(directory, "Chapter-card.png")) &&
+            HashStep(2) == Hash(Path.Combine(directory, "Compare-frame.png")) && HashStep(4) == legacy &&
+            HashStep(0) != HashStep(1) && HashStep(2) != HashStep(3), "Per-step artwork or project preview is incorrect.");
+        inputs["Chapter"] = files[steps[0].Id];
+        string onAirHash = Hash(inputs["Chapter"]);
+        var nextFlow = flow with { Steps = [steps[0] with { Cards = second }] };
+        var next = CardRenderer.PrepareWorkflow(nextFlow, project, directory, inputs, default);
+        Require(next[steps[0].Id] != inputs["Chapter"] && Hash(inputs["Chapter"]) == onAirHash,
+            "Preparing a new workflow overwrote an image currently displayed in OBS.");
     }
 
     private static void Require(bool condition, string message)

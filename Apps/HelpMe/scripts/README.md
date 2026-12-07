@@ -67,9 +67,15 @@ The installer uses `sudo -n apt-get install --reinstall --no-install-recommends`
 
 Bash can run conversational commands without PowerShell. PowerShell 7 is still required for PowerShell commands and the generated script, file-preview, and skill wrappers. Clipboard and PDF integrations are optional; see the [command guide](../docs/CLI_REFERENCE.md#linux-path-clipboard-and-pdf-integration).
 
+## Windows MSI
+
+The Windows x64 MSI installs HelpMe for your user, adds a Start menu shortcut, and registers `hm` on your user PATH. Open a new terminal after installation. Setup shows progress and confirms when HelpMe is installed.
+
+Install the [Microsoft .NET 10 Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0/runtime) before running setup. For silent installation, run `msiexec.exe /i "HelpMe-windows-x64.msi" /qn`.
+
 ## CI and GitHub releases
 
-The quality workflow builds and tests on Windows x64, Linux x64, and Linux ARM64. It then builds Release Debian packages on native x64 and ARM64 Linux runners and retains them as CI artifacts. The release workflow reuses these checks and packages when preparing a draft. Windows distribution remains MSIX-only through the separate Store workflow. No macOS job or package is produced.
+The quality workflow builds and tests on Windows x64, Linux x64, and Linux ARM64. It builds the Windows x64 MSI and Release Debian packages on native x64 and ARM64 Linux runners, then retains them as CI artifacts. The release workflow reuses the checks and Debian packages when preparing a draft. No macOS job or package is produced.
 
 The owner chooses the source version and creates an annotated `v<version>` tag only after that source is on `main`. A release run verifies the tag and source before preparing a draft with both Debian packages and checksums. You review and publish the draft. A manual rehearsal builds downloadable CI artifacts without creating a release or tag. Merging into `main` does not publish anything.
 

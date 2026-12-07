@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static ObsConnectionSettings ReadLocalObsConnection()
+    internal static ObsConnectionSettings ReadLocalObsConnection()
     {
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "obs-studio", "plugin_config", "obs-websocket", "config.json");
@@ -191,6 +191,10 @@ public sealed partial class MainWindow
             RefreshStopReceipt();
             var result = await pending;
             SetState(result);
+            if (!closed && result.RetakeFile is { Length: > 0 } retakes)
+                ShowRetakeReceipt(localization.Text("Retake markers") + " · " + retakes);
+            if (!closed && liveModel.Snapshot.StopPhase == StopPhase.Confirmed)
+                SetLastSubtitleRecording(result.OutputPath);
             if (result.StopReplyMilliseconds is double elapsed)
                 Diagnostics.Record("record.stop.acknowledged", elapsedMs: elapsed);
         }
@@ -248,6 +252,7 @@ public sealed partial class MainWindow
     private void SetState(StudioStatus result)
     {
         if (closed) return;
+        if (result.IsRecording != (state?.IsRecording ?? false)) deckRun++;
         if (result is { ConnectionAvailable: true, IsFresh: true }) transportErrorType = null;
         if (result.SceneName != state?.SceneName) pendingEffects.Remove("screen");
         if (recordingCue is { } cue && (!result.ConnectionAvailable || !result.IsFresh || result.IsRecording || result.IsPaused || result.SceneName != cue.Scene))
@@ -264,8 +269,8 @@ public sealed partial class MainWindow
         {
             polling.Stop(); effectsTimer.Stop(); pendingEffects.Clear();
         }
-        pause.Content = result.IsPaused ? "Resume" : "Pause";
-        ActionHelp(pause, result.IsPaused ? "Resume recording" : "Pause recording");
+        pause.Content = PauseLabel(result.IsPaused);
+        PauseHelp(pause, result.IsPaused, false);
         notice.Text = string.Join(" · ", result.ActionWarnings);
         syncing = true;
         try
@@ -290,6 +295,7 @@ public sealed partial class MainWindow
     private void UpdateEnabled(bool connected)
     {
         var commands = AvailableCommands;
+        retakeButton.IsEnabled = CanMarkRetake;
         bool ready = connected && commands.CanCommand;
         RefreshConnectionPanel();
         foreach (var (name, button) in sceneButtons)
@@ -299,7 +305,7 @@ public sealed partial class MainWindow
         if (!stopPending) stop.Content = countdownPending ? "Cancel recording countdown" : "■ Stop and save";
         ActionHelp(stop, countdownPending ? "Cancel recording countdown" : "■ Stop and save");
         stop.IsEnabled = countdownPending || (connected && commands.CanStop);
-        pause.IsEnabled = connected && commands.CanPause;
+        pause.IsEnabled = connected && commands.CanPause && !takeCommandPending && (!LiveCheckActive || CanToggleTakePause);
         foreach (var (name, button) in audioButtons)
             button.IsEnabled = connected && commands.CanMute(name);
         blur.IsEnabled = blurIntensity.IsEnabled = ready && state?.BlurAvailable == true;

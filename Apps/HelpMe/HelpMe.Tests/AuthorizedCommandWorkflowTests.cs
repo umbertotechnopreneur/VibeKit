@@ -31,6 +31,86 @@ public sealed class AuthorizedCommandWorkflowTests
 
     #region Methods
 
+    /// <summary>Verifies both approval modes produce the same session counts after execution, refusal, or interruption.</summary>
+    [Theory]
+    [InlineData(CommandExecutionMode.Confirm)]
+    [InlineData(CommandExecutionMode.Direct)]
+    public async Task RunAsync_RecordsActualCommandOutcomesInBothModes(CommandExecutionMode mode)
+    {
+        using var persistence = new RegressionFixture();
+        await persistence.Database.InitializeAsync(default);
+        const string session = "command-summary";
+        const string command = "Get-Location";
+        await persistence.Audit.StartSessionAsync(session, "chat", AppSettings.Default, null, default);
+        var stopped = new CommandExecutionResult(command, null, "", "", false, false, 25) { Cancelled = true };
+        var finished = new WorkflowFixture(true, audit: persistence.Audit);
+        var denied = new WorkflowFixture(false, audit: persistence.Audit);
+        var interrupted = new WorkflowFixture(true, stopped, audit: persistence.Audit);
+        foreach (var fixture in new[] { finished, denied, interrupted })
+        {
+            fixture.RiskAssessment.AssessCommand = _ => new CommandRiskAssessment(10, CommandRiskLevel.Low,
+                "Read-only query.", UsedAi: true, Advisory: null);
+            await fixture.Workflow.RunAsync(session, command, AppSettings.Default, default, mode);
+        }
+        Assert.Equal(new SessionCommandCounts(1, 2), await persistence.Database.GetSessionCommandCountsAsync(session, default));
+    }
+
+    /// <summary>Stops an explained command at the next review when the user cancels the countdown.</summary>
+    [Fact]
+    public async Task OfflineScenario_ExplainThenCancel_NeverExecutes()
+    {
+        var fixture = new WorkflowFixture(false);
+        fixture.RiskAssessment.AssessCommand = _ => new(15, CommandRiskLevel.Low, "Lists changes in short form.", true, null);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Explain));
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Cancel));
+
+        Assert.Null(await fixture.Workflow.RunAsync("explain", "git status -s", AppSettings.Default, default, CommandExecutionMode.Direct));
+
+        Assert.Single(fixture.RiskAssessment.Commands);
+        Assert.Equal(0, fixture.Execution.CallCount);
+        Assert.Equal(2, fixture.Audit.Calls.Count(call => call == "event:command_preview"));
+        Assert.Contains("activity:command_authorization:denied", fixture.Audit.Calls);
+    }
+
+    /// <summary>Offers the user's terminal for editors and credential prompts without counting unseen manual work.</summary>
+    [Theory]
+    [InlineData("git commit", "", 0)]
+    [InlineData("git commit --amend", "", 0)]
+    [InlineData("git add --patch", "", 0)]
+    [InlineData("git push", "fatal: could not read Username for repository: terminal prompts disabled", 1)]
+    [InlineData("git push", "non-fast-forward", 1)]
+    public async Task OfflineScenario_TerminalHandoff_ObservesOnlyItsOwnProcess(string command, string error, int executions)
+    {
+        var result = new CommandExecutionResult(command, 1, "", error, false, false, 10);
+        var fixture = new WorkflowFixture(true, result);
+
+        var followUp = await fixture.Workflow.RunAsync("terminal", command, AppSettings.Default, default);
+
+        Assert.Equal(executions, fixture.Execution.CallCount);
+        var needsTerminal = error != "non-fast-forward";
+        Assert.Equal(needsTerminal ? 1 : 0, fixture.CommandView.Handoffs);
+        if (executions == 0) Assert.Null(followUp);
+        else
+        {
+            Assert.NotNull(followUp);
+            Assert.Equal(needsTerminal, followUp.AwaitingTerminal);
+            Assert.Equal(command, followUp.Failure?.Command);
+            Assert.Contains(error, followUp.Text);
+            Assert.DoesNotContain("Failure", JsonSerializer.Serialize(followUp));
+        }
+    }
+
+    /// <summary>A blocked direct command cannot reach the terminal handoff even when its program is interactive.</summary>
+    [Fact]
+    public async Task OfflineScenario_BlockedCommand_CannotOpenHandoff()
+    {
+        var fixture = new WorkflowFixture(true);
+        fixture.RiskAssessment.AssessCommand = _ => new(80, CommandRiskLevel.High, "Requires review.", true, null);
+        Assert.Null(await fixture.Workflow.RunAsync("blocked", "git commit", AppSettings.Default, default, CommandExecutionMode.Direct));
+        Assert.Equal(0, fixture.CommandView.Handoffs);
+        Assert.Equal(0, fixture.Execution.CallCount);
+    }
+
     /// <summary>A user interruption renders the partial result and prevents an automatic AI follow-up.</summary>
     [Fact]
     public async Task RunAsync_InterruptedCommand_ReturnsToUser()
@@ -103,9 +183,10 @@ public sealed class AuthorizedCommandWorkflowTests
         var prompt = await RegressionFixture.CreatePackagedPrompts().GetAsync("command-result", default);
         const string evidence = "literal {0} and {\"safe\":true}";
         var formatted = string.Format(System.Globalization.CultureInfo.InvariantCulture, prompt.ResolveText(language),
-            "Get-Location", 0, evidence, "stderr", false, true);
+            "pwd", 0, evidence, "stderr", false, true, CommandShell.Bash);
         Assert.Contains(evidence, formatted);
-        Assert.Contains("Get-Location", formatted);
+        Assert.Contains("pwd", formatted);
+        Assert.Contains("Bash", formatted);
         Assert.Contains("stderr", formatted);
         Assert.Contains("False", formatted);
         Assert.Contains("True", formatted);
@@ -132,10 +213,13 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Equal(command, fixture.CommandView.PreviewedCommand);
         Assert.Equal(command, fixture.Execution.ExecutedCommand);
         Assert.Same(executionResult, fixture.CommandView.RenderedResult);
-        Assert.DoesNotContain("synthetic-", followUp, StringComparison.Ordinal);
-        Assert.DoesNotContain("syntheticSuffixSentinel", followUp, StringComparison.Ordinal);
-        Assert.Contains("keep", ExtractSection(followUp, "Standard output:", "Standard error:"), StringComparison.Ordinal);
-        Assert.Contains("error-keep", ExtractSection(followUp, "Standard error:", "Analyze this result"), StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-", followUp.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-", followUp.Result.Command, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-", followUp.Result.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-", followUp.Result.StandardError, StringComparison.Ordinal);
+        Assert.DoesNotContain("syntheticSuffixSentinel", followUp.Text, StringComparison.Ordinal);
+        Assert.Contains("keep", ExtractSection(followUp.Text, "Standard output:", "Standard error:"), StringComparison.Ordinal);
+        Assert.Contains("error-keep", ExtractSection(followUp.Text, "Standard error:", "Analyze this result"), StringComparison.Ordinal);
 
         foreach (var eventType in new[] { "command_preview", "command_output" })
         {
@@ -182,10 +266,43 @@ public sealed class AuthorizedCommandWorkflowTests
         var followUp = await fixture.Workflow.RunAsync("json-output", "Get-Location", AppSettings.Default, default);
 
         Assert.NotNull(followUp);
-        Assert.DoesNotContain("synthetic-output", followUp, StringComparison.Ordinal);
-        Assert.DoesNotContain("synthetic-error", followUp, StringComparison.Ordinal);
-        Assert.Contains("keep", followUp, StringComparison.Ordinal);
-        Assert.Equal(2, CountOccurrences(followUp, "[redacted-credential]"));
+        Assert.DoesNotContain("synthetic-output", followUp.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-error", followUp.Text, StringComparison.Ordinal);
+        Assert.Contains("keep", followUp.Text, StringComparison.Ordinal);
+        Assert.Equal(2, CountOccurrences(followUp.Text, "[redacted-credential]"));
+    }
+
+    /// <summary>Executes only the exact revision after two reviews and a fresh confirmation.</summary>
+    [Fact]
+    public async Task RunAsync_EditedCommand_RequiresFreshApproval()
+    {
+        var fixture = new WorkflowFixture(authorized: true);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Edit, "Get-Date"));
+        var followUp = await fixture.Workflow.RunAsync("edit", "Get-Location", AppSettings.Default, default);
+        Assert.NotNull(followUp);
+        Assert.Equal("Get-Date", followUp.Result.Command);
+        Assert.Contains("Get-Date", followUp.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Get-Location", followUp.Text, StringComparison.Ordinal);
+        Assert.Equal(["Get-Location", "Get-Date"], fixture.RiskAssessment.Commands);
+        Assert.Equal("Get-Date", fixture.Execution.ExecutedCommand);
+        Assert.Equal("Get-Date", fixture.CommandView.PreviewedCommand);
+        Assert.Equal(1, fixture.Execution.CallCount);
+    }
+
+    /// <summary>A direct countdown for the first command cannot approve a higher-risk revision.</summary>
+    [Fact]
+    public async Task RunAsync_DirectRevisionBlocked_NeverRunsEitherCommand()
+    {
+        var fixture = new WorkflowFixture(authorized: true);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Edit, "Get-ChildItem"));
+        fixture.RiskAssessment.AssessCommand = command => command == "Get-Location"
+            ? new(10, CommandRiskLevel.Low, "Read", true, null)
+            : new(80, CommandRiskLevel.High, "Block", true, null);
+        var result = await fixture.Workflow.RunAsync("edit", "Get-Location", AppSettings.Default, default, CommandExecutionMode.Direct);
+        Assert.Null(result);
+        Assert.Equal(["Get-Location", "Get-ChildItem"], fixture.RiskAssessment.Commands);
+        Assert.Equal(0, fixture.Execution.CallCount);
+        Assert.Contains("activity:command_authorization:blocked", fixture.Audit.Calls);
     }
 
     /// <summary>Verifies that rejecting the exact preview prevents execution and records the denial in order.</summary>
@@ -283,13 +400,13 @@ public sealed class AuthorizedCommandWorkflowTests
             CancellationToken.None);
 
         Assert.NotNull(followUp);
-        Assert.DoesNotContain(syntheticKey, followUp, StringComparison.Ordinal);
-        Assert.DoesNotContain(syntheticBearer, followUp, StringComparison.Ordinal);
-        Assert.Contains("[redacted-openai-key]", followUp, StringComparison.Ordinal);
-        Assert.Contains("[redacted-bearer-token]", followUp, StringComparison.Ordinal);
-        Assert.True(ExtractSection(followUp, "Standard output:", "Standard error:").Length <= streamLimit);
-        Assert.True(ExtractSection(followUp, "Standard error:", "Analyze this result").Length <= streamLimit);
-        Assert.Equal(2, CountOccurrences(followUp, "characters omitted"));
+        Assert.DoesNotContain(syntheticKey, followUp.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(syntheticBearer, followUp.Text, StringComparison.Ordinal);
+        Assert.Contains("[redacted-openai-key]", followUp.Text, StringComparison.Ordinal);
+        Assert.Contains("[redacted-bearer-token]", followUp.Text, StringComparison.Ordinal);
+        Assert.True(ExtractSection(followUp.Text, "Standard output:", "Standard error:").Length <= streamLimit);
+        Assert.True(ExtractSection(followUp.Text, "Standard error:", "Analyze this result").Length <= streamLimit);
+        Assert.Equal(2, CountOccurrences(followUp.Text, "characters omitted"));
     }
 
     /// <summary>Verifies that the complete provider follow-up never exceeds the configured message boundary.</summary>
@@ -319,8 +436,9 @@ public sealed class AuthorizedCommandWorkflowTests
             CancellationToken.None);
 
         Assert.NotNull(followUp);
-        Assert.Equal(messageLimit, followUp.Length);
-        Assert.Contains("characters omitted", followUp, StringComparison.Ordinal);
+        Assert.Equal(messageLimit, followUp.Text.Length);
+        Assert.True(followUp.Result.OutputTruncated);
+        Assert.Contains("characters omitted", followUp.Text, StringComparison.Ordinal);
     }
 
     #endregion
@@ -424,6 +542,10 @@ public sealed class AuthorizedCommandWorkflowTests
 
         private readonly CommandRiskAssessment _assessment;
 
+        public List<string> Commands { get; } = [];
+
+        public Func<string, CommandRiskAssessment>? AssessCommand { get; set; }
+
         #endregion
 
         #region Initialization
@@ -442,7 +564,11 @@ public sealed class AuthorizedCommandWorkflowTests
             bool useAi,
             AppSettings settings,
             string language,
-            CancellationToken cancellationToken) => Task.FromResult(_assessment);
+            CancellationToken cancellationToken)
+        {
+            Commands.Add(command);
+            return Task.FromResult(AssessCommand?.Invoke(command) ?? _assessment);
+        }
 
         #endregion
     }
@@ -486,7 +612,8 @@ public sealed class AuthorizedCommandWorkflowTests
             ExecutedCommand = command.Text;
             Assert.Equal(Timeout.InfiniteTimeSpan, timeout);
             Assert.NotNull(output);
-            return Task.FromResult(_result);
+            return Task.FromResult(_result.Command == command.Text && _result.Shell == command.Shell
+                ? _result : _result with { Command = command.Text, Shell = command.Shell });
         }
 
         #endregion
@@ -570,6 +697,8 @@ public sealed class AuthorizedCommandWorkflowTests
 
         public int RenderCount { get; private set; }
 
+        public Queue<CommandReviewDecision> Decisions { get; } = new();
+
         public string? PreviewedCommand { get; private set; }
 
         public CommandExecutionResult? RenderedResult { get; private set; }
@@ -577,6 +706,14 @@ public sealed class AuthorizedCommandWorkflowTests
         #endregion
 
         #region Methods
+
+        public int Handoffs { get; private set; }
+
+        /// <summary>Records that a reviewed command was offered for interactive use.</summary>
+        public void OfferTerminal(string command, CommandShell shell, string directory) => Handoffs++;
+
+        /// <summary>Simulates returning to the preview after reading an explanation.</summary>
+        public bool ShowExplanation(CommandRiskAssessment assessment) => true;
 
         /// <summary>Provides an in-memory output scope without terminal polling.</summary>
         /// <param name="silenceNoticeInterval">The requested status-notice interval.</param>
@@ -586,14 +723,14 @@ public sealed class AuthorizedCommandWorkflowTests
         public void RenderPreview(string command, CommandRiskAssessment assessment) => PreviewedCommand = command;
 
         /// <summary>Returns the configured authorization decision without terminal input.</summary>
-        public Task<bool> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken)
+        public Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null)
         {
             if (_cancelAuthorization)
             {
                 throw new InteractiveFlowCanceledException();
             }
 
-            return Task.FromResult(_authorized);
+            return Task.FromResult(Decisions.TryDequeue(out var decision) ? decision : new CommandReviewDecision(_authorized ? CommandReviewAction.Execute : CommandReviewAction.Cancel));
         }
 
         /// <summary>Records rendering of the fixed execution result.</summary>
@@ -613,6 +750,9 @@ public sealed class AuthorizedCommandWorkflowTests
         #region Properties
 
         public CancellationToken StopToken => CancellationToken.None;
+
+        /// <summary>Accepts the observed final state without rendering output.</summary>
+        public void Complete(CommandExecutionResult result) { }
 
         #endregion
 
@@ -645,6 +785,9 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Stores rendering options for completeness.</summary>
         public void Configure(ConsoleRenderOptions options) => Options = options;
 
+        /// <summary>Updates the font preference without resetting the fixture.</summary>
+        public void ApplyNerdFontPreference(bool enabled) => Options = Options with { NerdFont = enabled };
+
         /// <summary>Rejects unexpected header rendering in this focused workflow fixture.</summary>
         public void RenderHeader(string command, AppSettings? settings, bool hasApiKey) =>
             throw new InvalidOperationException("Header rendering is outside this workflow.");
@@ -652,6 +795,10 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Rejects unexpected runtime-status rendering in this focused workflow fixture.</summary>
         public void RenderRuntimeStatus(ShellRuntimeStatus status) =>
             throw new InvalidOperationException("Runtime status is outside this workflow.");
+
+        /// <summary>Rejects chat status updates in this command-only fixture.</summary>
+        public void UpdatePromptStatus(ShellRuntimeStatus status) =>
+            throw new InvalidOperationException("Prompt status is outside this workflow.");
 
         /// <summary>Runs the supplied in-memory action without terminal animation.</summary>
         public Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action) => action();

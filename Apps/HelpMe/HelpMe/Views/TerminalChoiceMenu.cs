@@ -36,7 +36,7 @@ internal static class TerminalChoiceMenu
     #region Methods
 
     /// <summary>Renders numbered destinations with consistent spacing and optional descriptions.</summary>
-    internal static IRenderable Numbered(IReadOnlyList<TerminalMenuChoice<int>> choices, bool showDetails)
+    internal static IRenderable Numbered(IReadOnlyList<TerminalMenuChoice<int>> choices, bool showDetails, int selectedIndex)
     {
         Validate(choices);
         var grid = new Grid().AddColumn(new GridColumn().RightAligned().NoWrap()).AddColumn();
@@ -44,15 +44,16 @@ internal static class TerminalChoiceMenu
         for (var index = 0; index < choices.Count; index++)
         {
             var choice = choices[index];
-            var numberColor = choice.Tone == TerminalMenuTone.Caution ? TerminalTheme.Warning : TerminalTheme.Accent;
-            var label = $"[bold {Color(choice.Tone)}]{Markup.Escape(choice.Label)}[/]";
+            var focused = index == selectedIndex;
+            var style = focused ? $"bold {TerminalTheme.Accent}" : TerminalTheme.Primary;
+            var label = $"[{style}]{Markup.Escape(choice.Label)}[/]";
 
             if (showDetails && !string.IsNullOrWhiteSpace(choice.Detail))
             {
                 label += $"\n[{TerminalTheme.Muted}]{Markup.Escape(choice.Detail)}[/]";
             }
 
-            grid.AddRow(new Markup($"[bold {numberColor}]{choice.Value}[/]"), new Markup(label));
+            grid.AddRow(new Markup($"[{style}]{(focused ? ">" : " ")} {choice.Value}[/]"), new Markup(label));
 
             if (index < choices.Count - 1)
             {

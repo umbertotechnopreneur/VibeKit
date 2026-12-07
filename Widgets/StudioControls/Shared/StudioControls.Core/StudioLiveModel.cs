@@ -11,6 +11,7 @@ public sealed record LiveCommands(bool CanCommand, bool CanStart, bool CanPause,
 public sealed record StudioLiveSnapshot(StudioStatus? Status, bool CanStop, bool StopPending,
     StopPhase StopPhase, string? SavedPath, WorkflowStep? CurrentStep, WorkflowStep? NextStep, int RemainingSeconds)
 {
+    public int? FiveMinuteOffsetSeconds { get; init; }
     private StudioStatus? Fresh => Status is { IsFresh: true, ConnectionAvailable: true } ? Status : null;
     public string? OnAirScene => Fresh?.SceneName;
     public string MicrophoneMessage => Fresh is { } status && status.AudioAvailable.GetValueOrDefault("Mic/Aux") &&
@@ -133,8 +134,23 @@ public sealed partial class StudioLiveModel
         get
         {
             lock (gate) return new(status, CanStop, Pending, phase, savedPath, Player.Current,
-                Player.NextStep, Player.RemainingSeconds);
+                Player.NextStep, Player.RemainingSeconds) { FiveMinuteOffsetSeconds = ForecastOffset() };
         }
+    }
+
+    private int? ForecastOffset()
+    {
+        if (Player.Mode != WorkflowMode.Live || status is not { IsRecording: true }) return Player.FiveMinuteOffsetSeconds;
+        if (!status.ConnectionAvailable || !status.IsFresh ||
+            !TimeSpan.TryParse(status.Timecode, System.Globalization.CultureInfo.InvariantCulture, out var elapsed) ||
+            elapsed < TimeSpan.Zero) return null;
+        if (status.RecordingClockStamp is { } stamp)
+        {
+            var age = System.Diagnostics.Stopwatch.GetElapsedTime(stamp);
+            if (age > TimeSpan.FromSeconds(6)) return null;
+            if (!status.IsPaused) elapsed += age;
+        }
+        return Player.ProjectedOffset(elapsed);
     }
 
     public void Observe(StudioStatus value)

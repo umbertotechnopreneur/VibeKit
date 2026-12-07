@@ -82,7 +82,7 @@ internal static class FeatureResponseFormats
     internal static object ChatDisplayIntent() => new
     {
         type = "json_schema",
-        name = "helpme_chat_display_intent_v2",
+        name = "helpme_chat_display_intent_v3",
         strict = true,
         schema = new
         {
@@ -91,7 +91,7 @@ internal static class FeatureResponseFormats
             {
                 session_summary = new { type = "string", @enum = new[] { "unchanged", "show", "hide" } },
                 command_suggestions = new { type = "string", @enum = new[] { "unchanged", "show", "hide" } },
-                execution_confirmation = new { type = "string", @enum = new[] { "unchanged", "require", "direct" } },
+                execution_confirmation = new { type = "string", @enum = new[] { "unchanged", "require", "direct", "require_session", "direct_session" } },
                 continue_chat = new { type = "boolean" }
             },
             required = new[] { "session_summary", "command_suggestions", "execution_confirmation", "continue_chat" },

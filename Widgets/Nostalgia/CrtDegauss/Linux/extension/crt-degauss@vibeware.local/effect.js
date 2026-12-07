@@ -37,8 +37,10 @@ class extends Shell.GLSLEffect {
                 vec2 offset = (uv - geometry.xy) / geometry.zw;
                 float distanceSquared = dot(offset, offset);
                 vec2 direction = offset * inversesqrt(max(distanceSquared, 0.000001));
-                float outline = 1.0 + 0.6 * dot(shape.xy, direction) + shape.z * direction.x * direction.y;
-                float size = mix(0.12, 1.0, sqrt(amount)) * outline;
+                // Keep opposite directions symmetric so growth does not shift the visible center.
+                float outline = 1.0 + 0.4 * shape.x * (direction.x * direction.x - direction.y * direction.y) +
+                    0.5 * shape.y * direction.x * direction.y;
+                float size = mix(0.12, 1.0, amount) * outline;
                 return amount * exp2(-4.0 * distanceSquared / (size * size));
             }
         `, `
@@ -96,8 +98,8 @@ class extends Shell.GLSLEffect {
     newAppearance() {
         let side = Math.floor(Math.random() * 4);
         for (const name of ['green', 'red']) {
-            const along = 0.2 + 0.6 * Math.random();
-            const centers = [[along, 0.02], [0.98, along], [along, 0.98], [0.02, along]];
+            const along = 0.3 + 0.4 * Math.random();
+            const centers = [[along, 0.25], [0.75, along], [along, 0.75], [0.25, along]];
             this._set(name + 'Patch', [...centers[side], 0.18 + 0.22 * Math.random(), 0.18 + 0.25 * Math.random()]);
             this._set(name + 'Shape', [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]);
             side = (side + 2) % 4;

@@ -16,6 +16,7 @@
  *
  * VBWR E */
 
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using HelpMe.Infrastructure;
@@ -40,6 +41,9 @@ public interface IDatabaseService
 
     /// <summary>Saves validated application settings to the local database.</summary>
     Task SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken);
+
+    /// <summary>Changes only chat preferences explicitly saved by the user.</summary>
+    Task UpdateChatPreferencesAsync(bool? showSummary, bool? direct, CancellationToken cancellationToken);
 
     /// <summary>Appends provider request accounting and response metadata.</summary>
     Task AppendAiRequestAsync(AiRequestLog request, CancellationToken cancellationToken);
@@ -67,6 +71,15 @@ public interface IDatabaseService
 
     /// <summary>Returns typed token usage and cost accounting for a session.</summary>
     Task<AiSessionAccounting> GetSessionAccountingAsync(string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Counts completed and cancelled command attempts for the closing session.</summary>
+    Task<SessionCommandCounts> GetSessionCommandCountsAsync(string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>Reads the most recently suspended chat from the local ledger.</summary>
+    Task<ChatCheckpoint?> GetLatestChatCheckpointAsync(CancellationToken cancellationToken);
+
+    /// <summary>Reads the latest observed results in chronological order for the given session.</summary>
+    Task<IReadOnlyList<CommandExecutionResult>> GetChatResultsAsync(string sessionId, int limit, CancellationToken cancellationToken);
 
     /// <summary>Returns cached organization costs for the current month.</summary>
     Task<decimal?> GetOrganizationCostCurrentMonthAsync(CancellationToken cancellationToken);
@@ -202,7 +215,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                    prompt_caching_enabled, max_conversation_turns, max_message_characters,
                    max_context_percent, max_command_output_characters, command_timeout_seconds,
                    endpoint, api_key_variable, admin_key_variable, updated_unix, context_token_budget, theme, preferred_name, direct_mode_enabled,
-                   show_session_summary_during_work, script_language, command_shell
+                   show_session_summary_during_work, script_language, command_shell, use_nerd_font_icons, assistant_name
             FROM app_settings
             WHERE id = 1;
             """;
@@ -239,7 +252,9 @@ public sealed class SqliteDatabaseService : IDatabaseService
             DirectModeEnabled = reader.GetInt32(22) == 1,
             ShowSessionSummaryDuringWork = reader.GetInt32(23) == 1,
             ScriptLanguage = ScriptLanguageCatalog.ParseStorageValue(reader.GetString(24)),
-            PreferredCommandShell = CommandShellResolver.Parse(reader.GetString(25))
+            PreferredCommandShell = CommandShellResolver.Parse(reader.GetString(25)),
+            UseNerdFontIcons = reader.GetInt32(26) == 1,
+            AssistantName = AssistantNamePolicy.Normalize(reader.GetString(27), _redactor)
         };
         var normalizedPreamble = _promptProtection.Protect(settings.CustomInstruction).SanitizedText;
         var safePreamble = _redactor.Redact(normalizedPreamble);
@@ -259,7 +274,11 @@ public sealed class SqliteDatabaseService : IDatabaseService
     public async Task SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        settings = settings with { PreferredName = PreferredNamePolicy.Normalize(settings.PreferredName, _redactor) };
+        settings = settings with
+        {
+            PreferredName = PreferredNamePolicy.Normalize(settings.PreferredName, _redactor),
+            AssistantName = AssistantNamePolicy.Normalize(settings.AssistantName, _redactor)
+        };
         ValidateSettings(settings);
         var protectedPreamble = _promptProtection.Protect(settings.CustomInstruction);
 
@@ -274,6 +293,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                     language = $language,
                     theme = $theme,
                     preferred_name = $preferredName,
+                    assistant_name = $assistantName,
                     ai_enabled = $aiEnabled,
                     model = $model,
                     reasoning_effort = $reasoning,
@@ -283,6 +303,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
                     review_commands_with_ai = $reviewCommandsWithAi,
                     direct_mode_enabled = $directModeEnabled,
                     show_session_summary_during_work = $showSessionSummaryDuringWork,
+                    use_nerd_font_icons = $useNerdFontIcons,
                     script_language = $scriptLanguage,
                     command_shell = $commandShell,
                     prompt_caching_enabled = $promptCachingEnabled,
@@ -302,6 +323,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.Parameters.AddWithValue("$language", settings.Language);
             command.Parameters.AddWithValue("$theme", settings.Theme);
             command.Parameters.AddWithValue("$preferredName", settings.PreferredName);
+            command.Parameters.AddWithValue("$assistantName", settings.AssistantName);
             command.Parameters.AddWithValue("$aiEnabled", settings.AiEnabled ? 1 : 0);
             command.Parameters.AddWithValue("$model", settings.Model);
             command.Parameters.AddWithValue("$reasoning", settings.ReasoningEffort);
@@ -311,6 +333,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.Parameters.AddWithValue("$reviewCommandsWithAi", settings.ReviewCommandsWithAi ? 1 : 0);
             command.Parameters.AddWithValue("$directModeEnabled", settings.DirectModeEnabled ? 1 : 0);
             command.Parameters.AddWithValue("$showSessionSummaryDuringWork", settings.ShowSessionSummaryDuringWork ? 1 : 0);
+            command.Parameters.AddWithValue("$useNerdFontIcons", settings.UseNerdFontIcons ? 1 : 0);
             command.Parameters.AddWithValue("$scriptLanguage", ScriptLanguageCatalog.ToStorageValue(settings.ScriptLanguage));
             command.Parameters.AddWithValue("$commandShell", CommandShellResolver.ToStorageValue(settings.PreferredCommandShell));
             command.Parameters.AddWithValue("$promptCachingEnabled", settings.PromptCachingEnabled ? 1 : 0);
@@ -328,6 +351,33 @@ public sealed class SqliteDatabaseService : IDatabaseService
             {
                 throw new InvalidOperationException("HelpMe settings update did not affect the expected row.");
             }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Writes both chat defaults atomically while preserving unrelated settings.</summary>
+    public async Task UpdateChatPreferencesAsync(bool? showSummary, bool? direct, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE app_settings
+                SET show_session_summary_during_work = COALESCE($summary, show_session_summary_during_work),
+                    direct_mode_enabled = COALESCE($direct, direct_mode_enabled),
+                    updated_unix = $updated
+                WHERE id = 1;
+                """;
+            command.Parameters.AddWithValue("$summary", (object?)showSummary ?? DBNull.Value);
+            command.Parameters.AddWithValue("$direct", (object?)direct ?? DBNull.Value);
+            command.Parameters.AddWithValue("$updated", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("HelpMe settings row was unavailable.");
         }
         finally
         {
@@ -627,6 +677,62 @@ public sealed class SqliteDatabaseService : IDatabaseService
             reader.GetInt64(7) == 0 ? FromMicroUsd(reader.GetInt64(6)) : null);
     }
 
+    /// <summary>Reads only aggregate outcomes from the authorization and command-output ledgers.</summary>
+    public async Task<SessionCommandCounts> GetSessionCommandCountsAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FILTER (WHERE event_type = 'command_output' AND COALESCE(json_extract(payload_json, '$.Cancelled'), 0) = 0),
+                   COUNT(*) FILTER (WHERE event_type = 'command_interrupted' OR json_extract(payload_json, '$.Cancelled') = 1) +
+                   (SELECT COUNT(*) FROM activity_audit
+                    WHERE session_id = $session AND activity_type = 'command_authorization' AND outcome = 'denied')
+            FROM ai_session_events WHERE session_id = $session AND event_type IN ('command_output', 'command_interrupted');
+            """;
+        command.Parameters.AddWithValue("$session", sessionId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new SessionCommandCounts(reader.GetInt64(0), reader.GetInt64(1));
+    }
+
+    /// <summary>Loads the newest explicit suspension without altering the stored checkpoint.</summary>
+    public async Task<ChatCheckpoint?> GetLatestChatCheckpointAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM ai_session_events WHERE event_type = 'chat_suspended'
+            ORDER BY occurred_unix DESC, rowid DESC LIMIT 1;
+            """;
+        var payload = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return payload is string json ? JsonSerializer.Deserialize<ChatCheckpoint>(json) : null;
+    }
+
+    /// <summary>Reads redacted records from executions observed by HelpMe.</summary>
+    public async Task<IReadOnlyList<CommandExecutionResult>> GetChatResultsAsync(string sessionId, int limit, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM ai_session_events
+            WHERE session_id = $id AND event_type = 'command_output'
+            ORDER BY sequence DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$id", sessionId);
+        command.Parameters.AddWithValue("$limit", limit);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<CommandExecutionResult>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var result = JsonSerializer.Deserialize<CommandExecutionResult>(reader.GetString(0), JsonSerializerOptions.Web);
+            if (result is not null) results.Add(result);
+        }
+
+        results.Reverse();
+        return results;
+    }
+
     /// <summary>Aggregates downloaded organization cost buckets for the current local month.</summary>
     public async Task<decimal?> GetOrganizationCostCurrentMonthAsync(CancellationToken cancellationToken)
     {
@@ -842,6 +948,18 @@ public sealed class SqliteDatabaseService : IDatabaseService
             {
                 await EnsureCommandShellColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             }
+            if (currentVersion < 10)
+            {
+                await EnsureNerdFontColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
+            if (currentVersion is > 0 and < 10)
+            {
+                await WidenCommandShellColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
+            if (currentVersion < 11)
+            {
+                await EnsureAssistantNameColumnAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
             await EnsureLegacySkillsSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             await EnsureDefaultSettingsAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
             if (currentVersion != SqliteSchema.Version)
@@ -915,6 +1033,27 @@ public sealed class SqliteDatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>Adds and assigns a local assistant name to an existing profile without replacing any preferences.</summary>
+    private static async Task EnsureAssistantNameColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'assistant_name';";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            return;
+        }
+
+        command.CommandText = """
+            ALTER TABLE app_settings ADD COLUMN assistant_name TEXT NOT NULL DEFAULT 'Jack Smith'
+                CHECK (length(assistant_name) BETWEEN 1 AND 80);
+            UPDATE app_settings SET assistant_name = $assistantName WHERE id = 1;
+            """;
+        command.Parameters.AddWithValue("$assistantName", AssistantNamePolicy.Generate());
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Adds the owner's default-on direct preference atomically without replacing saved local data.</summary>
     private static async Task EnsureDirectModeColumnAsync(
         SqliteConnection connection,
@@ -978,6 +1117,36 @@ public sealed class SqliteDatabaseService : IDatabaseService
             command.CommandText = "ALTER TABLE app_settings ADD COLUMN command_shell TEXT NOT NULL DEFAULT 'auto' CHECK (command_shell IN ('auto', 'pwsh', 'bash'));";
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Adds the opt-in font preference to settings created by earlier versions.</summary>
+    private static async Task EnsureNerdFontColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'use_nerd_font_icons';";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) == 0)
+        {
+            command.CommandText = "ALTER TABLE app_settings ADD COLUMN use_nerd_font_icons INTEGER NOT NULL DEFAULT 0 CHECK (use_nerd_font_icons IN (0, 1));";
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Retains the saved dialect while allowing CMD as a Windows copy-only choice.</summary>
+    private static async Task WidenCommandShellColumnAsync(
+        SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            ALTER TABLE app_settings RENAME COLUMN command_shell TO previous_command_shell;
+            ALTER TABLE app_settings ADD COLUMN command_shell TEXT NOT NULL DEFAULT 'auto'
+                CHECK (command_shell IN ('auto', 'pwsh', 'bash', 'cmd'));
+            UPDATE app_settings SET command_shell = previous_command_shell;
+            ALTER TABLE app_settings DROP COLUMN previous_command_shell;
+            """;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Migrates legacy project-scoped Skills settings into the single global scope used by the current application.</summary>
@@ -1074,12 +1243,12 @@ public sealed class SqliteDatabaseService : IDatabaseService
                 output_detail, custom_instruction, include_windows_location, review_commands_with_ai,
                 prompt_caching_enabled, max_conversation_turns, max_message_characters,
                 max_context_percent, max_command_output_characters, command_timeout_seconds, endpoint,
-                api_key_variable, admin_key_variable, updated_unix, script_language)
+                api_key_variable, admin_key_variable, updated_unix, script_language, assistant_name)
             VALUES (
                 1, 0, $language, 1, $model, $reasoning, $detail, '', 0, 1,
                 1, $maxConversationTurns, $maxMessageCharacters, $maxContextPercent,
                 $maxCommandOutputCharacters, $commandTimeoutSeconds, $endpoint,
-                $apiKeyVariable, $adminKeyVariable, $updated, $scriptLanguage);
+                $apiKeyVariable, $adminKeyVariable, $updated, $scriptLanguage, $assistantName);
             """;
         command.Parameters.AddWithValue("$language", SupportedLanguages.ResolveSystemLanguage());
         command.Parameters.AddWithValue("$model", settings.Model);
@@ -1095,6 +1264,7 @@ public sealed class SqliteDatabaseService : IDatabaseService
         command.Parameters.AddWithValue("$adminKeyVariable", settings.AdminKeyVariable);
         command.Parameters.AddWithValue("$updated", settings.UpdatedAt.ToUnixTimeSeconds());
         command.Parameters.AddWithValue("$scriptLanguage", DetectDefaultScriptLanguage());
+        command.Parameters.AddWithValue("$assistantName", AssistantNamePolicy.Generate());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 

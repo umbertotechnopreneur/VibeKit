@@ -27,6 +27,28 @@ public sealed class SessionCostTests
 
     #region Methods
 
+    /// <summary>Counts results, declined approvals, and interrupted processes once in the selected session.</summary>
+    [Fact]
+    public async Task SessionCommandCounts_SeparatesFinishedAndCancelledCommands()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        foreach (var session in new[] { "chat", "other" })
+        {
+            await fixture.Audit.StartSessionAsync(session, "chat", AppSettings.Default, null, default);
+            await fixture.Audit.RecordAsync("command_authorization", "approved", session, new { }, default);
+            await fixture.Audit.AppendSessionEventAsync(session, "command_output", new { Cancelled = false }, default);
+        }
+        await fixture.Audit.RecordAsync("command_authorization", "blocked", "chat", new { }, default);
+        await fixture.Audit.RecordAsync("command_authorization", "denied", "chat", new { }, default);
+        await fixture.Audit.AppendSessionEventAsync("chat", "command_output", new { Cancelled = true }, default);
+        await fixture.Audit.AppendSessionEventAsync("chat", "command_interrupted", new { }, default);
+        await fixture.Audit.AppendSessionEventAsync("chat", "command_suggestion_declined", new { count = 3 }, default);
+
+        Assert.Equal(new SessionCommandCounts(1, 3), await fixture.Database.GetSessionCommandCountsAsync("chat", default));
+        Assert.Equal(new SessionCommandCounts(1, 0), await fixture.Database.GetSessionCommandCountsAsync("other", default));
+    }
+
     /// <summary>Verifies all priced calls, including a billed failure, contribute once and other sessions remain separate.</summary>
     [Fact]
     public async Task GetSessionAccountingAsync_PricedCalls_SumsOnlyRequestedSession()

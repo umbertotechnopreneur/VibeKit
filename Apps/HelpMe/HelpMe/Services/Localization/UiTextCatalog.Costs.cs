@@ -133,7 +133,7 @@ internal static partial class UiTextCatalog
             Vietnamese: "Đang cập nhật giá và chi phí OpenAI..."));
         entries.Add("Costs.DailySyncHint", new(
             English: "Sync runs once a day. You don't need to do anything.",
-            Italian: "Viene fatto il sync una volta al dì. Non devi fare nulla.",
+            Italian: "I prezzi si aggiornano una volta al giorno.",
             French: "La synchronisation a lieu une fois par jour. Vous n'avez rien à faire.",
             German: "Die Synchronisierung erfolgt einmal täglich. Sie müssen nichts tun.",
             Spanish: "La sincronización se realiza una vez al día. No tienes que hacer nada.",

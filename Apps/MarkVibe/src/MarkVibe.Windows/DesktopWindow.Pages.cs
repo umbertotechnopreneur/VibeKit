@@ -21,29 +21,44 @@ public sealed partial class DesktopWindow
     private static readonly Thickness NavigationRowPadding = new(0, 2, 5, 2);
     private static readonly FontFamily NavigationIconFont = new("Segoe Fluent Icons,Segoe MDL2 Assets");
 
-    /// <summary>Distinguishes directories from files while allowing long labels to wrap within the sidebar.</summary>
-    private static Grid CreatePageNavigationRow(DesktopNavigationItem item)
+    /// <summary>Builds the common navigation row with the visual treatment for its item kind.</summary>
+    private static Grid CreateNavigationRow(DesktopNavigationItem item)
     {
         var row = new Grid { ColumnSpacing = NavigationRowSpacing, Padding = NavigationRowPadding };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(NavigationIconColumnWidth) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.Children.Add(CreateNavigationGlyph(item.IsFolder ? "\uE8B7" : "\uE8A5"));
 
+        var isPage = item.Target is null;
+        var isHeading = item.Target?.HeadingLevel > 0;
+        var wraps = isPage || isHeading;
+        row.Children.Add(CreateNavigationGlyph(NavigationGlyph(item, isHeading)));
         var label = new TextBlock
         {
-            FontSize = 13,
-            FontWeight = item.IsFolder ? FontWeights.SemiBold : FontWeights.Normal,
+            FontSize = WindowsThemeResources.Size(wraps ? "UiTextSize13" : "UiTextSize12"),
+            FontWeight = item.IsFolder || isHeading ? FontWeights.SemiBold : FontWeights.Normal,
             VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
-            MaxLines = 2,
+            TextWrapping = wraps ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            MaxLines = wraps ? 2 : 1,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
         WindowsUiFont.ApplyTo(row);
-        UpdatePageNavigationRow(row, item);
+        UpdateNavigationRow(row, item);
         return row;
     }
+
+    /// <summary>Returns the existing Pages or outline glyph for the navigation item.</summary>
+    private static string NavigationGlyph(DesktopNavigationItem item, bool isHeading) =>
+        item.Target is null ? (item.IsFolder ? "\uE8B7" : "\uE8A5") : item.Icon switch
+        {
+            _ when isHeading => "\uE8FD",
+            "image" => "\uE8B9",
+            "paragraph" => "\uE8E4",
+            "table" => "\uE8A9",
+            "code" => "\uE943",
+            _ => "\uE8A5"
+        };
 
     /// <summary>Sizes the glyph itself to the shared gutter using the WinUI symbol font fallback.</summary>
     private static FontIcon CreateNavigationGlyph(string glyph)
@@ -52,7 +67,7 @@ public sealed partial class DesktopWindow
         {
             Glyph = glyph,
             FontFamily = NavigationIconFont,
-            FontSize = 14,
+            FontSize = WindowsThemeResources.Size("UiIconSize14"),
             IsTextScaleFactorEnabled = false,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -62,7 +77,7 @@ public sealed partial class DesktopWindow
     }
 
     /// <summary>Preserves the full title and relative path in pointer and accessibility descriptions.</summary>
-    private static void UpdatePageNavigationRow(Grid row, DesktopNavigationItem item)
+    private static void UpdateNavigationRow(Grid row, DesktopNavigationItem item)
     {
         if (row.Tag is not DesktopNavigationItem previous || previous.Label != item.Label || previous.Tooltip != item.Tooltip)
         {

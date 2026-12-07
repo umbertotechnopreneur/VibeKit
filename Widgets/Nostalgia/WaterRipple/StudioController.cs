@@ -95,7 +95,7 @@ internal sealed partial class StudioController : IDisposable
         OpenSettingsCommand = new DelegateCommand(OpenSettings);
         InspectScreenCommand = new DelegateCommand(InspectScreen);
         input = new ScreenEffectInput(hwnd, window.DispatcherQueue, () => StopScreen("Stopped by global shortcut."),
-            DisplayTopologyChanged, AddClick);
+            DisplayTopologyChanged, AddClick, reason => StopScreen(reason));
         connectedDisplays = DisplayTarget.GetConnected().ToArray();
         // On first launch, select the studio monitor once and persist its identity across reconnects.
         model.Settings.TargetDisplays ??= DisplayTarget.GetStudioDisplay(connectedDisplays, hwnd)?.Identifiers ?? [];

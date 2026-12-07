@@ -199,7 +199,8 @@ public sealed partial class MainWindow : Window
         var projectPage = Page("Project", "\uE8B7", "Project & cards", BuildProject());
         workflowPage = Page("Workflow editor", "\uE8FD", "Workflow", BuildWorkflow());
         deskPage = Page("Live desk", "\uE768", "Live desk", BuildLiveDesk());
-        foreach (var page in new[] { connectionPage, workflowPage, deskPage, cameraPage, screenPage, projectPage })
+        var subtitlesPage = Page("Subtitles", "\uE7F0", "Create timed subtitles from a saved recording on this computer.", BuildSubtitles());
+        foreach (var page in new[] { connectionPage, workflowPage, deskPage, cameraPage, screenPage, projectPage, subtitlesPage })
             navigation.MenuItems.Add(page);
         navigation.SelectionChanged += (_, args) =>
         {
@@ -226,14 +227,7 @@ public sealed partial class MainWindow : Window
         ActionHelp(pause, "Pause recording");
         record.Click += async (_, _) => await ManualRecordAsync();
         stop.Click += async (_, _) => await StopRecordingAsync();
-        pause.Click += async (_, _) =>
-        {
-            if (!AvailableCommands.CanPause || state is not { } recording) return;
-            bool hold = !recording.IsPaused;
-            bool takeover = hold && LiveCheckActive && AvailableCommands.CanTakeOver;
-            if (hold) InterruptLivePlayback("Recording interrupted.");
-            await CommandAsync("record.pause", token => service!.SetPausedAsync(hold, token), takeover);
-        };
+        pause.Click += async (_, _) => await ToggleRecordingPauseAsync();
         buttons.Children.Add(record); buttons.Children.Add(stop); buttons.Children.Add(pause);
         foreach (string input in new[] { "Mic/Aux", "Desktop Audio" })
         {
@@ -383,6 +377,8 @@ public sealed partial class MainWindow : Window
                 await VerifyDiscoverabilityUiAsync();
                 await VerifyTransportReadingsAsync();
                 await VerifyWorkflowUiAsync();
+                await VerifyDemoTransferUiAsync();
+                await VerifySubtitleUiAsync();
                 await VerifyLiveDeskAsync();
                 await VerifyConnectionProgressAsync();
                 UiSmoke.Complete();

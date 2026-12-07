@@ -70,13 +70,15 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
             string path = JsonRead.String(reply, "outputPath");
             // The StopRecord reply is authoritative. Optional status reads can take seconds;
             // leave scene and audio refresh to the next poll instead of delaying the receipt.
-            lastStatus = lastStatus with { IsRecording = false, IsPaused = false, Timecode = "",
+            (client as ObsClient)?.MicrophoneMeter?.SetActive(false);
+            lastStatus = lastStatus with { IsRecording = false, IsPaused = false, MicrophoneLevel = null, Timecode = "",
                 IsFresh = false, ConnectionAvailable = true, UnavailableControls = [], ActionWarnings = [], OutputPath = null, ActionSucceeded = false };
             return lastStatus with { ActionSucceeded = true, OutputPath = string.IsNullOrWhiteSpace(path) ? null : path,
-                StopReplyMilliseconds = replyMs };
+                StopReplyMilliseconds = replyMs, RetakeFile = FinishRetakes(path) };
         }
 
         await CallAsync("StartRecord", null, token).ConfigureAwait(false);
+        lastRetake = null;
         var warnings = new List<string>();
         bool transportFailed = false;
         try
@@ -110,7 +112,9 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
         if (!catalog.AudioInputs.Contains(inputName, StringComparer.Ordinal)) throw new ArgumentException("Unknown studio audio input.", nameof(inputName));
         return RunAsync(async token =>
         {
-            await CallAsync("SetInputMute", new { inputName, inputMuted = muted }, token).ConfigureAwait(false);
+            var routing = await ReadSpecialAudioInputsAsync(token).ConfigureAwait(false);
+            string actualName = RoutedInputName(inputName, routing);
+            await CallAsync("SetInputMute", new { inputName = actualName, inputMuted = muted }, token).ConfigureAwait(false);
             return await AfterActionAsync("Change audio mute", state => state with
             {
                 AudioMutes = CopyWith(state.AudioMutes, inputName, muted),
@@ -221,6 +225,7 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
     private async Task<StudioStatus> ReadStatusAsync(CancellationToken token)
     {
         JsonElement recording = await CallAsync("GetRecordStatus", null, token).ConfigureAwait(false);
+        long sampledAt = Stopwatch.GetTimestamp();
         JsonElement scene = await CallAsync("GetCurrentProgramScene", null, token).ConfigureAwait(false);
         var unavailable = new List<string>();
         bool connected = true;
@@ -228,7 +233,9 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
         {
             SceneName = scene.GetProperty("currentProgramSceneName").GetString() ?? "Unknown scene",
             IsRecording = recording.GetProperty("outputActive").GetBoolean(),
+            RetakeCount = JsonRead.Boolean(recording, "outputActive") ? RetakeCount : 0,
             IsPaused = JsonRead.Boolean(recording, "outputPaused"),
+            RecordingClockStamp = sampledAt,
             Timecode = JsonRead.String(recording, "outputTimecode")
         };
         async Task OptionalAsync(string label, Func<Task> operation)
@@ -249,10 +256,13 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
         }).ConfigureAwait(false);
         var mutes = new Dictionary<string, bool>();
         var available = catalog.AudioInputs.ToDictionary(name => name, _ => false);
+        JsonElement routing = default;
+        await OptionalAsync("Audio routing", async () => routing = await ReadSpecialAudioInputsAsync(token).ConfigureAwait(false)).ConfigureAwait(false);
+        string micSource = RoutedInputName(MicrophoneMeter.InputName, routing);
         foreach (string inputName in catalog.AudioInputs)
             await OptionalAsync(inputName, async () =>
             {
-                JsonElement response = await CallAsync("GetInputMute", new { inputName }, token).ConfigureAwait(false);
+                JsonElement response = await CallAsync("GetInputMute", new { inputName = RoutedInputName(inputName, routing) }, token).ConfigureAwait(false);
                 mutes[inputName] = response.GetProperty("inputMuted").GetBoolean();
                 available[inputName] = true;
             }).ConfigureAwait(false);
@@ -277,7 +287,11 @@ public sealed partial class StudioService(IObsClient client, StudioCatalog? cata
                 double strength = JsonRead.Number(settings, "lab_strength", Math.Round(JsonRead.Number(settings, "opacity", .25) * 100));
                 vignettes[definition.Key] = new VignetteState(JsonRead.Boolean(settings, "lab_enabled", true), Math.Clamp(strength, 0, 100));
             }).ConfigureAwait(false);
-        status = status with { ConnectionAvailable = connected, UnavailableControls = unavailable.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
+        status = status with { ConnectionAvailable = connected, PrivacyRestoreAvailable = CanRestorePrivacy, UnavailableControls = unavailable.ToArray(), AudioMutes = mutes, AudioAvailable = available, Vignettes = vignettes };
+        var meter = (client as ObsClient)?.MicrophoneMeter;
+        meter?.SetActive(status is { IsRecording: true, IsPaused: false } && connected &&
+            mutes.TryGetValue(MicrophoneMeter.InputName, out var micMuted) && !micMuted, micSource);
+        status = status with { MicrophoneLevel = GetMicrophoneLevel(status) };
         lastStatus = status;
         return status;
     }

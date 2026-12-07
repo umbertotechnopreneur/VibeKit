@@ -315,7 +315,7 @@ namespace
                     }
                 }
                 // Quantize slow buildup so a still desktop is only redrawn for visible changes.
-                const desktop::PulseValues parameters{static_cast<float>(std::round(amount * 1024) / 1024),
+                const desktop::PulseValues parameters{static_cast<float>(std::round(amount * 4096) / 4096),
                     static_cast<float>(settings.patches), static_cast<float>(frame.pulse), patchSeed};
                 if (pulsePresenter) {
                     PresentThroughPeer(parameters, start);

@@ -20,7 +20,7 @@ public sealed record LibraryDraft(WorkflowLibrary Library, string WorkflowId)
     public static LibraryDraft Open(WorkflowLibrary library, string? workflowId = null)
     {
         var project = library.Projects.First(p => p.Id == library.ActiveProjectId);
-        var workflow = project.Workflows.FirstOrDefault(w => w.Id == workflowId) ?? project.Workflows[0];
+        var workflow = project.ResolveWorkflow(workflowId);
         return new(library, workflow.Id);
     }
 
@@ -51,7 +51,7 @@ public sealed record LibraryDraft(WorkflowLibrary Library, string WorkflowId)
         Array.Find(items, match) ?? throw new ArgumentException("The selected library item no longer exists.");
 
     private LibraryDraft SelectProject(WorkflowProject project) =>
-        new(Library with { ActiveProjectId = project.Id }, project.Workflows[0].Id);
+        new(Library with { ActiveProjectId = project.Id }, project.ResolveWorkflow().Id);
 
     private LibraryDraft CreateProject(string name)
     {
@@ -99,7 +99,11 @@ public sealed record LibraryDraft(WorkflowLibrary Library, string WorkflowId)
         var source = Find(Project.Workflows, w => w.Id == id);
         int index = Array.IndexOf(Project.Workflows, source);
         var remaining = Project.Workflows.Where(w => w.Id != id).ToArray();
-        var updated = ReplaceProject(Project with { Workflows = remaining });
+        var updated = ReplaceProject(Project with
+        {
+            Workflows = remaining,
+            PreferredWorkflowId = Project.PreferredWorkflowId == id ? null : Project.PreferredWorkflowId
+        });
         return id == WorkflowId ? updated with { WorkflowId = remaining[Math.Min(index, remaining.Length - 1)].Id } : updated;
     }
 }

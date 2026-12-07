@@ -159,6 +159,12 @@ A change to an app should run that app's checks. [VibeKit CI](.github/workflows/
 
 Imported projects retain their histories and attribution. Each application keeps its own license; this collection does not relicense third-party code or artwork.
 
+## Lenna in the terminal
+
+Use `hm --lenna`, `repo-radar --lenna`, `trv --lenna`, `ulanzi-dock-vibeware --lenna` or `StudioControls.Windows.exe --lenna` to display the Lenna calibration portrait. The first use downloads the portrait from GitHub. Once cached, the portrait is available to the other VibeKit commands and works offline. The command uses color in an ANSI terminal and prints ASCII when output is redirected or color is disabled.
+
+The cache is `%LOCALAPPDATA%\VibeKit\lenna.rgb` on Windows and `${XDG_DATA_HOME:-$HOME/.local/share}/VibeKit/lenna.rgb` on Linux. To use an existing 78 × 78 raw RGB file directly, set `VIBEKIT_LENNA_FILE` to its path. On Linux, the portable UlanziDeck distribution uses the system `curl` for the first download. The Debian package declares this dependency.
+
 ## Want to help?
 
 Try a tool, report a reproducible bug, improve the documentation or contribute support for hardware we cannot test. Include the project, platform and steps to reproduce in an issue. Leave private information and credentials out of reports.

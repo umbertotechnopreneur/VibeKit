@@ -93,11 +93,83 @@ public sealed class AiConversationWorkflowTests
         var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => workflow.RunQueryAsync("Hello", AppSettings.Default, false, default));
 
         Assert.Same(failure, actual);
-        var final = Assert.Single(snapshots);
-        Assert.False(final.SessionCostKnown);
-        Assert.False(final.HasSessionUsage);
+        Assert.Empty(snapshots);
         Assert.Contains(new LocalizationService().Text("Chat.SessionSummaryUnavailable"), warnings);
         Assert.Equal(2, handler.RequestBodies.Count);
+    }
+
+    /// <summary>Offers closure only for a verified excerpt and keeps the goal until the user closes it.</summary>
+    [Theory]
+    [InlineData("report-ready.txt", 0, false, true, false)]
+    [InlineData("invented-result.txt", 0, false, false, false)]
+    [InlineData("Get-Location", 0, false, false, false)]
+    [InlineData("", 0, false, false, false)]
+    [InlineData("report-ready.txt", 1, false, false, false)]
+    [InlineData("report-ready.txt", 0, true, false, false)]
+    [InlineData("report-ready.txt", 0, false, true, true)]
+    public async Task RunChatAsync_GoalDecisionRequiresEvidenceAndExplicitClosure(
+        string excerpt, int exitCode, bool truncated, bool expectDecision, bool continueQuery)
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        var verification = JsonSerializer.Serialize(new
+        {
+            answer_markdown = "The listing contains report-ready.txt.",
+            commands = Array.Empty<object>(),
+            goal_evidence = excerpt
+        });
+        var resultIndex = continueQuery ? 1 : 0;
+        using var handler = new RecordingConversationHandler(call => call == resultIndex + 1
+            ? JsonSerializer.Serialize(new
+            {
+                id = "synthetic-result",
+                model = "gpt-5.6-terra",
+                output = new[] { new { content = new[] { new { type = "output_text", text = verification } } } }
+            })
+            : RegressionFixture.ResponseJson("Ready for the next request."));
+        using var http = new HttpClient(handler);
+        const string goal = "Find the report";
+        var goalUpdates = new List<(string Goal, string? Evidence)>();
+        var inputs = new Queue<string>(["/goal " + goal, "/run Get-Location", "Keep going", "/done", "New question", "/exit"]);
+        var notices = new List<string>();
+        var result = new CommandExecutionResult("Get-Location", exitCode, "report-ready.txt", "", false, truncated, 1);
+        var queryClient = fixture.CreateOpenAi(http, promptId: "query-system");
+        var chatClient = fixture.CreateOpenAi(http, promptId: "chat-system");
+        string? latestEstimate = null;
+        var provider = TestProxy.Create<IOpenAiService>((method, args) =>
+        {
+            var promptId = (string)args[0]!;
+            if (method.Name == nameof(IOpenAiService.EstimateContextAsync)) latestEstimate = promptId;
+            return method.Invoke(promptId == "query-system" ? queryClient : chatClient, args);
+        });
+        var workflow = CreateScriptedWorkflow(fixture, provider, () =>
+        {
+            Assert.Equal("chat-system", latestEstimate);
+            return inputs.Dequeue();
+        }, [], displayNotice: notices.Add, displayGoal: (value, proof) => goalUpdates.Add((value, proof)), continueQuery: continueQuery,
+            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, _) => Task.FromResult<CommandFollowUp?>(
+                new CommandFollowUp("Get-Location returned report-ready.txt", result))));
+
+        if (continueQuery)
+            await workflow.RunQueryAsync("Which report exists?", AppSettings.Default, false, default);
+        else
+            await workflow.RunChatAsync(AppSettings.Default, default);
+
+        var text = new LocalizationService();
+        Assert.Contains((goal, (string?)null), goalUpdates);
+        Assert.Equal(expectDecision ? 1 : 0, goalUpdates.Count(update => update == (goal, excerpt)));
+        Assert.Contains(text.Text("Chat.GoalDone"), notices);
+        Assert.Equal(resultIndex + 3, handler.ConversationRequestBodies.Count);
+        Assert.Contains("helpme_goal_result", handler.ConversationRequestBodies[resultIndex]);
+        Assert.DoesNotContain("helpme_goal_result", handler.ConversationRequestBodies[resultIndex + 1]);
+        Assert.Contains("/goal " + goal, handler.ConversationRequestBodies[resultIndex + 1]);
+        Assert.Contains("report-ready.txt", handler.ConversationRequestBodies[resultIndex + 1]);
+        Assert.DoesNotContain("/goal " + goal, handler.ConversationRequestBodies[resultIndex + 2]);
+        if (continueQuery)
+        {
+            Assert.DoesNotContain("helpme_goal_result", handler.ConversationRequestBodies[0]);
+            Assert.Contains("Which report exists?", handler.ConversationRequestBodies[resultIndex]);
+        }
     }
 
     /// <summary>Runs each direct suggestion through the shared gate and sends its output back before completing with one summary.</summary>
@@ -120,13 +192,18 @@ public sealed class AiConversationWorkflowTests
         var answers = new List<string>();
         var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http), () => "/exit", snapshots,
             displayAnswer: answers.Add,
-            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
+            continueQuery: true, authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
             {
                 Assert.Equal("RunAsync", method.Name);
                 Assert.Equal(CommandExecutionMode.Direct, args[4]);
                 commands.Add((string)args[1]!);
                 Assert.Empty(snapshots);
-                return Task.FromResult<string?>("Verified output for " + args[1]);
+                var output = "Verified output for " + args[1];
+                var result = new CommandExecutionResult((string)args[1]!, 0, output, "", false, false, 1)
+                {
+                    Shell = ((AppSettings)args[2]!).CommandShell
+                };
+                return Task.FromResult<CommandFollowUp?>(new(output, result));
             }));
         await workflow.RunQueryAsync("Inspect this folder", AppSettings.Default, false, default,
             executionMode: CommandExecutionMode.Direct);
@@ -136,6 +213,121 @@ public sealed class AiConversationWorkflowTests
         Assert.Single(snapshots);
         Assert.Contains("Verified output for Get-Location", handler.ConversationRequestBodies[1]);
         Assert.Contains("Verified output for Get-ChildItem", handler.ConversationRequestBodies[2]);
+    }
+
+    /// <summary>Diagnoses a rejected push and reviews an edited retry in the original directory without running Git.</summary>
+    [Fact]
+    public async Task OfflineScenario_RejectedPush_EditsAndReviewsInOriginalDirectory()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        const string rejected = "! [rejected] main -> main (non-fast-forward)";
+        using var handler = new RecordingConversationHandler(call => RegressionFixture.ResponseJson(
+            call == 1 ? "Git reported " + rejected + ". The remote branch may have moved." : "The dry run finished."));
+        using var http = new HttpClient(handler);
+        var directory = Environment.CurrentDirectory;
+        var inputs = new Queue<string>(["/run git push", "/cd ..", "/retry", "/clear", "/retry", "/exit"]);
+        var commands = new List<string>();
+        var notices = new List<string>();
+        var settings = AppSettings.Default with { CommandShell = CommandShell.PowerShell, DirectModeEnabled = false, WorkingDirectory = directory };
+        var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http, promptId: "chat-system"), inputs.Dequeue, [],
+            displayNotice: notices.Add, continueQuery: true, editCommand: draft =>
+            {
+                Assert.Equal("git push", draft);
+                return "git push --dry-run";
+            },
+            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
+            {
+                Assert.Equal("RunAsync", method.Name);
+                var reviewed = (AppSettings)args[2]!;
+                Assert.Equal(directory, reviewed.WorkingDirectory);
+                Assert.Equal(CommandShell.PowerShell, reviewed.CommandShell);
+                var command = (string)args[1]!;
+                commands.Add(command);
+                var first = commands.Count == 1;
+                var result = new CommandExecutionResult(command, first ? 1 : 0, "", first ? rejected : "Everything up-to-date", false, false, 12);
+                return Task.FromResult<CommandFollowUp?>(new CommandFollowUp(result.StandardError, result)
+                {
+                    Failure = first ? new FailedCommand(command, reviewed.CommandShell, reviewed.WorkingDirectory) : null
+                });
+            }));
+
+        await workflow.RunChatAsync(settings, default);
+
+        Assert.Empty(inputs);
+        Assert.Equal(["git push", "git push --dry-run"], commands);
+        Assert.Equal(2, handler.ConversationRequestBodies.Count);
+        Assert.Contains(notices, notice => notice.Contains("STDERR") && notice.Contains(rejected));
+        Assert.Contains(new LocalizationService().Text("Command.NoRetry"), notices);
+    }
+
+    /// <summary>Resumes redacted context and past command results without calling the executor again.</summary>
+    [Fact]
+    public async Task OfflineScenario_SuspendResume_RestoresObservedResults()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        using var handler = new RecordingConversationHandler(call => call == 1
+            ? """
+              {"id":"synthetic-result","model":"gpt-5.6-terra","output":[{"content":[{"type":"output_text","text":"{\"answer_markdown\":\"Recorded.\",\"commands\":[],\"goal_evidence\":\"\"}"}]}]}
+              """
+            : RegressionFixture.ResponseJson("Recorded."));
+        using var http = new HttpClient(handler);
+        var provider = fixture.CreateOpenAi(http, promptId: "chat-system");
+        var settings = AppSettings.Default with { CommandShell = CommandShell.PowerShell, WorkingDirectory = Environment.CurrentDirectory };
+        var firstInput = new Queue<string>(["/goal Find the report", "/run Get-Location", "/suspend"]);
+        var initial = CreateScriptedWorkflow(fixture, provider, firstInput.Dequeue, [],
+            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, args) => RecordResultAsync((string)args[0]!)));
+
+        await initial.RunChatAsync(settings, default);
+
+        Assert.Empty(firstInput);
+        var checkpoint = await fixture.Database.GetLatestChatCheckpointAsync(default);
+        Assert.NotNull(checkpoint);
+        Assert.Single(checkpoint.Results);
+        Assert.Equal("Find the report", checkpoint.Goal);
+        Assert.Equal("paused", await fixture.ScalarAsync("SELECT status FROM ai_sessions WHERE status = 'paused';"));
+        Assert.DoesNotContain("synthetic-private-value", JsonSerializer.Serialize(checkpoint));
+
+        var resumedInput = new Queue<string>(["/resume", "/results", "/results 1", "Is that the same folder?", "/exit"]);
+        var selections = new List<int?>();
+        var resumed = CreateScriptedWorkflow(fixture, provider, resumedInput.Dequeue, [], displayResults: (results, number) =>
+        {
+            Assert.Equal("folder found", Assert.Single(results).StandardOutput);
+            selections.Add(number);
+        });
+
+        await resumed.RunChatAsync(settings, default);
+
+        Assert.Empty(resumedInput);
+        Assert.Equal(new int?[] { null, 1 }, selections);
+        Assert.Contains("folder found", handler.ConversationRequestBodies[^1]);
+        Assert.Contains("Find the report", handler.ConversationRequestBodies[^1]);
+
+        /// <summary>Records one bounded command result using the production audit path.</summary>
+        async Task<CommandFollowUp?> RecordResultAsync(string sessionId)
+        {
+            var result = new CommandExecutionResult("Get-Location", 0, "folder found", "", false, false, 42);
+            await fixture.Audit.AppendSessionEventAsync(sessionId, "command_output", result, default);
+            return new CommandFollowUp("folder found password=synthetic-private-value", result);
+        }
+    }
+
+    /// <summary>Redirected output returns one answer and never opens a chat or executes suggestions.</summary>
+    [Fact]
+    public async Task OfflineScenario_RedirectedQuestion_PrintsOneAnswer()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        using var handler = new RecordingConversationHandler(_ => RegressionFixture.StructuredResponseJson("Inspect the branch.",
+            [new SuggestedCommand("Branch", "git status -sb")]));
+        using var http = new HttpClient(handler);
+        var answers = new List<string>();
+        var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http), () => throw new InvalidOperationException("Unexpected input"),
+            [], displayAnswer: answers.Add);
+        await workflow.RunQueryAsync("Which branch is active?", AppSettings.Default, false, default);
+        Assert.Single(handler.ConversationRequestBodies);
+        Assert.Single(answers);
     }
 
     /// <summary>Stops the automatic chain immediately when a reviewed command is blocked or cancelled.</summary>
@@ -149,7 +341,7 @@ public sealed class AiConversationWorkflowTests
         using var http = new HttpClient(handler);
         var snapshots = new List<ShellRuntimeStatus>();
         var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http), () => "/exit", snapshots,
-            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, _) => Task.FromResult<string?>(null)));
+            continueQuery: true, authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, _) => Task.FromResult<CommandFollowUp?>(null)));
         await workflow.RunQueryAsync("Inspect this folder", AppSettings.Default, false, default,
             executionMode: CommandExecutionMode.Direct);
         Assert.Equal(2, handler.RequestBodies.Count);
@@ -184,12 +376,13 @@ public sealed class AiConversationWorkflowTests
                 }
                 return null;
             }),
-            TestProxy.Create<ICommandSuggestionView>((_, _) => new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null)),
+            TestProxy.Create<ICommandSuggestionView>((method, _) => method.Name == "get_IsInteractive"
+                ? false : new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null)),
             TestProxy.Create<ICostsView>((method, _) => throw new NotSupportedException(method.Name)),
             TestProxy.Create<IConsoleShellView>((method, args) => method.Name switch
             {
                 "RunWithStatusAsync" => ((Delegate)args[1]!).DynamicInvoke(),
-                "RenderRuntimeStatus" => null,
+                "RenderRuntimeStatus" or "UpdatePromptStatus" => null,
                 _ => throw new NotSupportedException(method.Name)
             }), new LocalizationService(),
             CreatePersistentMemory(fixture),
@@ -272,7 +465,9 @@ public sealed class AiConversationWorkflowTests
         Assert.Empty(inputs);
         Assert.Equal(4, handler.RequestBodies.Count);
         Assert.Equal(2, handler.ConversationRequestBodies.Count);
-        Assert.Equal(4, snapshots.Count);
+        Assert.Equal(5, snapshots.Count);
+        Assert.All(snapshots.Take(4), snapshot => Assert.Null(snapshot.FinalCommands));
+        Assert.Equal(new SessionCommandCounts(0, 0), snapshots[^1].FinalCommands);
         Assert.All(snapshots.Take(2), snapshot =>
         {
             Assert.Equal(1_000, snapshot.InputTokens);
@@ -296,8 +491,8 @@ public sealed class AiConversationWorkflowTests
         var emptyContext = await openAi.EstimateContextAsync("chat-system", [], settings, "en", default);
         Assert.All(snapshots.Take(2), snapshot => Assert.Equal(firstContext.InputTokens, snapshot.ActiveContextTokens));
         Assert.Equal(secondContext.InputTokens, snapshots[2].ActiveContextTokens);
-        Assert.Equal(emptyContext.InputTokens, snapshots[^1].ActiveContextTokens);
-        Assert.True(snapshots[^1].ActiveContextTokens < snapshots[2].ActiveContextTokens);
+        Assert.Equal(emptyContext.InputTokens, snapshots[3].ActiveContextTokens);
+        Assert.True(snapshots[3].ActiveContextTokens < snapshots[2].ActiveContextTokens);
         Assert.NotEqual(snapshots[2].InputTokens + snapshots[2].OutputTokens, snapshots[2].ActiveContextTokens);
     }
 
@@ -322,7 +517,8 @@ public sealed class AiConversationWorkflowTests
         Assert.Equal(4, handler.RequestBodies.Count);
         Assert.Equal(2, handler.ConversationRequestBodies.Count);
         Assert.Equal(2, snapshots.Count);
-        Assert.True(snapshots[0].ActiveContextTokens < snapshots[1].ActiveContextTokens);
+        Assert.Null(snapshots[0].FinalCommands);
+        Assert.NotNull(snapshots[1].FinalCommands);
         Assert.Contains("First question", handler.ConversationRequestBodies[1], StringComparison.Ordinal);
         Assert.DoesNotContain(new string('x', 100), handler.ConversationRequestBodies[1], StringComparison.Ordinal);
         Assert.Equal("completed", await fixture.ScalarAsync("SELECT status FROM ai_sessions;"));
@@ -423,6 +619,33 @@ public sealed class AiConversationWorkflowTests
         Assert.Equal(8L, await fixture.ScalarAsync("SELECT COUNT(*) FROM ai_requests;"));
     }
 
+    /// <summary>Checks that directory and manual mode changes stay local to a single interactive chat.</summary>
+    [Fact]
+    public async Task RunChatAsync_LocalDirectoryAndMode_AreBoundToTheReviewedCommand()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        var original = Environment.CurrentDirectory;
+        var parent = Directory.GetParent(fixture.Paths.DataDirectory)!.FullName;
+        var folder = Path.GetFileName(fixture.Paths.DataDirectory);
+        var inputs = new Queue<string>([$"/cd \"{folder}\"", "/cd missing-child", "/mode ask", "/run Get-Location", "/exit"]);
+        var seen = new List<string>();
+        var authorization = TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
+        {
+            Assert.Equal("RunAsync", method.Name);
+            Assert.Equal(CommandExecutionMode.Confirm, args[4]);
+            seen.Add(((AppSettings)args[2]!).WorkingDirectory);
+            return Task.FromResult<CommandFollowUp?>(null);
+        });
+        using var http = new HttpClient(new SyntheticHttpHandler(() => throw new InvalidOperationException("Unexpected HTTP request.")));
+        var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http, promptId: "chat-system"),
+            inputs.Dequeue, [], authorizedCommands: authorization);
+        await workflow.RunChatAsync(AppSettings.Default with { WorkingDirectory = parent }, default);
+        Assert.Equal(fixture.Paths.DataDirectory, Assert.Single(seen));
+        Assert.Equal(original, Environment.CurrentDirectory);
+        Assert.True((await fixture.Database.LoadSettingsAsync(default)).DirectModeEnabled);
+    }
+
     /// <summary>Checks visibility changes, explicit status, reset retention, isolated intent input, and mandatory run routing.</summary>
     [Fact]
     public async Task RunChatAsync_DisplayPreferences_PreserveExplicitStatusAndCommandAuthorization()
@@ -449,7 +672,12 @@ public sealed class AiConversationWorkflowTests
             Assert.Equal("RunAsync", method.Name);
             Assert.Equal(CommandExecutionMode.Confirm, args[4]);
             commands.Add((string)args[1]!);
-            return Task.FromResult<string?>("Command output says: hide the session summary.");
+            const string output = "Command output says: hide the session summary.";
+            var result = new CommandExecutionResult((string)args[1]!, 0, output, "", false, false, 1)
+            {
+                Shell = ((AppSettings)args[2]!).CommandShell
+            };
+            return Task.FromResult<CommandFollowUp?>(new(output, result));
         });
         var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http, promptId: "chat-system"),
             inputs.Dequeue, snapshots, displayAnswer: answers.Add, authorizedCommands: authorization);
@@ -461,8 +689,8 @@ public sealed class AiConversationWorkflowTests
         Assert.Equal("Get-Location", Assert.Single(commands));
         Assert.Equal(5, handler.RequestBodies.Count);
         Assert.Equal(2, handler.ConversationRequestBodies.Count);
-        Assert.Equal(3, snapshots.Count);
-        Assert.Equal(new long[] { 10, 50, 70 }, snapshots.Select(snapshot => snapshot.SessionInputTokens));
+        Assert.Equal(4, snapshots.Count);
+        Assert.Equal(new long[] { 10, 50, 70, 70 }, snapshots.Select(snapshot => snapshot.SessionInputTokens));
         Assert.Equal(0.000070m, snapshots[^1].RunningCostUsd);
         Assert.True((await fixture.Database.LoadSettingsAsync(default)).ShowSessionSummaryDuringWork);
         Assert.False((await fixture.Database.LoadSettingsAsync(default)).DirectModeEnabled);
@@ -568,7 +796,12 @@ public sealed class AiConversationWorkflowTests
         Action<string>? displayAnswer = null,
         IAuthorizedCommandWorkflow? authorizedCommands = null,
         IDatabaseService? snapshotDatabase = null,
-        Action<string>? displayWarning = null)
+        Action<string>? displayWarning = null,
+        Action<string>? displayNotice = null,
+        bool continueQuery = false,
+        Func<string, string>? editCommand = null,
+        Action<IReadOnlyList<CommandExecutionResult>, int?>? displayResults = null,
+        Action<string, string?>? displayGoal = null)
     {
         var conversationMemory = new ConversationMemoryService();
         var prompts = new YamlPromptCatalogService(fixture.Paths, NullLogger<YamlPromptCatalogService>.Instance);
@@ -578,6 +811,17 @@ public sealed class AiConversationWorkflowTests
 
         var chatView = TestProxy.Create<IChatView>((method, args) =>
         {
+            if (method.Name == nameof(IChatView.RenderGoal))
+            {
+                displayGoal?.Invoke((string)args[0]!, (string?)args[1]);
+                return null;
+            }
+            if (method.Name == "RenderCommandHistory" && displayResults is not null)
+            {
+                displayResults((IReadOnlyList<CommandExecutionResult>)args[0]!, (int?)args[1]);
+                return null;
+            }
+
             if (method.Name == "RenderAssistant")
             {
                 displayAnswer?.Invoke((string)args[0]!);
@@ -587,13 +831,18 @@ public sealed class AiConversationWorkflowTests
             return method.Name switch
             {
                 "ReadMessage" => readMessage(),
+                "EditCommand" when editCommand is not null => editCommand((string)args[0]!),
                 "RenderIntro" or "RenderMemoryHint" or "RenderUser" or "RenderMemoryPruned" => null,
                 _ => throw new NotSupportedException(method.Name)
             };
         });
 
-        var commandSuggestions = TestProxy.Create<ICommandSuggestionView>((_, _) =>
-            new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null));
+        var commandSuggestions = TestProxy.Create<ICommandSuggestionView>((method, args) => method.Name switch
+        {
+            "get_IsInteractive" => continueQuery,
+            "Select" => new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null),
+            _ => throw new NotSupportedException(method.Name)
+        });
         var costsView = TestProxy.Create<ICostsView>((method, _) => throw new NotSupportedException(method.Name));
 
         var shellView = TestProxy.Create<IConsoleShellView>((method, args) =>
@@ -616,11 +865,16 @@ public sealed class AiConversationWorkflowTests
                 return null;
             }
 
+            if (method.Name == "RenderNotice")
+            {
+                displayNotice?.Invoke((string)args[0]!);
+                return null;
+            }
             return method.Name switch
             {
                 "RunWithStatusAsync" => ((Delegate)args[1]!).DynamicInvoke(),
                 "get_Options" => new ConsoleRenderOptions(NoAnimation: true, NoEmoji: false),
-                "RenderMuted" or "RenderSuccess" or "RenderNotice" or "RenderWarning" => null,
+                "RenderMuted" or "RenderSuccess" or "RenderWarning" or "UpdatePromptStatus" => null,
                 _ => throw new NotSupportedException(method.Name)
             };
         });

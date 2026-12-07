@@ -6,19 +6,18 @@
  * VBWR E */
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using MarkVibe.Core;
 using MarkVibe.Native;
 
 namespace MarkVibe.Windows;
 
 /// <summary>Owns the inventory, effective document and local revisions for one workspace.</summary>
-internal sealed class DesktopWorkspace(LocalWorkspaceProvider provider)
+internal sealed class DesktopWorkspace(LocalWorkspaceProvider provider, MarkdownParser parser)
 {
     private readonly List<string> _visits = [];
     public LocalWorkspaceProvider Provider { get; } = provider;
     public WorkspaceInfo Info => Provider.Info;
-    public DocumentCatalog Catalog { get; } = new(new MarkdownParser());
+    public DocumentCatalog Catalog { get; } = new(parser);
     public AiDocumentCollection References { get; } = new();
     public MarkdownModel? Document { get; set; }
     public string DiskFingerprint { get; set; } = "";
@@ -46,24 +45,26 @@ internal sealed class DesktopWorkspace(LocalWorkspaceProvider provider)
 internal sealed class DesktopWorkspaceModel : IDisposable
 {
     private static readonly HashSet<string> ImageTypes = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg" };
-    private readonly MarkdownParser _parser = new();
-    private readonly string _settingsPath;
+    private readonly MarkdownParser _parser;
+    private readonly DesktopSettingsStore _settingsStore;
     private readonly Lazy<RecentLocations> _recent;
-    private readonly SemaphoreSlim _saveGate = new(1, 1);
-    private readonly Dictionary<string, ReaderAppearance> _folderAppearance = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReaderAppearance> _folderAppearance;
     private CancellationTokenSource? _indexCancellation;
     private Task? _indexing;
-    private long _settingsRevision;
     private readonly List<DesktopPreview> _previews = [];
 
     public NativeFiles Files { get; }
     public RecentLocations Recent => _recent.Value;
     public NavigationHistory History { get; } = new();
     public DesktopWorkspace? Workspace { get; private set; }
-    public Preferences Preferences { get; private set; } = new();
-    public ShellLayout Layout { get; private set; } = new();
+    public Preferences Preferences { get; private set; }
+    public ShellLayout Layout { get; private set; }
     public string View { get; private set; } = "read";
     public MarkdownModel? Document => Workspace?.Document;
+    /// <summary>Whether Back can restore a retained visit, including from an empty workspace.</summary>
+    public bool CanGoBack => VisitInDirection(-1) != null;
+    /// <summary>Whether there is a retained visit after the current history cursor.</summary>
+    public bool CanGoForward => VisitInDirection(1) != null;
     public bool HasDrafts => Workspace?.Catalog.Sessions.Any(session => session.NeedsSave) == true;
     public DesktopPreview? Preview => _previews.LastOrDefault();
     public DesktopPreview? PreviousPreview => _previews.Count > 1 ? _previews[^2] : null;
@@ -74,41 +75,26 @@ internal sealed class DesktopWorkspaceModel : IDisposable
     public Preferences EffectivePreferences => Workspace != null && _folderAppearance.TryGetValue(Workspace.Info.Id, out var appearance)
         ? appearance.ApplyTo(Preferences) : Preferences;
     public event Action? CatalogChanged;
+    /// <summary>Signals that the current page or its source revision is ready for window-scoped consumers.</summary>
+    public event Action? CurrentDocumentChanged;
 
-    /// <summary>Reads native-only settings and initializes local file access.</summary>
-    public DesktopWorkspaceModel(string dataDirectory)
+    /// <summary>Restores preferences and binds the window to its granted files, parser and profile history.</summary>
+    public DesktopWorkspaceModel(NativeFiles files, Lazy<RecentLocations> recent, MarkdownParser parser,
+        DesktopSettingsStore settingsStore)
     {
-        Files = new NativeFiles(dataDirectory);
-        _recent = new(() => new RecentLocations(dataDirectory));
-        _settingsPath = Path.Combine(dataDirectory, "desktop-settings.json");
-        try
-        {
-            if (File.Exists(_settingsPath) && new FileInfo(_settingsPath).Length <= 262144)
-            {
-                var saved = Wire.Decode<Settings>(File.ReadAllText(_settingsPath));
-                Preferences = MarkVibe.Core.Preferences.RestoreGlobal(saved.Preferences);
-                Layout = saved.Layout?.Validated() ?? new();
-                foreach (var pair in (saved.FolderAppearance ?? []).Take(64))
-                {
-                    if (pair.Value != null)
-                    {
-                        _folderAppearance[pair.Key] = pair.Value;
-                    }
-                }
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            DesktopLog.Write("warning", "desktop-settings.read-failed");
-        }
+        Files = files;
+        _recent = recent;
+        _parser = parser;
+        _settingsStore = settingsStore;
+        (Preferences, Layout, _folderAppearance) = settingsStore.Load();
     }
 
-    /// <summary>Opens a verified startup page first and exposes the graph only after full enumeration.</summary>
+    /// <summary>Notifies the caller when the initial workspace can be shown and exposes the graph after full enumeration.</summary>
     public async Task OpenAsync(string directory, string? preferredPath, HistoryEntry? restore,
         Func<Task> initialReady, CancellationToken token)
     {
         var info = Files.Open(directory);
-        var workspace = new DesktopWorkspace(new LocalWorkspaceProvider(Files, info));
+        var workspace = new DesktopWorkspace(new LocalWorkspaceProvider(Files, info), _parser);
         var priority = Files.FindInitialDocument(info.Id, preferredPath) ?? Files.FindInitialDocument(info.Id, "README.md");
         if (priority != null)
         {
@@ -134,6 +120,7 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         }
         workspace.InventoryReady = true;
         await ActivateWorkspaceAsync(workspace, path, restore, token);
+        await initialReady();
     }
 
     /// <summary>Commits the new workspace only after a bounded, successful first document read.</summary>
@@ -148,6 +135,7 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         {
             CommitVisit(workspace, path, restore?.Anchor ?? "", restore);
         }
+        CurrentDocumentChanged?.Invoke();
     }
 
     /// <summary>Loads an available page before committing its history entry.</summary>
@@ -158,6 +146,7 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         await LoadDocumentAsync(workspace, actual, token);
         token.ThrowIfCancellationRequested();
         CommitVisit(workspace, actual, anchor, restore);
+        CurrentDocumentChanged?.Invoke();
     }
 
     /// <summary>Reads a catalog page for export, AI context or map preview without changing the visible document.</summary>
@@ -179,8 +168,16 @@ internal sealed class DesktopWorkspaceModel : IDisposable
 
         var inventory = await workspace.Provider.EnumerateAsync(token);
         token.ThrowIfCancellationRequested();
+        if (Workspace != workspace)
+        {
+            return;
+        }
         await StopIndexAsync();
         token.ThrowIfCancellationRequested();
+        if (Workspace != workspace)
+        {
+            return;
+        }
         workspace.Catalog.Seed(inventory);
         workspace.InventoryReady = true;
         workspace.ContentRevision++;
@@ -194,30 +191,40 @@ internal sealed class DesktopWorkspaceModel : IDisposable
             workspace.Document = null;
             workspace.DiskFingerprint = "";
         }
+        if (workspace.Document == null && workspace.Catalog.Cards.FirstOrDefault() is { } first)
+        {
+            await NavigateAsync(first.Path, "", null, token);
+        }
+        else
+        {
+            CurrentDocumentChanged?.Invoke();
+        }
     }
 
-    /// <summary>Accepts a fresh on-disk revision only after the document was successfully read and parsed.</summary>
-    public async Task ReloadAsync(CancellationToken token)
+    /// <summary>Returns true when the on-disk revision was committed to the still-active document.</summary>
+    public async Task<bool> ReloadAsync(CancellationToken token)
     {
         var workspace = Workspace;
         var document = workspace?.Document;
         if (workspace == null || document == null)
         {
-            return;
+            return false;
         }
 
         var source = await workspace.Provider.ReadDocumentAsync(document.Path, token);
         token.ThrowIfCancellationRequested();
         if (Workspace != workspace || workspace.Document != document)
         {
-            return;
+            return false;
         }
         var reloaded = _parser.Parse(document.Path, source);
         workspace.Catalog.ReloadFromDisk(reloaded);
         workspace.Document = reloaded;
         workspace.DiskFingerprint = reloaded.Fingerprint;
         workspace.ContentRevision++;
+        CurrentDocumentChanged?.Invoke();
         CatalogChanged?.Invoke();
+        return true;
     }
 
     /// <summary>Commits a revision to the catalog only if its captured workspace and source remain current.</summary>
@@ -231,6 +238,7 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         workspace.Catalog.ApplyRevision(expected, revised, action);
         workspace.Document = revised;
         workspace.ContentRevision++;
+        CurrentDocumentChanged?.Invoke();
         CatalogChanged?.Invoke();
     }
 
@@ -292,21 +300,13 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         PreviewOrigin = null;
     }
 
-    /// <summary>Finds the visit preceding or following today's history cursor without moving it.</summary>
-    public HistoryEntry? AdjacentVisit(int direction)
-    {
-        var current = History.Current;
-        var entries = History.Entries;
-        for (var index = 0; index < entries.Count; index++)
-        {
-            if (entries[index].Id == current?.Id)
-            {
-                var next = index + direction;
-                return next >= 0 && next < entries.Count ? entries[next] : null;
-            }
-        }
-        return null;
-    }
+    /// <summary>Finds the navigation target without committing it or losing the last visit in an empty folder.</summary>
+    public HistoryEntry? VisitInDirection(int direction) => History.Peek(direction)
+        ?? (direction < 0 && Document == null ? History.Current : null);
+
+    /// <summary>Returns the granted root to open if the retained visit belongs to another workspace.</summary>
+    public string? WorkspaceSwitchDirectory(HistoryEntry visit) => Workspace?.Info.Id == visit.WorkspaceId
+        ? null : Files.Root(visit.WorkspaceId);
 
     /// <summary>Retains current scrolling only for the selected document and workspace.</summary>
     public void CapturePosition(string workspaceId, string path, ReadingPosition position)
@@ -316,6 +316,9 @@ internal sealed class DesktopWorkspaceModel : IDisposable
             History.Capture(position);
         }
     }
+
+    /// <summary>Checks whether the current model is ready to enter the requested document or map view.</summary>
+    public bool CanSelectView(string view) => view == "map" ? Workspace is { InventoryReady: true } : Document != null;
 
     /// <summary>Updates the current native view token used by the shell and the document renderer.</summary>
     public void SetView(string view) => View = view is "read" or "source" or "split" or "map" ? view : "read";
@@ -350,7 +353,7 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         {
             _folderAppearance.Remove(Workspace.Info.Id);
             _folderAppearance[Workspace.Info.Id] = appearance;
-            if (_folderAppearance.Count > 64)
+            if (_folderAppearance.Count > DesktopSettingsStore.MaximumFolders)
             {
                 _folderAppearance.Remove(_folderAppearance.Keys.First());
             }
@@ -497,29 +500,12 @@ internal sealed class DesktopWorkspaceModel : IDisposable
         }
     }
 
-    /// <summary>Serializes writes and skips snapshots superseded while waiting for the local store.</summary>
-    private async Task SaveSettingsAsync(CancellationToken token)
-    {
-        var revision = ++_settingsRevision;
-        await _saveGate.WaitAsync(token);
-        try
-        {
-            if (revision == _settingsRevision)
-            {
-                await AtomicFile.WriteTextAsync(_settingsPath, Wire.Encode(new Settings(Preferences, Layout, _folderAppearance)), token);
-            }
-        }
-        finally
-        {
-            _saveGate.Release();
-        }
-    }
+    /// <summary>Submits the current preferences, geometry and folder choices as one settings snapshot.</summary>
+    private Task SaveSettingsAsync(CancellationToken token) =>
+        _settingsStore.SaveAsync(Preferences, Layout, _folderAppearance, token);
 
     /// <summary>Cancels incremental reads when the native window exits.</summary>
     public void Dispose() => _indexCancellation?.Cancel();
-
-    /// <summary>Describes the current native-only preferences file.</summary>
-    private sealed record Settings(Preferences? Preferences, ShellLayout? Layout, Dictionary<string, ReaderAppearance>? FolderAppearance);
 }
 
 /// <summary>Identifies one passage opened in the map preview.</summary>

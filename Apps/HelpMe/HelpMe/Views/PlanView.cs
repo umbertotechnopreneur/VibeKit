@@ -20,6 +20,7 @@
 using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
+using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
@@ -52,28 +53,50 @@ public sealed class PlanView(IAnsiConsole console, ILocalizationService text, IC
     {
         TerminalSession.For(console).SetMode(ConversationDisplayMode.Plan);
         TerminalTurnHeader.Write(console, text, TerminalTurnKind.Plan);
-        console.Write(new Rows(
-            new Text(plan.Goal, Style.Parse(TerminalTheme.Primary)),
-            new Text(plan.Directory, Style.Parse(TerminalTheme.Muted))));
-        console.WriteLine();
-        var table = TerminalTable.Create("#", text.Text("Plan.Step"), text.Text("Plan.Status"));
+        var rows = new List<IRenderable>
+        {
+            TerminalTheme.PairGrid(
+            [
+                TerminalTheme.CompactMetric(text.Text("Chat.GoalLabel"), TerminalText.Safe(plan.Goal), TerminalTheme.Accent),
+                TerminalTheme.CompactMetric(text.Text("Chat.DirectoryLabel"), TerminalText.Safe(plan.Directory))
+            ], preferredPairs: 1, width: console.Profile.Width),
+            new Text(" ")
+        };
+        var completed = plan.Steps.Count(step => step.Status == PlanStepStatus.Completed);
+        const int meterWidth = 12;
+        var filled = meterWidth * completed / Math.Max(1, plan.Steps.Count);
+        var unicode = console.Profile.Capabilities.Unicode && !shell.Options.NoEmoji;
+        var progress = new Paragraph();
+        progress.Append(new string(unicode ? '━' : '#', filled), Style.Parse(TerminalTheme.Success));
+        progress.Append(new string(unicode ? '─' : '-', meterWidth - filled), Style.Parse(TerminalTheme.Muted));
+        progress.Append("  " + text.Text("Plan.Progress", completed, plan.Steps.Count), Style.Parse(TerminalTheme.Primary));
+        rows.Add(progress);
 
         for (var index = 0; index < plan.Steps.Count; index++)
         {
             var step = plan.Steps[index];
-
-            table.AddRow(new Text(StepIndicator(index)), new Text(step.Label + "\n" + step.Expected), new Text(text.Text("Plan." + step.Status)));
+            var tone = step.Status switch
+            {
+                PlanStepStatus.Completed => TerminalTheme.Success,
+                PlanStepStatus.NeedsReview or PlanStepStatus.Running => TerminalTheme.Warning,
+                _ => TerminalTheme.Muted
+            };
+            rows.Add(new Text(" "));
+            rows.Add(new Text($"{index + 1}. {TerminalText.Safe(step.Label)}", Style.Parse($"bold {TerminalTheme.Primary}")));
+            rows.Add(TerminalTheme.PairGrid(
+            [
+                TerminalTheme.CompactMetric(text.Text("Plan.Status"), text.Text("Plan." + step.Status), tone),
+                TerminalTheme.CompactMetric(text.Text("Plan.Expected"), TerminalText.Safe(step.Expected))
+            ], preferredPairs: 1, width: console.Profile.Width));
         }
 
-        console.Write(table);
-        TerminalSession.For(console).History.Add(TerminalTurnKind.Plan, plan.Goal,
-            new Rows(new Text(TerminalText.Safe(plan.Goal)), new Text(TerminalText.Safe(plan.Directory)), table),
+        rows.Add(new Text(" "));
+        rows.Add(new Text(text.Text("Plan.Resume"), Style.Parse(TerminalTheme.Muted)));
+        rows.Add(new Text("hm --plan --resume " + plan.Id, Style.Parse($"bold {TerminalTheme.Info}")));
+        var content = new Rows(rows);
+        console.Write(content);
+        TerminalSession.For(console).History.Add(TerminalTurnKind.Plan, plan.Goal, content,
             plan.Goal.Length + plan.Directory.Length + plan.Steps.Sum(step => step.Label.Length + step.Expected.Length));
-        console.WriteLine();
-        console.Write(new Text(text.Text("Plan.Resume"), Style.Parse(TerminalTheme.Muted)));
-        console.WriteLine();
-        console.Write(new Text("hm --plan --resume " + plan.Id));
-        console.WriteLine();
         console.WriteLine();
     }
 
@@ -96,28 +119,6 @@ public sealed class PlanView(IAnsiConsole console, ILocalizationService text, IC
 
         return TerminalConversationPrompt.Confirm(console, text, text.Text("Plan.Outcome", step.Expected));
     }
-
-    #endregion
-
-    #region Implementation
-
-    /// <summary>Returns a compact zero-based visual marker while preserving a text-only fallback.</summary>
-    private string StepIndicator(int index) => shell.Options.NoEmoji
-        ? index.ToString()
-        : index switch
-        {
-            0 => "0️⃣ ",
-            1 => "1️⃣ ",
-            2 => "2️⃣ ",
-            3 => "3️⃣ ",
-            4 => "4️⃣ ",
-            5 => "5️⃣ ",
-            6 => "6️⃣ ",
-            7 => "7️⃣ ",
-            8 => "8️⃣ ",
-            9 => "9️⃣ ",
-            _ => throw new ArgumentOutOfRangeException(nameof(index))
-        };
 
     #endregion
 }

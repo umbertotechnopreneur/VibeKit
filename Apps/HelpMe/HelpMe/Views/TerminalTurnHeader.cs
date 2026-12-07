@@ -31,39 +31,34 @@ internal static class TerminalTurnHeader
 
     #region Methods
 
-    /// <summary>Writes a role, optional title and optional divider without enclosing the turn in a panel.</summary>
+    /// <summary>Separates chat turns by speaker, then presents any message heading in the body column.</summary>
     /// <param name="console">The console receiving the turn heading.</param>
     /// <param name="text">The localized role labels.</param>
     /// <param name="kind">The source of the turn.</param>
-    /// <param name="title">An optional title after the role.</param>
-    /// <param name="showSeparator">Whether to display a divider beside the heading.</param>
+    /// <param name="title">An optional heading for the turn's content.</param>
+    /// <param name="speaker">An optional display name in place of the localized role.</param>
     internal static void Write(IAnsiConsole console, ILocalizationService text, TerminalTurnKind kind,
-        string? title = null, bool showSeparator = true)
+        string? title = null, string? speaker = null)
     {
-        var (icon, fallback, color) = kind switch
-        {
-            TerminalTurnKind.User => ("👤", ">", TerminalTheme.Accent),
-            TerminalTurnKind.Assistant => ("✦", "AI", TerminalTheme.Success),
-            TerminalTurnKind.Plan => ("🧭", "#", TerminalTheme.Accent),
-            TerminalTurnKind.Script => ("📝", "/", TerminalTheme.Info),
-            _ => ("⚡", ">", TerminalTheme.Warning)
-        };
-        var options = TerminalSession.For(console).Options;
-        var heading = TerminalTheme.IconPrefix(options, icon, fallback) + text.Text("Terminal.Role." + kind);
-
-        if (!string.IsNullOrWhiteSpace(title)) heading += " · " + TerminalText.Safe(title).Replace('\n', ' ');
+        var color = kind == TerminalTurnKind.Assistant ? TerminalTheme.Accent : TerminalTheme.Primary;
+        var heading = string.IsNullOrWhiteSpace(speaker) ? text.Text("Terminal.Role." + kind)
+            : TerminalText.Safe(speaker).Replace('\n', ' ');
+        var indent = TerminalSession.For(console).ChatIndent;
 
         console.WriteLine();
 
-        if (showSeparator)
+        if (kind is TerminalTurnKind.User or TerminalTurnKind.Assistant)
         {
-            console.Write(new Padder(new ThemeSeparator(heading, color),
-                new Padding(TerminalSession.For(console).ChatIndent, 0, 0, 0)));
+            var width = Math.Max(1, Math.Min(ConversationText.MaximumWidth, console.Profile.Width - 1) - indent);
+            console.Write(new Padder(new ThemeSeparator(heading, color, width, fadeToBackground: true),
+                new Padding(indent, 0, 0, 0)));
+            if (!string.IsNullOrWhiteSpace(title))
+                ConversationText.Write(console, new Text(TerminalText.Safe(title).Replace('\n', ' '), Style.Parse($"bold {TerminalTheme.Primary}")));
+            return;
         }
-        else
-        {
-            console.MarkupLine($"{new string(' ', TerminalSession.For(console).ChatIndent)}[bold {color}]{Markup.Escape(heading)}[/]");
-        }
+
+        if (!string.IsNullOrWhiteSpace(title)) heading += " · " + TerminalText.Safe(title).Replace('\n', ' ');
+        console.MarkupLine($"{new string(' ', indent)}[bold {color}]{Markup.Escape(heading)}[/]");
     }
 
     #endregion

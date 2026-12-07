@@ -19,7 +19,7 @@
 
 <#
 .SYNOPSIS
-Creates an unsigned portable ZIP from a framework-dependent publish.
+Creates a portable ZIP from a framework-dependent publish.
 .DESCRIPTION
 Consumes Release-Unpackaged output. Does not build, install, sign, or change trust.
 Application data continues to use the normal Windows user profile.
@@ -29,14 +29,17 @@ param(
     [Parameter(Mandatory)][string]$PublishDirectory,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][ValidateSet('x64', 'ARM64')][string]$Platform,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$Preview,
+    [string]$WixPath
 )
 
 #region Initialization
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ($Version -cnotmatch '^[1-9][0-9]{0,4}\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
+if ($Version -cnotmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
+    ($Version.StartsWith('0.') -and -not $Preview) -or
     @($Version.Split('.') | Where-Object { [int]$_ -gt 65534 }).Count -gt 0) {
     throw 'Version must be X.Y.Z with major 1..65534 and minor/patch 0..65534.'
 }
@@ -114,12 +117,14 @@ if ($buildInfo.semVer -cne $Version -or $buildInfo.packageVersion -cne "$Version
 }
 $runtimeConfig = Get-Content -LiteralPath (Join-Path $publishRoot 'WorkTrail.runtimeconfig.json') -Raw | ConvertFrom-Json -AsHashtable
 $runtimeOptions = $runtimeConfig.runtimeOptions
-if ($null -eq $runtimeOptions -or -not $runtimeOptions.ContainsKey('framework') -or $runtimeOptions.framework.name -ne 'Microsoft.NETCore.App' -or
-    $runtimeOptions.framework.version -notlike '10.*') {
+if ($null -eq $runtimeOptions -or $runtimeOptions.ContainsKey('includedFrameworks') -or
+    -not $runtimeOptions.ContainsKey('framework') -or $runtimeOptions.framework.name -ne 'Microsoft.NETCore.App' -or
+    $runtimeOptions.framework.version -notmatch '^10[.]0[.][0-9]+$') {
     throw 'Portable runtime configuration must require the shared .NET 10 runtime.'
 }
-foreach ($runtimeFile in @('hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll')) {
-    if (Test-Path -LiteralPath (Join-Path $publishRoot $runtimeFile)) { throw "Bundled .NET runtime file: $runtimeFile" }
+$runtimeFiles = @('hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll')
+foreach ($file in $publishFiles) {
+    if ($file.Name -in $runtimeFiles) { throw "Bundled .NET runtime file: $($file.FullName)" }
 }
 
 #endregion
@@ -167,7 +172,14 @@ foreach ($binary in @('WorkTrail.exe')) {
     Assert-PortableArchitecture -FileName $binary
 }
 
-$archiveName = "WorkTrail-$Version-$Platform-portable-unsigned.zip"
+$signing = 'unsigned'
+if ($IsWindows) {
+    $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $publishRoot 'WorkTrail.exe')
+    if ($signature.SignerCertificate) {
+        $signing = 'signed'
+    }
+}
+$archiveName = "WorkTrail-$Version-$Platform-portable-$signing.zip"
 $zipPath = Join-Path $outputRoot $archiveName
 $utf8 = [Text.UTF8Encoding]::new($false)
 $hashLines = [Collections.Generic.List[string]]::new()
@@ -179,23 +191,27 @@ $release = [ordered]@{
     platform = $Platform
     runtimeIdentifier = $buildInfo.runtimeIdentifier
     configuration = $buildInfo.configuration
-    signing = 'unsigned'
+    signing = $signing
     entryPoint = 'WorkTrail.exe'
     gitCommit = $buildInfo.gitCommit
     gitDirty = $buildInfo.gitDirty
 }
+$signatureNote = if ($signing -eq 'signed') {
+    'Windows checks the embedded Authenticode signature on WorkTrail.exe.'
+} else {
+    'This unsigned build may trigger Windows security prompts. Follow the applicable policy for unsigned software.'
+}
 $instructions = @"
-WorkTrail $Version - $Platform - PORTABLE UNSIGNED BUILD
+WorkTrail $Version - $Platform - PORTABLE $($signing.ToUpperInvariant()) BUILD
 
 Extract the entire ZIP into a folder and run WorkTrail.exe from that folder.
 Keep all DLLs, resources, and subfolders beside the executable; do not copy only the EXE.
 Use the archive matching your Windows architecture ($Platform).
 Basic startup needs no MSIX installation, administrator access, or certificate import.
 No CLI alias is registered.
-This unsigned prerelease preparation artifact may trigger Windows security prompts.
-Follow your organization's policy for unsigned software; do not disable security checks.
+$signatureNote
 
-The .NET and Windows App SDK runtimes are included.
+Install the Microsoft .NET 10 Runtime for $Platform. The Windows App SDK is included.
 
 Portable describes application deployment, not a portable user profile.
 Settings, screenshots, history, and other application data use the normal LocalAppData
@@ -271,3 +287,18 @@ finally {
 $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$zipPath.sha256", "$zipHash  $archiveName`n", $utf8)
 Write-Host "Unsigned portable release archive ready: $zipPath"
+
+if ($WixPath) {
+    $stage = [IO.Directory]::CreateTempSubdirectory('worktrail-msi-payload-')
+    try {
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $stage.FullName
+        $msiName = "WorkTrail-$Version-$Platform.msi"
+        $msi = Join-Path $outputRoot $msiName
+        & "$repositoryRoot/../../scripts/release/Build-PortableMsi.ps1" -Source $stage.FullName -Output $msi -Name WorkTrail -Version $Version -Architecture $Platform -Executable 'WorkTrail.exe' -UpgradeCode 'c43498fe-7a86-4390-b608-7bf02dcc6935' -WixPath $WixPath
+        $digest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+        [IO.File]::WriteAllText("$msi.sha256", "$digest  $msiName`n", $utf8)
+    }
+    finally {
+        $stage.Delete($true)
+    }
+}

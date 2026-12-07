@@ -133,8 +133,11 @@ Preparation downloads official dependencies and explicitly scans the imported ar
 Build the signed local Windows MSI with these commands. Pass `-Channel public` to `Build-WindowsDistribution.ps1` to generate the unsigned public MSI and portable ZIP from the same Windows publish.
 
 ```powershell
-$imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly
-& .\Packaging\Build-WindowsDistribution.ps1 -Imports $imports
+$imports = $null
+foreach ($arch in 'x64', 'arm64') {
+    $imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly -Architecture $arch -PreviousImports $imports
+    & .\Packaging\Build-WindowsDistribution.ps1 -Imports $imports -Architecture $arch
+}
 ```
 
 On Linux use `bash Packaging/Build-Debian.sh` to build the Debian package.

@@ -4,14 +4,14 @@ using Microsoft.Win32;
 
 namespace Tools.Widgets;
 
-internal sealed class WindowsSignIn(string valueName)
+public sealed class WindowsSignIn(string valueName, string? executablePath = null, string startArgument = WindowsSignIn.StartArgument)
 {
-    internal const string StartArgument = "--start-with-windows";
-    internal const string RemoveArgument = "--remove-windows-startup";
+    public const string StartArgument = "--start-with-windows";
+    public const string RemoveArgument = "--remove-windows-startup";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
-    internal (bool Enabled, bool Blocked) Read()
+    public (bool Enabled, bool Blocked) Read()
     {
         using var run = Registry.CurrentUser.OpenSubKey(RunKey);
         using var approval = Registry.CurrentUser.OpenSubKey(ApprovalKey);
@@ -20,7 +20,7 @@ internal sealed class WindowsSignIn(string valueName)
         return (Owns(run) && !blocked, blocked);
     }
 
-    internal void SetEnabled(bool enabled)
+    public void SetEnabled(bool enabled)
     {
         if (!enabled)
         {
@@ -35,7 +35,7 @@ internal sealed class WindowsSignIn(string valueName)
         run.SetValue(valueName, command, RegistryValueKind.String);
     }
 
-    internal void Remove()
+    public void Remove()
     {
         using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
         if (run is not null && Owns(run)) run.DeleteValue(valueName, throwOnMissingValue: false);
@@ -45,12 +45,12 @@ internal sealed class WindowsSignIn(string valueName)
         run?.GetValue(valueName) is string value &&
         string.Equals(value, Command(), StringComparison.OrdinalIgnoreCase);
 
-    private static string Command()
+    private string Command()
     {
-        string? executable = Environment.ProcessPath;
+        string? executable = executablePath ?? Environment.ProcessPath;
         if (string.IsNullOrEmpty(executable) || Path.GetFileName(executable).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The Windows application executable is required.");
-        string command = $"\"{executable}\" {StartArgument}";
+        string command = $"\"{executable}\" {startArgument}";
         if (command.Length > 260)
             throw new InvalidOperationException("The installation path is too long to register with Windows Startup Apps.");
         return command;

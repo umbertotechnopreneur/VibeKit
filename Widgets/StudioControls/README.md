@@ -95,13 +95,14 @@ for the current user with DPAPI; they are not portable plaintext files.
 
 The build uses locked dependencies and a fresh publish folder. The default paths
 retain the current publish for each configuration and channel. For a custom
-`-OutputDirectory`, choose a new or empty directory. `-Package` keeps the current
-local Release MSI in `artifacts/installers/local/windows-x64/`. Debug and public
+`-OutputDirectory`, choose a new or empty directory. `-Package` creates the local MSI; public builds also create the portable ZIP.
+Use `-Architecture x64` or `-Architecture arm64` for the matching Windows processor.
+The current local Release MSI is in `artifacts/installers/local/windows-<architecture>/`. Debug and public
 packages use their own directories under `artifacts/installers/`.
 Run the MSI, then open Studio Controls from Start. The installer includes WinUI
 components, generic assets, the sanitized scene template and licences. It requires
-the shared Microsoft .NET Runtime 10.0 for Windows x64. If a compatible runtime
-is already installed, run the MSI directly. Otherwise, install the x64 runtime
+the shared Microsoft .NET Runtime 10.0 for the selected architecture. If a compatible runtime
+is already installed, run the MSI directly. Otherwise, install the matching runtime
 separately and run the MSI. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 No Python installation is required on Windows. The language flags are bundled
 from [flag-icons 7.5.0](https://github.com/lipis/flag-icons/releases/tag/v7.5.0)
@@ -115,8 +116,7 @@ adds a Start menu shortcut, and supports major upgrades. Preferences
 and generated project data remain in LocalAppData on uninstall. Increase the
 project version for each installer update.
 
-CI runs the isolated native `--ui-smoke` check after publishing and packages the
-verified output.
+CI runs the isolated native `--ui-smoke` check on the native x64 and ARM64 runners. The packaging step verifies the apphost and native WinUI library for each target.
 
 ```powershell
 ./scripts/Test-WindowsPackage.ps1

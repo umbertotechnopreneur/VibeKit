@@ -40,11 +40,14 @@ Launch **OpenAI Usage** from the application menu or run `openai-usage`.
 For Windows, from the project root in PowerShell:
 
 ```powershell
-$imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly
-& .\Packaging\Build-WindowsDistribution.ps1 -Imports $imports
+$imports = $null
+foreach ($arch in 'x64', 'arm64') {
+    $imports = & .\Packaging\Prepare-Packaging.ps1 -WindowsOnly -Architecture $arch -PreviousImports $imports
+    & .\Packaging\Build-WindowsDistribution.ps1 -Imports $imports -Architecture $arch
+}
 ```
 
-The local build signs the executable and MSI with the shared VibeWare development certificate for `CN=Umberto Giacobbi` and writes the MSI to `artifacts/installers/local/windows-x64/`. Pass `-Channel public` to `Build-WindowsDistribution.ps1` to create the unsigned MSI and portable ZIP in `artifacts/installers/public/windows-x64/`. Both use the same source-built payload and dependency notices. The Windows builder checks the MSI requirements, verifies the ZIP contents when produced and removes its staging directory.
+The local build signs the executable and MSI with the shared VibeWare development certificate for `CN=Umberto Giacobbi` and writes the MSI to `artifacts/installers/local/windows-x64/`. Pass `-Channel public` to `Build-WindowsDistribution.ps1` to create the unsigned MSI and portable ZIP in `artifacts/installers/public/windows-x64/`. Both use the same source-built payload and dependency notices. Pass `-Architecture arm64` to build the corresponding ARM64 packages; the output uses `windows-arm64/`. The Windows builder checks the MSI requirements, verifies the ZIP contents when produced and removes its staging directory.
 
 On Linux, `bash Packaging/Build-Debian.sh` writes the Debian package to `artifacts/installers/local/linux-amd64/`. To reproduce the CI output path, run `OPENAI_USAGE_CHANNEL=public bash Packaging/Build-Debian.sh`.
 

@@ -48,7 +48,10 @@ on:
           - desktop-ripple
           - retro-terminal
           - vignette
+          - crt-degauss
+          - retro-sound
           - studio-controls
+          - reporadar
 
 permissions:
   contents: read
@@ -59,10 +62,15 @@ concurrency:
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     name: Select changed projects
     runs-on: ubuntu-24.04
     outputs:
       projects: ${{ steps.select.outputs.projects }}
+      tree: ${{ steps.tree.outputs.tree }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,6 +78,18 @@ jobs:
           persist-credentials: false
       - name: Verify change selection
         run: python3 -B -m unittest discover -s scripts/ci -p 'test_*.py'
+      - name: Verifica il comando di pubblicazione
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Cerca una verifica già riuscita nella PR di dev
+        if: github.event_name == 'push'
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.before }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: python3 scripts/ci/reuse_pr.py
       - name: Compare the complete push or pull request
         id: select
         env:
@@ -77,7 +97,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SELECTED_PROJECT: ${{ inputs.project || 'all' }}
-        run: python3 scripts/ci/select_projects.py
+          REUSED_RUN: ${{ steps.previous.outputs.run }}
+        run: |
+          if [[ -n "$REUSED_RUN" ]]; then
+            echo 'projects=[]' >> "$GITHUB_OUTPUT"
+            echo "Verifiche già superate nel run $REUSED_RUN" >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 scripts/ci/select_projects.py
+          fi
 
   helpme:
     needs: changes
@@ -128,16 +155,33 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'vignette')
     uses: ./.github/workflows/ci-vignette.yml
+  crt-degauss:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'crt-degauss')
+    uses: ./.github/workflows/ci-native-effect.yml
+    with:
+      widget: CrtDegauss
+  retro-sound:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'retro-sound')
+    uses: ./.github/workflows/ci-native-effect.yml
+    with:
+      widget: RetroSound
 
   studio-controls:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'studio-controls')
     uses: ./.github/workflows/ci-studio-controls.yml
 
+  reporadar:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'reporadar')
+    uses: ./.github/workflows/ci-reporadar.yml
+
   required:
     name: VibeKit CI required
     if: always()
-    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, studio-controls]
+    needs: [changes, helpme, markvibe, thermalright, ulanzideck, voiceducker, worktrail, worktrail-scripts, ghostty-shaders, desktop-ripple, openai-usage, retro-terminal, vignette, crt-degauss, retro-sound, studio-controls, reporadar]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every selected pipeline to succeed
@@ -159,3 +203,6 @@ jobs:
               raise SystemExit('Required pipelines failed or were cancelled: ' + ', '.join(sorted(failed)))
           print('Every selected pipeline succeeded; unrelated projects were skipped.')
           PY
+      - name: "Verificato PR ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ needs.changes.outputs.tree }}"
+        if: github.event_name == 'pull_request'
+        run: echo "Tutti i progetti selezionati hanno superato i controlli."

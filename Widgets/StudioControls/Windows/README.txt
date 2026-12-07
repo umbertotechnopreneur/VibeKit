@@ -1,10 +1,9 @@
-STUDIO CONTROLS — WINDOWS 11 x64
+STUDIO CONTROLS — WINDOWS 11 x64 AND ARM64
 
-With Microsoft .NET Runtime 10.0 for Windows x64 already installed, run the MSI
-and choose Studio Controls in Start. If you need the runtime, install the x64
-.NET Runtime separately from https://dotnet.microsoft.com/en-us/download/dotnet/10.0
-and run the MSI. Studio Controls includes WinUI, the scene template and assets.
-Install OBS Studio separately.
+Install the .NET 10 Runtime for your architecture. Open the matching MSI and
+choose Studio Controls in Start, or extract the portable ZIP and start
+StudioControls.Windows.exe. Both packages include WinUI, assets and licences. Install OBS
+Studio separately. The installed utility runs without Python.
 
 
 FIRST USE

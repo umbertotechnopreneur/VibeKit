@@ -10,40 +10,19 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Web.WebView2.Core;
 using Windows.Foundation;
 
 namespace MarkVibe.Windows;
 
 public sealed partial class DesktopWindow
 {
-    private Task<CoreWebView2Environment>? _documentEnvironment;
-
-    /// <summary>Shares initialization across document surfaces. A later open can retry a failed startup.</summary>
-    private Task<CoreWebView2Environment> GetDocumentEnvironmentAsync()
-    {
-        if (_documentEnvironment == null || _documentEnvironment.IsFaulted || _documentEnvironment.IsCanceled)
-        {
-            _documentEnvironment = DocumentWebView.CreateEnvironmentAsync(_options);
-        }
-        return _documentEnvironment;
-    }
-
-    /// <summary>Overlaps WebView startup with loading an explicitly opened document. The reader handles startup errors.</summary>
-    private async Task PrepareDocumentEnvironmentAsync()
-    {
-        try { await GetDocumentEnvironmentAsync(); }
-        catch (Exception error) { DesktopLog.Error("document.environment-startup", error); }
-    }
-
-    private (DesktopWorkspace Workspace, string Path, string Fingerprint, int Start, int End, bool Unsupported)? _pendingAiSelection;
-
     /// <summary>Changes the selected document view through the presentation model.</summary>
     private async void SelectView(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (!_syncingViewSelector && sender.SelectedItem is { Tag: string view, IsEnabled: true } &&
-            (view != _model.View || _navigation != null))
+            (view != _model.View || _navigation.IsBusy))
         {
+            CloseNavigator();
             await RunAsync(token => SetViewAsync(view, token));
         }
     }
@@ -51,32 +30,22 @@ public sealed partial class DesktopWindow
     /// <summary>Preserves reading position when moving between native and embedded views.</summary>
     private async Task SetViewAsync(string view, CancellationToken token)
     {
-        if (_changingWorkspace || (view == "map" && _model.Workspace is not { InventoryReady: true }) || (view != "map" && _model.Document == null))
+        if (_changingWorkspace || !_model.CanSelectView(view))
         {
             SyncControls();
             return;
         }
-        _navigation?.Cancel();
-        using var navigation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        _navigation = navigation;
-        try
+        await _navigation.RunLatestAsync(async navigation =>
         {
-            await CapturePositionAsync(navigation.Token);
-            navigation.Token.ThrowIfCancellationRequested();
+            await CapturePositionAsync(navigation);
+            navigation.ThrowIfCancellationRequested();
             await CloseFindAsync();
-            navigation.Token.ThrowIfCancellationRequested();
+            navigation.ThrowIfCancellationRequested();
             DismissPreview();
             _model.SetView(view);
             SyncControls();
-            await RenderCurrentAsync(true, navigation.Token);
-        }
-        finally
-        {
-            if (ReferenceEquals(_navigation, navigation))
-            {
-                _navigation = null;
-            }
-        }
+            await RenderCurrentAsync(true, navigation);
+        }, token);
     }
 
     /// <summary>Projects the current managed snapshot into the active native or document surface.</summary>
@@ -108,13 +77,18 @@ public sealed partial class DesktopWindow
         try
         {
             await renderer.RenderAsync(workspace.Info, document, view, _model.EffectivePreferences,
-                history?.Anchor ?? "", restorePosition ? history?.Position : null, _model.Layout, IsDark, token);
+                history?.Anchor ?? "", restorePosition ? history?.Position : null, _model.Layout, IsDark, token,
+                readerToolbar: view == "source" ? null : new ReaderToolbarOptions(!_options.SmokeTest));
         }
         catch when (!renderer.IsReady && !token.IsCancellationRequested)
         {
-            ReaderSlot.Children.Remove(renderer.View);
-            renderer.Dispose();
-            _reader = null;
+            // A second render can have replaced this renderer while the request was awaiting initialization.
+            if (ReferenceEquals(_reader, renderer))
+            {
+                _reader = null;
+                ReaderViewport.Children.Remove(renderer.View);
+                renderer.Dispose();
+            }
             throw;
         }
     }
@@ -125,12 +99,13 @@ public sealed partial class DesktopWindow
         _model.EnsureCatalogIndex();
         if (_map == null)
         {
-            var map = new WindowsMapView();
+            var map = new WindowsMapView(_dialogs, _mapModels);
             map.Loaded += (_, _) => WindowsUiFont.ApplyTo(map);
             var preferences = _model.Preferences;
             map.SetAppearance(IsDark, preferences.Acrylic, preferences.GraphPalette, preferences.GraphFont);
             map.OpenDocument += (path, anchor) => _ = RunAsync(cancellation => NavigateAsync(path, anchor, null, true, cancellation));
             map.PreviewDocument += (path, anchor) => _ = RunAsync(cancellation => PreviewMapDocumentAsync(path, anchor, cancellation));
+            map.ReadComparisonDocument = _model.ReadAsync;
             map.CreateLinkMenu = target => CreateFileMenu(target, includeReaderActions: true);
             map.FileActions = target =>
             {
@@ -169,7 +144,7 @@ public sealed partial class DesktopWindow
                 }
             };
             map.StatusChanged += SetStatus;
-            map.IsPreviewOpen = () => PreviewOverlay.Visibility == Visibility.Visible;
+            map.IsPreviewOpen = () => _model.Preview != null && PreviewOverlay.Visibility == Visibility.Visible;
             map.RestoreInspectorWidth(_model.Layout.MapInspectorWidth);
             map.InspectorWidthChanged += width => _ = RunAsync(cancellation =>
                 _model.SetLayoutAsync(_model.Layout with { MapInspectorWidth = width }, cancellation));
@@ -178,7 +153,7 @@ public sealed partial class DesktopWindow
         }
         if (_mapWorkspace != workspace)
         {
-            await _map.LoadAsync(_model.Files, workspace.Info, workspace.Catalog, workspace.Document?.Path,
+            await _map.LoadAsync(workspace.Info, workspace.Catalog, workspace.Document?.Path,
                 workspace.Visits.ToArray(), _lifetime.Token).WaitAsync(token);
             if (_model.Workspace == workspace && !token.IsCancellationRequested)
             {
@@ -209,32 +184,21 @@ public sealed partial class DesktopWindow
             return _reader;
         }
         var reader = CreateRenderer(preview: false);
-        reader.Control.IsTabStop = _model.View != "map";
-        ReaderSlot.Children.Add(reader.View);
+        reader.Control.IsTabStop = DocumentArea.Visibility == Visibility.Visible && _model.View != "map";
         _reader = reader;
+        ReaderViewport.Children.Add(reader.View);
         return reader;
     }
 
     /// <summary>Creates a renderer with callbacks scoped to its native workspace model.</summary>
     private DocumentWebView CreateRenderer(bool preview)
     {
-        var renderer = new DocumentWebView(_options, GetDocumentEnvironmentAsync, _lifetime.Token);
-        renderer.HandleNativeRequest = (operation, args, token) => HandleRendererRequestAsync(renderer, operation, args, preview, token);
+        var renderer = new DocumentWebView(_documentEnvironment, _theme, _lifetime.Token);
+        Func<string, string, CancellationToken, Task>? printPdf = preview ? null : renderer.PrintPdfAsync;
+        Func<nint> pickerOwner = () => PickerOwner;
+        renderer.HandleNativeRequest = (operation, args, token) => _rendererRequests.HandleAsync(operation, args, pickerOwner, printPdf, token);
         renderer.EventReceived += data => OnRendererEvent(renderer, data, preview);
         return renderer;
-    }
-
-    /// <summary>Allows rendering-only operations over authenticated requests from the local page.</summary>
-    private async Task<object?> HandleRendererRequestAsync(DocumentWebView sender, string operation, JsonElement args, bool preview, CancellationToken token)
-    {
-        return operation switch
-        {
-            "workspace.read" => await _model.ReadImageAsync(Text(args, "workspaceId"), Text(args, "path"), token),
-            "export.save" when !preview => await _documentFiles.SaveExportAsync(Text(args, "format"), Text(args, "filename"),
-                Text(args, "html"), sender.PrintPdfAsync, token),
-            "file.browser" when !preview && !_options.SmokeTest => await _documentFiles.OpenPreviewAsync(Text(args, "html"), token),
-            _ => throw new WorkspaceException("unknown-action", "This renderer operation is unavailable.")
-        };
     }
 
     /// <summary>Translates renderer gestures into native commands only for the active document generation.</summary>
@@ -255,6 +219,10 @@ public sealed partial class DesktopWindow
                 if (type == "navigate")
                 {
                     _ = RunAsync(token => PreviewMapDocumentAsync(path, anchor, token));
+                }
+                else if (type == "markdown-path")
+                {
+                    _ = RunAsync(token => OpenMarkdownLiteralAsync(workspace, page.Path, path, preview: true, token));
                 }
                 else if (type == "preview-close")
                 {
@@ -283,6 +251,12 @@ public sealed partial class DesktopWindow
             case "navigate":
                 _ = RunAsync(token => NavigateAsync(path, anchor, null, false, token));
                 break;
+            case "markdown-path" when ReferenceEquals(renderer, _reader):
+                _ = RunAsync(token => OpenMarkdownLiteralAsync(workspace, document.Path, path, preview: false, token));
+                break;
+            case "reader-action" when ReferenceEquals(renderer, _reader) && Text(data, "view") == "read":
+                _ = RunAsync(token => ExecuteReaderToolbarActionAsync(workspace, document, Text(data, "action"), token));
+                break;
             case "status":
                 SetStatus(Text(data, "message"));
                 break;
@@ -290,14 +264,41 @@ public sealed partial class DesktopWindow
                 _model.CapturePosition(workspace.Info.Id, path, position.Deserialize<ReadingPosition>(Wire.Options) ?? new());
                 break;
             case "document-selection":
-                TrackSelection(data, workspace, document);
+                TrackSelection(data, document);
                 break;
             case "document-find":
                 ShowFind(Target(data, document));
                 break;
             case "file-context":
-                ShowFileMenu(renderer.Control, Target(data, document), new Point(Number(data, "x"), Number(data, "y")));
+                var target = Target(data, document);
+                ShowFileMenu(renderer.Control, target, new Point(Number(data, "x"), Number(data, "y")),
+                    readerBody: target.Path == document.Path && Text(data, "view") == "read");
                 break;
+        }
+    }
+
+    /// <summary>Resolves a literal path through the active folder grant before normal reader navigation.</summary>
+    private Task OpenMarkdownLiteralAsync(DesktopWorkspace workspace, string sourcePath, string literal, bool preview,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!_model.Preferences.RecognizeMarkdownPaths || _model.Workspace != workspace)
+        {
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            var target = _documentFiles.ResolveMarkdownLiteral(workspace.Info.Id, sourcePath, literal);
+            return preview
+                ? PreviewMapDocumentAsync(target.Path, target.Anchor, token)
+                : NavigateAsync(target.Path, target.Anchor, null, false, token);
+        }
+        catch (WorkspaceException error) when (error.Code is "ambiguous-document" or "missing-document" or "invalid-path"
+            or "workspace-unavailable")
+        {
+            _alerts.ShowToast(error.Message);
+            return Task.CompletedTask;
         }
     }
 
@@ -317,27 +318,19 @@ public sealed partial class DesktopWindow
             HeadingId: Text(data, "headingId"), View: Text(data, "view"));
     }
 
-    /// <summary>Retains one source range until the assistant is first created and can own it.</summary>
-    private void TrackSelection(JsonElement data, DesktopWorkspace workspace, MarkdownModel document)
+    /// <summary>Forwards the renderer's current source range to the scoped assistant.</summary>
+    private void TrackSelection(JsonElement data, MarkdownModel document)
     {
         if (data.TryGetProperty("selection", out var selection) && selection.ValueKind == JsonValueKind.Object)
         {
             var unsupported = selection.TryGetProperty("unsupported", out var value) && value.ValueKind == JsonValueKind.True;
             var start = Integer(selection, "start");
             var end = Integer(selection, "end");
-            if (_ai is { } assistant)
-            {
-                assistant.SetSelection(document.Fingerprint, start, end, unsupported);
-            }
-            else
-            {
-                _pendingAiSelection = (workspace, document.Path, document.Fingerprint, start, end, unsupported);
-            }
+            _ai.SetSelection(document.Fingerprint, start, end, unsupported);
         }
         else
         {
-            _pendingAiSelection = null;
-            _ai?.ClearSelection();
+            _ai.ClearSelection();
         }
     }
 
@@ -389,12 +382,16 @@ public sealed partial class DesktopWindow
         await RenderPreviewAsync(workspace, document, anchor, null, true, operation);
     }, token);
 
-    /// <summary>Shows a standalone assistant preview in the shared native preview chrome.</summary>
-    private Task DisplayPreviewAsync(MarkdownModel document, string anchor, bool openDocument, CancellationToken token) => RunPreviewAsync(async operation =>
+    /// <summary>Renders the proposed assistant document inside the assistant pane.</summary>
+    private Task DisplayAssistantPreviewAsync(MarkdownModel document, CancellationToken token) => RunPreviewAsync(async operation =>
     {
         if (_model.Workspace is { } workspace)
         {
-            await RenderPreviewAsync(workspace, document, anchor, null, openDocument, operation);
+            await RenderPreviewAsync(workspace, document, "", null, false, operation);
+            if (!operation.IsCancellationRequested && _assistantPanel?.PreviewHost is { } host)
+            {
+                host.StartBringIntoView();
+            }
         }
     }, token);
 
@@ -424,15 +421,15 @@ public sealed partial class DesktopWindow
         if (_preview == null)
         {
             _preview = CreateRenderer(preview: true);
-            PreviewSlot.Children.Add(_preview.View);
+            PreviewViewport.Children.Add(_preview.View);
         }
-        PreviewTitle.Text = document.Title;
+        PreviewTitle.Text = mapDocument ? document.Title : UiStrings.T("Document preview");
         PreviewOverlay.Visibility = Visibility.Visible;
-        PreviewOpenButton.IsEnabled = mapDocument;
+        PreviewOpenButton.Visibility = PreviewBackButton.Visibility = mapDocument ? Visibility.Visible : Visibility.Collapsed;
         PreviewBackButton.IsEnabled = _model.CanPreviewBack;
         UpdatePreviewPlacement();
         await _preview.RenderAsync(workspace.Info, document, "read", _model.EffectivePreferences, anchor, position,
-            _model.Layout, IsDark, token, deferMedia: mapDocument);
+            _model.Layout, IsDark, token, deferMedia: mapDocument, compactPreview: !mapDocument);
         if (mapDocument && !token.IsCancellationRequested && _model.Preview?.Path == document.Path)
         {
             _preview?.Control.Focus(FocusState.Programmatic);
@@ -474,22 +471,27 @@ public sealed partial class DesktopWindow
         return false;
     }
 
-    /// <summary>Positions the preview beside the card on the canvas or immediately below it in the compact list.</summary>
+    /// <summary>Places the shared preview in the assistant, a compact map row or over the graph.</summary>
     private void UpdatePreviewPlacement()
     {
         if (PreviewOverlay.Visibility != Visibility.Visible)
         {
             return;
         }
+        if (_model.Preview == null && _model.Layout.AiOpen && _assistantPanel?.PreviewHost is { } assistantHost)
+        {
+            DockPreview(assistantHost);
+            assistantHost.Visibility = Visibility.Visible;
+            PreviewOverlay.Width = double.NaN;
+            PreviewOverlay.Height = Math.Clamp(Viewport.ActualHeight * .46, 238, 390);
+            PreviewOverlay.HorizontalAlignment = HorizontalAlignment.Stretch;
+            PreviewOverlay.VerticalAlignment = VerticalAlignment.Top;
+            PreviewOverlay.Margin = new Thickness(1, 2, 1, 8);
+            return;
+        }
         if (_model.Preview is { } preview && _map?.FindInlinePreviewHost(preview.Path) is { } host)
         {
-            if (!ReferenceEquals(_inlinePreviewHost, host))
-            {
-                ReturnPreviewToViewport();
-                Viewport.Children.Remove(PreviewOverlay);
-                host.Content = PreviewOverlay;
-                _inlinePreviewHost = host;
-            }
+            DockPreview(host);
             PreviewOverlay.Width = double.NaN;
             PreviewOverlay.Height = Math.Clamp(Viewport.ActualHeight * .65, 220, 520);
             PreviewOverlay.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -501,7 +503,21 @@ public sealed partial class DesktopWindow
         PositionPreviewOverlay();
     }
 
-    /// <summary>Detaches an inline preview before its list container is reused.</summary>
+    /// <summary>Moves the live preview and its renderer to a native embedded host.</summary>
+    private void DockPreview(ContentControl host)
+    {
+        if (ReferenceEquals(_inlinePreviewHost, host))
+        {
+            return;
+        }
+        ReturnPreviewToViewport();
+        _previewGlass.SetShadowEnabled(false);
+        Viewport.Children.Remove(PreviewOverlay);
+        host.Content = PreviewOverlay;
+        _inlinePreviewHost = host;
+    }
+
+    /// <summary>Detaches the preview before its embedded host is hidden or reused.</summary>
     private void ReturnPreviewToViewport()
     {
         if (_inlinePreviewHost == null)
@@ -511,7 +527,12 @@ public sealed partial class DesktopWindow
         var host = _inlinePreviewHost;
         _inlinePreviewHost = null;
         host.Content = null;
+        if (ReferenceEquals(host, _assistantPanel?.PreviewHost))
+        {
+            host.Visibility = Visibility.Collapsed;
+        }
         Viewport.Children.Add(PreviewOverlay);
+        _previewGlass.SetShadowEnabled(true);
     }
 
     /// <summary>Keeps the selected card visible beside the floating reading panel when room permits.</summary>
@@ -590,6 +611,7 @@ public sealed partial class DesktopWindow
     /// <summary>Clears preview-only state and releases the isolated web surface and its media.</summary>
     private void DismissPreview(bool restoreMap = true)
     {
+        PreviewOverlay.Visibility = Visibility.Collapsed;
         ReturnPreviewToViewport();
         var origin = _model.PreviewOrigin;
         _model.ClearPreview();
@@ -599,10 +621,9 @@ public sealed partial class DesktopWindow
             else { _map?.SelectPreviewPath(null); }
         }
         _previewCancellation?.Cancel();
-        PreviewOverlay.Visibility = Visibility.Collapsed;
         if (_preview is { } preview)
         {
-            PreviewSlot.Children.Remove(preview.View);
+            PreviewViewport.Children.Remove(preview.View);
             preview.Dispose();
             _preview = null;
         }

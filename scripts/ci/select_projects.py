@@ -74,6 +74,9 @@ def select_paths(paths):
         if path == ".github/workflows/widget-releases.yml":
             selected.update({"openai-usage", "desktop-ripple", "retro-terminal", "vignette"})
             continue
+        if path in {".github/workflows/ci-nostalgia-suite.yml", ".github/workflows/nostalgia-beta.yml"}:
+            selected.update(EFFECTS)
+            continue
         if path == ".github/workflows/ci-native-effect.yml":
             selected.update(NATIVE_STUDIOS)
             continue

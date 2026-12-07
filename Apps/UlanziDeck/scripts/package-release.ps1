@@ -54,6 +54,8 @@ foreach ($name in 'Target', 'Label', 'Tag') {
 
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$targetRoot = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root) }
+    else { Join-Path $root 'target' }
 $targets = @{
     'windows-x64' = @('x86_64-pc-windows-msvc', 'x86_64-pc-windows-gnu')
     'windows-arm64' = 'aarch64-pc-windows-msvc'
@@ -67,28 +69,64 @@ if ($isWindowsPackage) {
     $signer = Join-Path $root '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1'
     $publicCi = $env:GITHUB_ACTIONS -eq 'true'
 }
-$archiveRoot = Join-Path $root 'dist'
+function Get-Channel([string]$suffix) {
+    $parts = [regex]::Match($suffix, '^(.*?)(?:\.([0-9]+))?$')
+    [pscustomobject]@{
+        Name = if ($parts.Groups[1].Value) { $parts.Groups[1].Value } else { 'stable' }
+        Revision = if ($parts.Groups[2].Success) { [bigint]$parts.Groups[2].Value } else { [bigint]0 }
+    }
+}
+
+$archiveRoot = Join-Path $root 'artifacts'
+$tagPattern = 'v(?<version>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<channel>[0-9A-Za-z.-]+))?'
+$tagParts = [regex]::Match($Tag, "^$tagPattern$")
+$version = [version]$tagParts.Groups['version'].Value
+$channel = Get-Channel $tagParts.Groups['channel'].Value
 $stem = "ulanzi-dock-vibeware-$Tag-$Label"
 $suffix = if ($isWindowsPackage) { 'zip' } else { 'tar.gz' }
 $outputs = @("$stem.$suffix")
 if ($isWindowsPackage) { $outputs += "$stem.msi" }
-foreach ($name in $outputs) {
-    foreach ($file in $name, "$name.sha256") {
-        if (Test-Path -LiteralPath (Join-Path $archiveRoot $file)) { throw "Output already exists: $file" }
-    }
-}
-
 $outputDirectory = New-Item -ItemType Directory -Path $archiveRoot -Force
-if ($outputDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked dist directory: $archiveRoot" }
-$work = New-Item -ItemType Directory -Path (Join-Path $archiveRoot ".package-$([Guid]::NewGuid().ToString('N'))")
-$package = Join-Path $work.FullName 'archive'
-$archive = Join-Path $work.FullName "$stem.$suffix"
+if ($outputDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked artifacts directory: $archiveRoot" }
+
+$lockPath = Join-Path $archiveRoot ".package-$Label.lock"
+$existingLock = Get-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+if ($existingLock -and ($existingLock.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Linked package lock: $lockPath"
+}
+$lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+$work = $null
 try {
+    foreach ($name in $outputs) {
+        foreach ($file in $name, "$name.sha256") {
+            if (Test-Path -LiteralPath (Join-Path $archiveRoot $file)) { throw "Output already exists: $file" }
+        }
+    }
+    $formats = if ($isWindowsPackage) { 'zip|msi' } else { 'tar\.gz' }
+    $packagePattern = "^ulanzi-dock-vibeware-$tagPattern-$Label\.(?:$formats)$"
+    $superseded = @(
+        foreach ($file in Get-ChildItem -LiteralPath $archiveRoot -File) {
+            $parts = [regex]::Match($file.Name, $packagePattern)
+            if (!$parts.Success -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+            $previousChannel = Get-Channel $parts.Groups['channel'].Value
+            if ($previousChannel.Name -ine $channel.Name) { continue }
+            $previousVersion = $null
+            if (![version]::TryParse($parts.Groups['version'].Value, [ref]$previousVersion)) { continue }
+            if ($previousVersion -gt $version -or ($previousVersion -eq $version -and $previousChannel.Revision -gt $channel.Revision)) {
+                throw "Newer $($channel.Name) package already exists: $($file.Name)"
+            }
+            $file
+        }
+    )
+
+    $work = New-Item -ItemType Directory -Path (Join-Path $archiveRoot ".package-$([Guid]::NewGuid().ToString('N'))")
+    $package = Join-Path $work.FullName 'archive'
+    $archive = Join-Path $work.FullName "$stem.$suffix"
     New-Item -ItemType Directory -Path "$package/docs/licenses", "$package/assets/fonts", "$package/assets/banners" -Force | Out-Null
     $binaryName = if ($isWindowsPackage) { 'ulanzi-dock-vibeware.exe' } else { 'ulanzi-dock-vibeware' }
-    Copy-Item -LiteralPath (Join-Path $root "target/$Target/release/$binaryName") -Destination $package
+    Copy-Item -LiteralPath (Join-Path $targetRoot "$Target/release/$binaryName") -Destination $package
     if ($isWindowsPackage) {
-        Copy-Item -LiteralPath (Join-Path $root "target/$Target/release/ulanzi-dock-launcher.exe") -Destination $package
+        Copy-Item -LiteralPath (Join-Path $targetRoot "$Target/release/ulanzi-dock-launcher.exe") -Destination $package
         & $signer -Path @("$package/ulanzi-dock-vibeware.exe", "$package/ulanzi-dock-launcher.exe") -WhenConfigured:$publicCi
     }
     Copy-Item -LiteralPath (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE') -Destination $package
@@ -139,14 +177,37 @@ try {
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $name" | Set-Content -LiteralPath "$file.sha256" -Encoding ascii
     }
-    foreach ($name in $outputs) {
-        Move-Item -LiteralPath (Join-Path $work.FullName $name), (Join-Path $work.FullName "$name.sha256") -Destination $archiveRoot
-        Write-Host "Package ready: $(Join-Path $archiveRoot $name)"
+    $published = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($name in $outputs) {
+            foreach ($file in $name, "$name.sha256") {
+                $destination = Join-Path $archiveRoot $file
+                [IO.File]::Move((Join-Path $work.FullName $file), $destination)
+                $published.Add($destination)
+            }
+        }
+    } catch {
+        foreach ($path in $published) { [IO.File]::Delete($path) }
+        throw
     }
+    foreach ($file in $superseded) {
+        Remove-Item -LiteralPath $file.FullName -Force
+        $checksum = Get-Item -LiteralPath "$($file.FullName).sha256" -Force -ErrorAction SilentlyContinue
+        if ($checksum -and !$checksum.PSIsContainer -and !$checksum.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $checksum.FullName -Force
+        }
+    }
+    foreach ($name in $outputs) { Write-Host "Package ready: $(Join-Path $archiveRoot $name)" }
 } finally {
-    $resolved = Get-Item -LiteralPath $work.FullName -Force
-    $insideDist = $resolved.FullName.StartsWith($archiveRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
-    if ($insideDist -and -not ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
+    try {
+        if ($work) {
+            $resolved = Get-Item -LiteralPath $work.FullName -Force
+            $insideArtifacts = $resolved.FullName.StartsWith($archiveRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+            if ($insideArtifacts -and -not ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
+            }
+        }
+    } finally {
+        $lock.Dispose()
     }
 }

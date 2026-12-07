@@ -25,28 +25,15 @@ var checks = new (string Name, Func<Task> Run)[]
 {
     ("shell, graph and Markdown typography persist independently with safe defaults", () =>
     {
-        var legacy = Wire.Decode<Preferences>("""{"uiFont":"Consolas","documentFont":"Courier New"}""").Validated();
-        Equal("Consolas", legacy.UiFont);
-        Equal("Courier New", legacy.DocumentFont);
-        Equal("system", legacy.GraphFont);
-        Equal("system", legacy.GraphPalette);
-        Equal("ivory", new Preferences().Paper);
-        Equal("ivory", Preferences.RestoreGlobal(legacy).Paper);
-        var plain = Wire.Decode<Preferences>("""{"paper":"none"}""").Validated();
-        Equal("none", plain.Paper);
-        var olderFolder = Wire.Decode<ReaderAppearance>("""
-            {"lightDocumentTheme":"markvibe","darkDocumentTheme":"markvibe","lightCodeTheme":"auto","darkCodeTheme":"auto","underlineLinks":true,"documentFont":"system"}
-            """);
-        Equal("ivory", olderFolder.ApplyTo(legacy).Paper);
-        var restoredGlobal = Preferences.RestoreGlobal(plain);
-        Equal("ivory", restoredGlobal.Paper);
-        Equal("ivory", olderFolder.ApplyTo(restoredGlobal).Paper);
-        Equal("antique", olderFolder.ApplyTo(legacy with { Paper = "antique" }).Paper);
-        var plainFolder = Wire.Decode<ReaderAppearance>(Wire.Encode(ReaderAppearance.From(plain)));
-        Equal("none", plainFolder.ApplyTo(restoredGlobal).Paper);
-        Equal("cotton", Preferences.RestoreGlobal(legacy with { Paper = "cotton" }).Paper);
+        var typography = new Preferences(UiFont: "Consolas", DocumentFont: "Courier New").Validated();
+        Equal("system", typography.GraphFont);
+        Equal("system", typography.GraphPalette);
+        Equal("none", new Preferences().Paper);
+        Equal("none", Wire.Decode<Preferences>(Wire.Encode(typography)).Validated().Paper);
+        var plainFolder = Wire.Decode<ReaderAppearance>(Wire.Encode(ReaderAppearance.From(typography)));
+        Equal("none", plainFolder.ApplyTo(typography with { Paper = "antique" }).Paper);
 
-        var selected = legacy with { GraphFont = "cascadia mono", GraphPalette = "EMBER" };
+        var selected = typography with { GraphFont = "cascadia mono", GraphPalette = "EMBER" };
         var saved = Wire.Decode<Preferences>(Wire.Encode(selected)).Validated();
         Equal("Consolas", saved.UiFont);
         Equal("Courier New", saved.DocumentFont);
@@ -628,7 +615,8 @@ var checks = new (string Name, Func<Task> Run)[]
         session.Reset([cards[0]]);
         Equal(MapLayoutCodec.DefaultColor, session.Value.Nodes["README.md"].Color);
         Equal(MapLayoutCodec.DefaultIcon, session.Value.Nodes["README.md"].Icon);
-        True(session.Value.Nodes["README.md"].Width == null);
+        Equal(276d, session.Value.Nodes["README.md"].Width!.Value);
+        Equal((double)MapLayoutCodec.MinimumCardHeight, session.Value.Nodes["README.md"].Height!.Value);
     }))
 };
 var failed = 0;

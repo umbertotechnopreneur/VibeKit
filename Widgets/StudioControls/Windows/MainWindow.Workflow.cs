@@ -27,19 +27,23 @@ public sealed partial class MainWindow
     private static string LibraryPath => Path.Combine(LocalSettings.DirectoryPath, "workflows.json");
     private WorkflowProject? CurrentProject => liveModel.ActiveProject;
     private Workflow? CurrentWorkflow => liveModel.ActiveWorkflow;
-    private string CurrentAssetsDirectory => CurrentProject is { } project && project.Id != WorkflowLibrary.DefaultProjectId
-        ? Path.Combine(LocalSettings.DirectoryPath, "Projects", project.Id, "Cards") : LocalSettings.AssetsPath;
+    private string CurrentAssetsDirectory => DemoFiles.AssetsDirectory(CurrentProject?.Id ?? WorkflowLibrary.DefaultProjectId);
 
     private void LoadWorkflowLibrary()
     {
-        string name = new ProjectSettings().Name;
         try
         {
-            if (File.Exists(LocalSettings.ProjectPath)) name = SettingsStore.Load<ProjectSettings>(LocalSettings.ProjectPath).Name;
+            DemoFiles.RecoverPendingImport();
+            string name = new ProjectSettings().Name;
+            try
+            {
+                if (!File.Exists(LibraryPath) && File.Exists(LocalSettings.ProjectPath))
+                    name = SettingsStore.Load<ProjectSettings>(LocalSettings.ProjectPath).Name;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+            { Diagnostics.Record("workflow.legacy", error); }
+            liveModel.LoadLibrary(LibraryPath, name);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
-        { Diagnostics.Record("workflow.legacy", error); }
-        try { liveModel.LoadLibrary(LibraryPath, name); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException or InvalidDataException)
         {
             Diagnostics.Record("workflow.load", error);
@@ -135,7 +139,8 @@ public sealed partial class MainWindow
         Arrange(1);
         palette.SizeChanged += (_, e) => Arrange(e.NewSize.Width >= 700 ? 4 : e.NewSize.Width >= 470 ? 3 : e.NewSize.Width >= 295 ? 2 : 1);
         paletteSurface.Content = Section("Scene palette", palette, true);
-        content.Children.Add(ResponsiveColumns(820, editor, paletteSurface));
+        content.Children.Add(editor);
+        content.Children.Add(paletteSurface);
         content.Children.Add(BuildDeck());
         return content;
     }
@@ -213,7 +218,7 @@ public sealed partial class MainWindow
 
     private async Task<bool> CanLeaveProjectAsync()
     {
-        if (displayedProjectBaseline == System.Text.Json.JsonSerializer.Serialize(ReadProject())) return true;
+        if (!ProjectFormDirty) return true;
         var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = localization.Text("Discard unsaved card changes?"),
             PrimaryButtonText = localization.Text("Discard"), CloseButtonText = localization.Text("Cancel"),
             DefaultButton = ContentDialogButton.Close, RequestedTheme = root.RequestedTheme };
@@ -268,7 +273,7 @@ public sealed partial class MainWindow
     {
         if (CurrentWorkflow is not { } flow) return;
         var steps = flow.Steps.ToList();
-        var step = new WorkflowStep(WorkflowLibrary.NewId(), scene, 15);
+        var step = new WorkflowStep(WorkflowLibrary.NewId(), scene, 15, Cards: WorkflowStepCards.FromProject(new ProjectSettings()));
         steps.Insert(Math.Clamp(insertion, 0, steps.Count), step);
         await SaveWorkflowAsync(flow with { Steps = steps.ToArray() });
     }
@@ -292,6 +297,22 @@ public sealed partial class MainWindow
         var note = new TextBox { Text = step.Note, MaxLength = 500,
             TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, MinHeight = 70 };
         body.Children.Add(Field(note, localization.Text("Note"), localization.Text("A cue for the presenter during this step. Enable Show scene note in Timer settings to read it on the timer.")));
+        var cards = step.Cards ?? WorkflowStepCards.FromProject(liveModel.Project ?? new ProjectSettings());
+        var chapter = new TextBox { Text = cards.Chapter, MaxLength = 100 };
+        var description = new TextBox { Text = cards.ChapterDescription, MaxLength = 180, TextWrapping = TextWrapping.Wrap };
+        var compareA = new TextBox { Text = cards.CompareA, MaxLength = 60 };
+        var compareB = new TextBox { Text = cards.CompareB, MaxLength = 60 };
+        var chapterFields = Column(8);
+        chapterFields.Children.Add(Field(chapter, localization.Text("Chapter title"),
+            localization.Text("The main heading on the Chapter card. Use the name of the next section.")));
+        chapterFields.Children.Add(Field(description, localization.Text("Chapter description"),
+            localization.Text("A line below the chapter title. Describe what the viewer will see in this section.")));
+        var comparisonFields = ResponsiveColumns(400,
+            Field(compareA, localization.Text("Comparison · left"), localization.Text("Caption above the left image in the comparison scene. For example, enter Before.")),
+            Field(compareB, localization.Text("Comparison · right"), localization.Text("Caption above the right image in the comparison scene. For example, enter After.")));
+        body.Children.Add(Text(localization.Text("These captions belong to this step. OBS shows the chapter text in Chapter and the comparison labels in Comparison A/B.")));
+        body.Children.Add(Section(localization.Text("Chapter"), chapterFields, step.Scene == "Chapter"));
+        body.Children.Add(Section(localization.Text("Comparison A/B"), comparisonFields, step.Scene == "Comparison A-B"));
         int position = index;
         var order = Row();
         var left = new Button { Content = localization.Text("Move left") };
@@ -311,7 +332,9 @@ public sealed partial class MainWindow
         UpdatePosition();
         order.Children.Add(left); order.Children.Add(counter); order.Children.Add(right);
         body.Children.Add(order);
-        var dialog = Dialog("Edit step", body);
+        var dialog = Dialog("Edit step", new ScrollViewer { Content = body,
+            MaxHeight = Math.Max(160, root.ActualHeight - 216), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         dialog.SecondaryButtonText = localization.Text("Remove");
         seconds.ValueChanged += (_, _) => dialog.IsPrimaryButtonEnabled = ValidSeconds(seconds, 1);
         var error = Text("");
@@ -323,7 +346,10 @@ public sealed partial class MainWindow
             var steps = flow.Steps.ToList();
             steps.RemoveAt(index);
             if (result == ContentDialogResult.Primary)
-                steps.Insert(position, step with { Seconds = ReadSeconds(seconds), Note = note.Text, Transition = transitions[transition.SelectedIndex] });
+                steps.Insert(position, step with {
+                    Seconds = ReadSeconds(seconds), Note = note.Text, Transition = transitions[transition.SelectedIndex],
+                    Cards = new WorkflowStepCards(chapter.Text, description.Text, compareA.Text, compareB.Text)
+                });
             if (await SaveWorkflowAsync(flow with { Steps = steps.ToArray() })) break;
             error.Text = workflowMessage.Text;
         }

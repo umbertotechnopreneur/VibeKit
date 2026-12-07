@@ -20,6 +20,7 @@
 using HelpMe.Services;
 using HelpMe.Views;
 using Spectre.Console;
+using CommandDecision = HelpMe.Views.CommandAuthorizationView.CommandDecision;
 
 namespace HelpMe.Tests;
 
@@ -35,7 +36,7 @@ public sealed class CommandCountdownViewTests
     {
         var clock = new AdvancingTimeProvider();
         var view = CreateView([], clock);
-        Assert.True(await view.WaitAsync(default));
+        Assert.Equal(CommandDecision.Execute, await view.WaitAsync(default));
         Assert.True(clock.Timestamp >= 6_000);
     }
 
@@ -48,7 +49,7 @@ public sealed class CommandCountdownViewTests
     {
         var clock = new AdvancingTimeProvider();
         var view = CreateView([new ConsoleKeyInfo('\0', key, false, false, control)], clock);
-        Assert.Equal(expected, await view.WaitAsync(default));
+        Assert.Equal(expected ? CommandDecision.Execute : CommandDecision.Cancel, await view.WaitAsync(default));
         Assert.Equal(1_000, clock.Timestamp);
     }
 
@@ -58,7 +59,7 @@ public sealed class CommandCountdownViewTests
     {
         var view = CreateView([new ConsoleKeyInfo('x', ConsoleKey.X, false, false, false),
             new ConsoleKeyInfo('\0', ConsoleKey.Escape, false, false, false)], new AdvancingTimeProvider());
-        Assert.False(await view.WaitAsync(default));
+        Assert.Equal(CommandDecision.Cancel, await view.WaitAsync(default));
     }
 
     /// <summary>Checks that copying cancels the countdown and Ctrl+C never triggers the copy callback.</summary>
@@ -70,25 +71,32 @@ public sealed class CommandCountdownViewTests
     {
         var clock = new AdvancingTimeProvider();
         var view = CreateView([new ConsoleKeyInfo('c', ConsoleKey.C, false, false, control)], clock);
-        var copyRequested = false;
-
-        var authorized = await view.WaitAsync(default, () => copyRequested = true);
-
-        Assert.False(authorized);
-        Assert.Equal(!control, copyRequested);
+        var decision = await view.WaitAsync(default);
+        Assert.Equal(control ? CommandDecision.Cancel : CommandDecision.CopyAndExit, decision);
         Assert.Equal(1_000, clock.Timestamp);
     }
 
-    /// <summary>Lets successful copy-and-exit leave the countdown before it can approve execution.</summary>
+    /// <summary>Stops the countdown before editing so it cannot approve the original command.</summary>
     [Fact]
-    public async Task Countdown_CopyAndExit_PropagatesGracefulExitBeforeDeadline()
+    public async Task Countdown_Edit_StopsBeforeDeadline()
     {
         var clock = new AdvancingTimeProvider();
-        var view = CreateView([new ConsoleKeyInfo('c', ConsoleKey.C, false, false, false)], clock);
+        var view = CreateView([new ConsoleKeyInfo('e', ConsoleKey.E, false, false, false)], clock);
 
-        await Assert.ThrowsAsync<HelpMe.Models.ApplicationExitRequestedException>(() =>
-            view.WaitAsync(default, () => throw new HelpMe.Models.ApplicationExitRequestedException()));
+        Assert.Equal(CommandDecision.Edit, await view.WaitAsync(default, allowEdit: true));
 
+        Assert.Equal(1_000, clock.Timestamp);
+    }
+
+    /// <summary>Explanation and terminal handoff both stop the timer without approving the command.</summary>
+    [Theory]
+    [InlineData('?', ConsoleKey.Oem2)]
+    [InlineData('t', ConsoleKey.T)]
+    public async Task OfflineScenario_ReviewShortcut_StopsCountdown(char character, ConsoleKey key)
+    {
+        var clock = new AdvancingTimeProvider();
+        var view = CreateView([new ConsoleKeyInfo(character, key, false, false, false)], clock);
+        Assert.Equal(character == '?' ? CommandDecision.Explain : CommandDecision.Terminal, await view.WaitAsync(default, allowEdit: true));
         Assert.Equal(1_000, clock.Timestamp);
     }
 

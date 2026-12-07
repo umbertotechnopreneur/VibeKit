@@ -195,19 +195,26 @@ internal static partial class UiTextCatalog
             Spanish: "Configuración cancelada; no se guardaron cambios.",
             Vietnamese: "Đã hủy thiết lập; không lưu thay đổi."));
         entries.Add("Setup.CommandReview", new(
-            English: "Use optional AI review before command authorization?",
-            Italian: "Usare la revisione AI opzionale prima di autorizzare i comandi?",
-            French: "Utiliser l'analyse IA facultative avant d'autoriser les commandes ?",
-            German: "Optionale KI-Prüfung vor der Befehlsfreigabe verwenden?",
-            Spanish: "¿Usar la revisión de IA opcional antes de autorizar comandos?",
-            Vietnamese: "Dùng đánh giá AI tùy chọn trước khi cấp quyền chạy lệnh?"));
+            English: "AI review before confirmation",
+            Italian: "Parere AI prima della conferma",
+            French: "Avis IA avant confirmation",
+            German: "KI-Prüfung vor Bestätigung",
+            Spanish: "Revisión de IA al confirmar",
+            Vietnamese: "AI kiểm tra trước khi xác nhận"));
         entries.Add("Setup.CommandTimeout", new(
-            English: "Silence reminder after (seconds)",
-            Italian: "Avviso senza nuovo output dopo (secondi)",
-            French: "Rappel sans nouvelle sortie après (secondes)",
-            German: "Hinweis ohne neue Ausgabe nach (Sekunden)",
-            Spanish: "Aviso sin nueva salida tras (segundos)",
-            Vietnamese: "Nhắc khi không có đầu ra mới sau (giây)"));
+            English: "No-output reminder (s)",
+            Italian: "Avviso se manca output (s)",
+            French: "Rappel sans sortie (s)",
+            German: "Hinweis bei Ausgabepause (s)",
+            Spanish: "Aviso si no hay salida (s)",
+            Vietnamese: "Nhắc khi không có đầu ra (s)"));
+        entries.Add("Setup.CommandTimeoutHelp", new(
+            English: "Show a reminder while the command produces no output. Enter {0}–{1} seconds.",
+            Italian: "Mostra un avviso mentre il comando non produce output. Scegli da {0} a {1} secondi.",
+            French: "Affiche un rappel tant que la commande ne produit aucune sortie. Saisissez de {0} à {1} secondes.",
+            German: "Zeigt einen Hinweis, während der Befehl keine Ausgabe liefert. Gib {0} bis {1} Sekunden ein.",
+            Spanish: "Muestra un aviso mientras el comando no produce salida. Introduce entre {0} y {1} segundos.",
+            Vietnamese: "Nhắc khi lệnh chưa có đầu ra mới. Nhập từ {0} đến {1} giây."));
         entries.Add("Setup.ScriptLanguage", new(
             English: "Preferred script language",
             Italian: "Linguaggio script preferito",

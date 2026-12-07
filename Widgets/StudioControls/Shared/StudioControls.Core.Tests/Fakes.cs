@@ -9,6 +9,7 @@ internal sealed class FakeTransport : IObsTransport
     public int Aborts { get; private set; }
     public int Connects { get; private set; }
     public bool Authentication { get; set; }
+    public Action? Identified { get; init; }
     public bool FailCleanup { get; set; }
     public int Disposals { get; private set; }
     public string? HelloOverride { get; set; }
@@ -28,7 +29,11 @@ internal sealed class FakeTransport : IObsTransport
     {
         JsonElement json = JsonSerializer.Deserialize<JsonElement>(message);
         Sent.Add(json);
-        if (json.GetProperty("op").GetInt32() == 1) Push("{\"op\":2,\"d\":{\"negotiatedRpcVersion\":1}}");
+        if (json.GetProperty("op").GetInt32() == 1)
+        {
+            Push("{\"op\":2,\"d\":{\"negotiatedRpcVersion\":1}}");
+            Identified?.Invoke();
+        }
         else if (OnRequest is not null) await OnRequest(json, cancellationToken);
         else Reply(json, new { });
     }
@@ -60,6 +65,7 @@ internal sealed class FakeTransport : IObsTransport
 
 internal sealed class FakeObs : IObsClient
 {
+    public long RecordingEpoch { get; set; }
     public long ConnectionGeneration { get; set; } = 1;
     public List<(string Type, JsonElement Data)> Requests { get; } = [];
     public Func<string, JsonElement, JsonElement?>? Handle { get; set; }

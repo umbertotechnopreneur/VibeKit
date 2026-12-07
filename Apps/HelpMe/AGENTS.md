@@ -4,6 +4,12 @@
 
 # HelpMe repository instructions
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 These instructions apply to every change in this repository.
 
 ## Product writing and author voice
@@ -20,7 +26,7 @@ These instructions apply to every change in this repository.
 
 ## Distribution and build defaults
 
-- The commercial edition supports Windows 11 on x64 and ARM64 only. Distribute it only as MSIX.
+- Use MSI for direct Windows 11 installation. Keep Microsoft Store packaging separate. The Store workflow uses MSIX for Windows 11 on x64 and ARM64.
 - Linux distribution uses Debian packages for x64 and ARM64. Keep local Debug packages separate from CI Release packages and document native dependencies and tested limits. macOS is unsupported because the owner has no Mac for development or testing; contributors willing to maintain macOS support are welcome. Do not imply commercial Linux support or compatibility with every distribution.
 - When a build is explicitly requested, default to a local development/debug build using the Debug configuration. A generic build or release request does not authorize a Microsoft Store package. Produce a Store version only when the owner explicitly asks for one; never upload or publish it without explicit authorization.
 - Keep development/debug artifacts separate from Store release artifacts. These rules do not authorize running builds, changing release pipelines, creating tags, or publishing on their own.
@@ -52,14 +58,13 @@ These instructions apply to every change in this repository.
 - Every authorized local or CI build, test, packaging, installation, or artifact-download task includes cleanup of its own generated output. Apply this to Debug, Release, and Microsoft Store work, including failed attempts. This rule does not authorize starting builds or tests.
 - Use task-specific subdirectories under ignored `artifacts/` for temporary output. Before reusing a build directory, remove its obsolete transient contents while preserving pending deliverables. Do not run builds concurrently in the same checkout.
 - After the last use and before handoff, run `dotnet clean` with the matching configuration, platform, runtime, and output paths, then remove task-owned intermediates that it leaves behind: `publish`, `payload`, `bin`, `obj`, temporary caches, scratch files, transport archives, disposable test profiles, and unnecessary logs. Clean task-owned temporary directories too; `dotnet clean` alone is not sufficient. Do not retain whole historical build/run directories.
-- Retain only the latest validated MSIX or Debian package for each requested channel and architecture, with matching checksums, minimal package metadata, and any small verification record needed for handoff. Preserve Store packages awaiting upload until the owner confirms upload, and preserve any explicitly requested reinstall/rollback package, backup, or unresolved failure evidence.
+- Retain only the latest validated MSI, MSIX, or Debian package for each requested channel and architecture, with matching checksums, minimal package metadata, and any small verification record needed for handoff. Preserve Store packages awaiting upload until the owner confirms upload, and preserve any explicitly requested reinstall/rollback package, backup, or unresolved failure evidence.
 - Remove superseded generated packages and run directories once their replacement is validated and they are no longer needed for pending delivery, reinstall, rollback, or diagnosis. After a confirmed upload, remove its local bundle unless the owner asks to retain it. Do not accumulate an indefinite archive of installers or full logs.
 - Before recursive removal or moving, resolve and verify every absolute target stays inside this repository's `artifacts/` or the exact temporary directory created by the task; do not follow links outside those roots. Use `pwsh -NoProfile` and literal-path filesystem operations. Never blindly wipe all of `artifacts/`, a shared/system temp directory, unrelated output, user data, backups, or shared SDK/NuGet caches.
 - Verify the cleanup result and report briefly what deliverables remain. If locks, permissions, or approval review prevent cleanup, identify the remaining paths and approximate size; do not claim the directory is clean.
 
 ## Context and token efficiency
 
-- Do not read more than five files for a task without explicit user approval. If additional context is needed, ask first; this limit prevents whole-repository reading.
 - Warn the user before an operation that could theoretically consume a large number of tokens, including broad repository reads, unbounded searches, or large output dumps.
 
 - Read only task-relevant files and documentation sections; expand scope when dependencies or uncertainty require it.
@@ -104,10 +109,11 @@ These instructions apply to every change in this repository.
 - Do not use cards, boxed panels, or decorative enclosing frames unless the user explicitly requests them for that surface. Use open layouts with headings, grids, spacing, and separators instead.
 - Use Spectre.Console layout primitives purposefully (for example grids, rules, and selection prompts) to convey hierarchy; do not reduce command, help, or status surfaces to undifferentiated text walls.
 - Arrange form fields in two columns with right-aligned label text and left-aligned value text, followed by one blank row. Keep action bars and shortcut hints unboxed, with a single separator before the actions; use semantic button colors and a visible focus marker.
+- Align trailing colons in every group of label-value rows, including compact summaries and narrow layouts. Measure visible terminal cells and use stable-width icons in aligned labels. Check the alignment across locales and when emoji are disabled.
 
 ## Working practices
 
-- Read `AGENTS.md` before editing. Keep repository-wide rules here; `.github/copilot-instructions.md` links here and does not need a separate read. Branches and worktrees require explicit owner authorization.
+- Read `AGENTS.md` before editing. Keep repository-wide rules here. Branches and worktrees require explicit owner authorization.
 - When creating a pull request, assign it to `umbertotechnopreneur` and add the existing repository labels that match its final scope.
 - Use PowerShell 7 as `pwsh -NoProfile` for Windows automation.
 - Use `apply_patch` for deliberate tracked-file edits and avoid broad formatting churn.

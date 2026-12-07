@@ -118,7 +118,7 @@ def package_deb(options):
 
     parser = argparse.ArgumentParser(prog='ulanzi.py deb', description=package_deb.__doc__)
     parser.add_argument('--binary', type=Path, help='Native release executable built from the current source')
-    parser.add_argument('--output', type=Path, default=CACHE / 'dist')
+    parser.add_argument('--output', type=Path, default=ROOT / 'artifacts')
     args = parser.parse_args(options)
     if platform.system() != 'Linux':
         raise RuntimeError('Debian packaging needs a native Debian/Ubuntu build host.')
@@ -136,6 +136,8 @@ def package_deb(options):
     if len(header) != 20 or header[:6] != b'\x7fELF\x02\x01' or struct.unpack('<H', header[18:20])[0] != machine:
         raise RuntimeError('The executable must be a native 64-bit Linux ELF for this package architecture.')
     version = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+    if args.output.is_symlink():
+        raise RuntimeError(f'Refusing a linked package directory: {args.output}')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     destination = output / f'ulanzi-dock-vibeware_{version}_{arch}.deb'
@@ -259,6 +261,7 @@ fi
                             if line.startswith('shlibs:Depends='))
         # These desktop backends are loaded dynamically and are invisible to ELF dependency scanning.
         dependencies += ', systemd, wireplumber, libglib2.0-bin, gnome-control-center, gnome-characters, xdg-desktop-portal-gnome, udev, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0'
+        dependencies += ', curl'
         size = (sum(path.stat().st_size for path in (tree / 'usr').rglob('*') if path.is_file()) + 1023) // 1024
         write('DEBIAN/control', f'''Package: ulanzi-dock-vibeware
 Version: {version}
@@ -281,23 +284,68 @@ Description: UlanziDeck controller and configurator for the Ulanzi D200H
                 directory.chmod(0o755 if executable else 0o644)
         pending = staging / destination.name
         run(['dpkg-deb', '--root-owner-group', '--build', tree, pending])
-        # Publish a complete file atomically; never replace another run's package.
-        with tempfile.NamedTemporaryFile(dir=output, prefix='.deb-', delete=False) as stream:
-            publication = Path(stream.name)
-            with pending.open('rb') as source:
-                shutil.copyfileobj(source, stream)
+        publish_debian_package(pending, destination, arch)
+    print(f'Package ready: {destination}')
+
+
+def publish_debian_package(pending: Path, destination: Path, architecture: str):
+    import fcntl
+
+    output = destination.parent
+    version_pattern = r'(?P<version>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?P<channel>[0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?'
+    package_pattern = re.compile(rf'ulanzi-dock-vibeware_{version_pattern}_{architecture}\.deb')
+
+    def release_key(match):
+        version = tuple(int(part) for part in match['version'].split('.'))
+        channel = re.fullmatch(r'(.*?)(?:\.([0-9]+))?', match['channel'] or 'stable')
+        return (*version, int(channel[2] or 0)), (channel[1] or 'stable').lower()
+
+    current = package_pattern.fullmatch(destination.name)
+    if current is None:
+        raise RuntimeError(f'Unsupported package version: {destination.name}')
+    version, channel = release_key(current)
+    with tempfile.TemporaryDirectory(dir=output, prefix='.deb-') as staging:
+        candidate = Path(staging) / destination.name
+        with pending.open('rb') as source, candidate.open('wb') as stream:
+            shutil.copyfileobj(source, stream)
             stream.flush()
             os.fsync(stream.fileno())
-        try:
-            publication.chmod(0o644)
-            os.link(publication, destination)
-        finally:
-            publication.unlink()
-        with destination.open('rb') as stream:
+        candidate.chmod(0o644)
+        with candidate.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        with destination.with_suffix('.deb.sha256').open('x', encoding='ascii') as stream:
+        checksum = candidate.with_suffix('.deb.sha256')
+        with checksum.open('x', encoding='ascii') as stream:
             stream.write(f'{digest}  {destination.name}\n')
-    print(f'Package ready: {destination}')
+            stream.flush()
+            os.fsync(stream.fileno())
+
+        directory = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            superseded = []
+            for path in output.iterdir():
+                match = package_pattern.fullmatch(path.name)
+                if match is None or path.is_symlink() or not path.is_file():
+                    continue
+                previous_version, previous_channel = release_key(match)
+                if previous_channel != channel or path == destination:
+                    continue
+                if previous_version > version:
+                    raise RuntimeError(f'Newer {channel} package already exists: {path.name}')
+                superseded.append(path)
+            os.link(candidate, destination)
+            try:
+                os.link(checksum, destination.with_suffix('.deb.sha256'))
+            except OSError:
+                destination.unlink()
+                raise
+            for path in superseded:
+                path.unlink()
+                old_checksum = path.with_suffix('.deb.sha256')
+                if not old_checksum.is_symlink() and old_checksum.is_file():
+                    old_checksum.unlink()
+        finally:
+            os.close(directory)
 
 
 def offline_build_env():

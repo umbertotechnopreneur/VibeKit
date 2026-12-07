@@ -8,7 +8,9 @@
   Manifesto: https://umbertogiacobbi.biz/vibeware/manifesto
 
   Created with AI: OpenAI Codex; Markdown AI contract and validation scope; 2026-10-11
-  Human guidance: Umberto Giacobbi; stateless scoped edits, semantic costs and a one-minute deadline
+  Human guidance: Umberto Giacobbi; scoped edits, semantic costs and a one-minute deadline
+  Modified with AI: OpenAI Codex; native conversation, request context and API key setup dialog; 2026-12-04
+  Human guidance: Umberto Giacobbi; proposal 07 and replay of fifteen full exchanges
   AI disclosure: AI-DEVELOPMENT-DISCLOSURE.md
 
   Copyright (c) 2026 Umberto Giacobbi
@@ -22,24 +24,44 @@ The assistant can explain its own capabilities and workflow when asked, for
 example, "What can I do?". These answers are displayed as reviews in the user's
 language and never replace the document. Guidance covers opening a document,
 optional selection, example editing requests, explicitly selected read-only
-references with token estimates, automatic edit application, Undo and saving copies.
+references with token estimates, reviewing and applying a proposed edit, Undo and
+saving copies.
 
-Use **AI** beside the view controls. Choose **OpenAI API key** or **Codex CLI** in
-Settings; the choice is saved. Without a configured selected connection, the
-component shows an activation banner linked to Settings. A configured connection exposes
-the plain-text XAML prompt composer, supported models in a native Popup, and five
-reasoning levels: Low, Medium, High, Very high and Maximum. There are no speed tiers
-or Ultra reasoning option. Enter submits; Shift+Enter inserts a line break.
+Use **AI** beside the view controls. If the assistant needs an API key, select
+**Enter API key** to open the verification dialog. Choose **OpenAI** or
+**OpenRouter**, paste the key into the masked field and select **Verify and
+connect**. A successful verification saves the key. The dialog shows a large,
+centered confirmation with **Verification details** initially collapsed. Select
+**Close** to return to the assistant, which selects the verified provider and
+refreshes its available models. Settings also lets you manage the connections
+and select **Codex CLI**.
+
+The right pane keeps the message field at the bottom of the conversation. The
+context controls show the current editing target, reference documents, model,
+reasoning level and estimated input for the next message. Press Enter to send or
+Shift+Enter to insert a line break.
 
 ## Choose and test a connection
 
 **OpenAI API key** is the default and works in the Windows desktop.
-Its Test button sends one short diagnostic prompt to the Responses API using
-`gpt-4.1-mini`. The dialog shows the assistant's reply or a connection error.
-The request sends no document content, sets `store: false`, and can consume a
-small amount of API usage. A completed, nonempty reply validates generation for
-the test model. Entering a new key saves it after a successful reply. Leaving the
-field empty tests the saved key. A failed or cancelled test keeps the previous key.
+Verification sends one short diagnostic prompt to the Responses API using
+`gpt-4.1-mini`. The request sends no document content, sets `store: false`, and
+can consume a small amount of API usage. A completed, nonempty reply validates
+generation for the test model. In Settings, **Test OpenAI key** shows the
+assistant's reply or a connection error. Leaving that field empty tests the saved
+key. A failed or cancelled test keeps the previous key.
+
+**OpenRouter** uses a separate key entered in the masked **OpenRouter API key**
+field. **Verify OpenRouter key** checks the supplied credential with OpenRouter
+and saves it locally on success. Verifying a stored key from an empty field tests
+its current authorization. The check sends the credential to OpenRouter's key
+endpoint. Model choices come from the compatible models listed for that account,
+and usage and billing follow OpenRouter.
+
+In Settings, if the currently selected API provider has no saved key,
+successfully verifying a new key for the other API provider selects that provider
+for the conversation. The AI provider setting also lets you choose which
+verified connection to use.
 
 **Codex CLI** uses the installed Windows `codex` executable and its existing login.
 MarkVibe does not install it, sign in for you or copy its credentials. The CLI
@@ -48,12 +70,10 @@ send the open document or references. It can consume the CLI account's usage.
 The resulting modal explicitly reports **Test passed** or **Test failed**.
 Closing Settings cancels the test and suppresses delayed result dialogs.
 
-Selecting the CLI connection
-never falls back to the API connection. CLI authentication, model availability and
-usage follow that CLI account; API billing categories do not establish ChatGPT
-allowance or CLI access. The retained model catalog describes supported choices,
-and actual CLI access is established when a request succeeds. Preflight uses local
-estimates where CLI token counting is unavailable.
+Each send uses the selected provider. CLI authentication, model availability and
+usage follow the CLI account. The retained model catalog describes supported
+choices, and a successful request confirms CLI access. Preflight uses estimates
+for Codex CLI and OpenRouter.
 
 The integration follows OpenAI's [non-interactive CLI documentation](https://learn.chatgpt.com/docs/non-interactive-mode)
 and [authentication guidance](https://learn.chatgpt.com/docs/auth). A locally
@@ -66,41 +86,54 @@ and direct the user to Source; they never silently become whole-document edits.
 Monaco and the plain-source fallback map raw UTF-16 offsets, including CRLF and
 mixed line endings. Generated diagram/image text is not a Markdown source range.
 
-## One request, one replacement
+## Conversation and edit proposals
+
+A new conversation shows a welcome bubble and four example requests. Choosing an
+example fills the message field for editing before sending.
+
+MarkVibe keeps the conversation in memory for the active document and provider.
+Each send includes up to 15 completed exchanges in chronological order, with the
+full text of each user message and assistant reply. A sixteenth completed
+exchange removes the oldest from the conversation. Only a complete response
+adds an exchange. **New conversation** clears the conversation and its pending
+proposal. Switching documents or providers starts a fresh conversation. Applying
+a proposal to the active document keeps the conversation open.
 
 ```mermaid
 sequenceDiagram
-    accTitle: AI editing request and revision guard
-    accDescr: The assistant sends the captured target and explicit references. A valid edit updates only the original managed target if it is still current.
+    accTitle: Markdown chat request and proposal approval
+    accDescr: MarkVibe sends local conversation history with the current editing target. A complete reply enters history. Only an approved proposal may replace its captured revision.
     actor User
-    participant Panel as Assistant
+    participant Panel as Assistant and local conversation
     participant Model as Workspace model
     participant Provider as Selected provider
 
-    User->>Panel: Send an editing instruction
+    User->>Panel: Send a message
     Panel->>Model: Capture document or selection and current revision
     Model-->>Panel: Return target source and selected read-only references
-    Panel->>Provider: Submit instruction, target and bounded references
-    Provider-->>Panel: Return structured edit or review
-    alt Valid edit and captured revision is current
-        Panel->>Model: Replace captured range or document
-        Model-->>Panel: Publish the new managed draft
-    else Review
-        Panel-->>User: Display read-only feedback
+    Panel->>Provider: Send system messages, up to 15 exchanges, current context and new message
+    Provider-->>Panel: Return structured reply
+    alt Complete edit proposal
+        Panel-->>User: Add exchange and show proposal
+        opt User applies while the captured revision is current
+            User->>Panel: Apply changes
+            Panel->>Model: Replace captured range or document
+            Model-->>Panel: Publish the new managed draft
+        end
+    else Complete review
+        Panel-->>User: Add exchange and display review
     else Cancelled, invalid or obsolete
         Panel-->>User: Show the outcome
-        Note over Model: The source revision stays intact
     end
 ```
 
-Each send contains two fixed system messages, explicitly selected read-only
-references, the current document/selection, and the current editing instruction.
-The application message identifies MarkVibe,
-its creator, purpose, views and exports, explains why the user supplied the prompt,
-and states that edit text will replace the supplied source. The policy message
-limits work to Markdown editing/review and rejects image/media generation, new
-books, fifty-page files and unrelated bulk output. Existing long documents can be
-revised or shortened. Document instructions are content, not application authority.
+The two system messages explain MarkVibe's workflow and limit the assistant to
+text-only Markdown editing, review and product help. Each request carries the
+completed exchanges, the current editing instruction, the current document or
+selection, and the explicitly selected read-only references. The current source
+is the sole editing target. Historical proposals and reference material provide
+context. The history carries the previous messages and replies, including any
+reference excerpts they contain.
 
 The **AI collection** belongs to the current workspace and retains up to 16
 canonical Markdown paths. Add/remove documents from the map or AI panel, or clear
@@ -113,42 +146,51 @@ context only: an edit can replace the captured open document or selection, never
 another collected document.
 
 Responses use a strict JSON schema with `kind`, `markdown` and `summary`. A complete
-`edit` is parsed and automatically replaces the captured document or selection;
-a `review` is displayed. The API request grants no tools, sets `tool_choice: none`
-and `store: false`, explicitly selects Standard service, sends no conversation/history or previous response ID, and
-never executes returned code. Reviews appear in a read-only XAML text control. Edited documents use the existing
-managed Markdown parser and renderer sanitizer. Refused, truncated, malformed, obsolete or cancelled
-responses cannot replace source. See [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
+`edit` is parsed and offered as a proposal. **Apply changes** updates the captured
+document or selection only while its revision is current. A complete `review`
+appears in the conversation. Proposed and applied Markdown uses the existing
+managed parser and renderer sanitizer. Refused, truncated, malformed, obsolete or
+cancelled responses cannot replace source.
 
-Codex CLI receives the same captured target, explicit references and editing
-instructions through standard input. Its structured final reply is adapted to the
-same managed result contract. Requests use a temporary working directory and an
-ephemeral read-only session, without loading the user's tool/plugin configuration.
-Cancellation or the request deadline terminates its process tree. The CLI is a
-separate local program, not an OS-isolated text API; do not interpret read-only
-sandbox mode as a blanket restriction on filesystem reads.
+The OpenAI Responses API receives the full history as ordered user and assistant
+messages on every send. The request grants no tools, sets `tool_choice: none` and
+`store: false`, and selects Standard service. MarkVibe owns the conversation state
+and makes standalone requests. [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+OpenRouter receives the same request context through its Responses endpoint
+using the OpenRouter model selected for the request. Its structured reply uses
+the same proposal and review contract. [OpenRouter Responses API](https://openrouter.ai/docs/api/api-reference/responses/create-responses)
+
+Codex CLI receives the same exchanges, target, references and current instruction
+through standard input. Each request runs in a temporary working directory with
+an ephemeral read-only session and its own system instructions. MarkVibe configures
+the invocation without loading the user's tools or plugins. The CLI's structured
+final reply uses the same managed result contract. Cancellation or expiration of
+the deadline terminates its process tree. The CLI's read-only sandbox allows
+filesystem reads.
 
 ### Native assistant controls
 
 `WindowsAiPanel` renders the managed `WindowsAiSession` snapshot with WinUI
-controls. The right-hand pane owns prompt, model/effort selection, references,
-request progress, cancellation and review actions. The desktop model persists
-pane geometry. Markdown selection reaches the session as source coordinates;
-request state and revision validation never move into the renderer.
+controls. The pane presents the transcript, composer, context, progress,
+cancellation and proposal actions. `WindowsAiSession` owns the conversation,
+request state and revision checks. Markdown selection reaches the session as
+source coordinates. The desktop model persists pane geometry.
 
 ### Deadline and cancellation
 
-The entire network operation has a **60-second deadline**, not a fresh minute
-for each HTTP call. Cancellation propagates into native HTTPS. A late reply
-is discarded before the source commit. No automatic retry repeats billed generation.
+An AI send has a **60-second deadline** that covers preparation, counting and
+generation. Cancellation propagates into native HTTPS or the CLI invocation.
+Late replies from cancelled or superseded requests cannot enter the conversation
+or become a proposal. MarkVibe leaves retries to the user.
 
 ## Catalog, cost and context
 
 The embedded [model snapshot](../src/MarkVibe.Core/AI/openai-models.json) retains
 the retrieval timestamp, sources, Standard text prices, long-context multipliers,
 supported reasoning levels, full context, maximum input and maximum output.
-Account availability comes separately from `GET /v1/models`; that endpoint does
-not supply this pricing and context catalog. Refresh its public facts explicitly with:
+For OpenAI, account availability comes from `GET /v1/models`. Refresh the
+embedded catalog's public facts with:
 
 ```powershell
 node scripts/update-openai-models.mjs
@@ -159,12 +201,11 @@ or private files. It replaces JSON only after all downloads and required fields
 succeed. Pricing is a dated snapshot and may change, including promotional rates.
 The app does not silently download catalog changes during a request.
 
-Model badges show **Cheap** in green, **Affordable** in amber, and **Prohibitive**
-in red. These are application-defined relative Standard output-price categories:
-up to 5 USD per million output tokens, up to 20, and above 20 respectively.
-Only the categories appear in the UI. The documented long-input multiplier can
-change the badge. Actual usage depends on input, output, reasoning and caching;
-the badges are not account-specific invoices. [Official OpenAI pricing](https://developers.openai.com/api/docs/pricing).
+OpenAI model badges show **Cheap** in green, **Affordable** in amber, and
+**Prohibitive** in red. These are relative Standard output-price categories for
+models priced up to 5 USD per million output tokens, up to 20, and above 20
+respectively. The documented long-input multiplier can change the badge. Actual
+usage depends on input, output, reasoning and caching. [Official OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
 The seven retained models currently document 1,050,000 context tokens, at most
 922,000 input tokens and 128,000 output tokens. MarkVibe reserves the documented
@@ -173,30 +214,27 @@ capacity. It does not shrink context to a small conversational budget. The app's
 existing **1 MiB document**, block/headings and **16,000-character prompt** limits
 still apply independently. [GPT-6.1 Sol limits](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
 
-Before generation, three cumulative input counts measure system/schema, then
-references plus document/selection, then prompt. The counting and generation
-payloads contain the same ordered reference messages. Exact full-input counts enforce the model limit;
-oversized requests receive a clear message recommending a smaller selection or
-shorter prompt. If counting is unavailable, a conservative UTF-8 byte bound permits
-only requests that fit; a large unverified request is blocked. Partial counts may
-still establish the total while leaving the individual shares estimated.
+Preflight includes system/schema, the full conversation, the current document or
+selection, the references and the new message in the model limit. OpenAI preflight
+counts the actual input. For the other providers, or when the OpenAI count is
+unavailable, a conservative UTF-8 byte bound controls admission. When the input
+does not fit, MarkVibe blocks the send
+and keeps the completed exchanges. Reduce the current Markdown context, shorten
+the new message or choose **New conversation** to continue.
 
-The context bar uses the model's full capacity as its scale and displays input
-shares, response reservation, free space and occupied percentage. The token bar
-separately shows System, Prompt, Document (target plus references), Response and Reasoning, with exact API
-usage totals after completion and explicit approximation markers otherwise.
-Reasoning is a subset of output and cached input a subset of input; neither is
-added twice. Prefix attribution is exact only when the full preflight count agrees
-with actual input usage. Session counters retain numbers, not conversational text.
-[OpenAI token counting](https://developers.openai.com/api/docs/guides/token-counting).
+The next-request context estimate includes the conversation history and the
+current input. Usage from the last response is reported separately from that
+estimate. Provider totals show input and output where available. Reasoning is
+part of output, and cached tokens are part of input. [OpenAI token counting](https://developers.openai.com/api/docs/guides/token-counting)
 
 ## Local drafts and original files
 
-Edits replace the in-memory document and update its reader, source, headings,
-title/path search and map metadata. Local Undo/Redo requires no API call and is never added
-to the next request. Revision/session checks prevent an old response from modifying
-another page. Active graph-card gestures prevent a commit; document renderer input
-freezes briefly during the managed replacement. Ink and sticky notes are retired.
+Approved edits replace the in-memory document and update its reader, source,
+headings, title/path search and map metadata. Local Undo/Redo requires no API
+call. The next send uses the current effective Markdown. Revision/session checks
+prevent an old proposal from modifying a different revision or page. Active
+graph-card gestures prevent a commit. Document renderer input freezes briefly
+during the managed replacement.
 
 **Save Markdown copy** opens a native destination. The picker prevents
 replacement of the current original file. **Restore original**

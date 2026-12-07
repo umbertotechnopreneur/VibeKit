@@ -41,12 +41,12 @@ internal static partial class UiTextCatalog
             Spanish: "Activa por defecto para preguntas y chat. Requiere controles locales y de IA. Desactívala para confirmar cada comando; --direct la activa para una sesión.",
             Vietnamese: "Mặc định bật cho câu hỏi và trò chuyện. Cần kiểm tra rủi ro cục bộ và AI. Tắt để xác nhận từng lệnh; --direct bật lại cho một phiên."));
         entries.Add("Direct.RequireConfirmation", new(
-            English: "Require confirmation before executing commands",
-            Italian: "Richiedi conferma prima di eseguire i comandi",
-            French: "Demander confirmation avant d'exécuter les commandes",
-            German: "Bestätigung vor dem Ausführen von Befehlen verlangen",
-            Spanish: "Solicitar confirmación antes de ejecutar comandos",
-            Vietnamese: "Yêu cầu xác nhận trước khi chạy lệnh"));
+            English: "Confirm each command",
+            Italian: "Conferma ogni comando",
+            French: "Confirmer chaque commande",
+            German: "Jeden Befehl bestätigen",
+            Spanish: "Confirmar cada comando",
+            Vietnamese: "Xác nhận từng lệnh"));
         entries.Add("Direct.RequireConfirmationHelp", new(
             English: "When on, each eligible command asks for manual confirmation. Turn it off to use the five-second direct countdown; --direct overrides this setting for one session.",
             Italian: "Se attivo, ogni comando idoneo richiede una conferma manuale. Disattivalo per usare il countdown direct di cinque secondi; --direct lo sovrascrive per una sessione.",

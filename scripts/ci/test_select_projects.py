@@ -34,6 +34,8 @@ class ProjectSelectionTests(unittest.TestCase):
             self.assertEqual(select_paths([path]), list(NOSTALGIA))
         self.assertEqual(select_paths(["Widgets/Shared/WidgetTrayMenu.cs"]), [*NOSTALGIA, "studio-controls"])
         self.assertEqual(select_paths([".github/workflows/ci-native-effect.yml"]), ["crt-degauss", "retro-sound"])
+        for workflow in ("ci-nostalgia-suite.yml", "nostalgia-beta.yml"):
+            self.assertEqual(select_paths([".github/workflows/" + workflow]), list(NOSTALGIA))
         self.assertEqual(select_paths(["Widgets/Nostalgia/RetroTerminal/Windows/Renderer.cpp"]),
                          ["retro-terminal", "crt-degauss"])
         self.assertEqual(select_paths([".github/workflows/widget-releases.yml"]),

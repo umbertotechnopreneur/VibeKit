@@ -302,7 +302,7 @@ public sealed class SettingsFeatureWorkflowTests
                 warning((string)args[0]!);
                 return null;
             }
-            return method.Name is "RenderNotice" or "RenderSuccess"
+            return method.Name is "ApplyNerdFontPreference" or "RenderNotice" or "RenderSuccess"
                 ? null : throw new InvalidOperationException("Unexpected shell action: " + method.Name);
         });
         var settings = TestProxy.Create<ISettingsService>((method, args) => method.Name == "SaveAsync"

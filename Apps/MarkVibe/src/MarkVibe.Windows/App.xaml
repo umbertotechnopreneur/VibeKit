@@ -9,6 +9,8 @@
 
   Modified with AI: OpenAI Codex; attribution header added; 2026-10-11
   Human guidance: Umberto Giacobbi; repository readability rules and MIT licensing
+  Modified with AI: OpenAI Codex; theme-aware surfaces for the Focus rendering; 2026-12-03
+  Modified with AI: OpenAI Codex; visible Mica chrome and layered Acrylic recipes; 2026-12-04
   Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
 
   Copyright (c) 2026 Umberto Giacobbi
@@ -23,89 +25,10 @@ VBWR E -->
   <ResourceDictionary>
    <ResourceDictionary.MergedDictionaries>
     <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+    <ResourceDictionary Source="ms-appx:///Resources/Palette.xaml" />
+    <ResourceDictionary Source="ms-appx:///Resources/Typography.xaml" />
+    <ResourceDictionary Source="ms-appx:///Resources/Controls.xaml" />
    </ResourceDictionary.MergedDictionaries>
-   <ResourceDictionary.ThemeDictionaries>
-    <ResourceDictionary x:Key="Light">
-     <SolidColorBrush x:Key="WorkspaceGlassOverlayBrush" Color="#88FFFFFF" />
-     <LinearGradientBrush x:Key="WorkspaceToolbarTintBrush" StartPoint="0,0" EndPoint="1,1" Opacity="0.07">
-      <GradientStop Color="{ThemeResource SystemAccentColor}" Offset="0" />
-      <GradientStop Color="Transparent" Offset="1" />
-     </LinearGradientBrush>
-    </ResourceDictionary>
-    <ResourceDictionary x:Key="Dark">
-     <SolidColorBrush x:Key="WorkspaceGlassOverlayBrush" Color="#6C000000" />
-     <LinearGradientBrush x:Key="WorkspaceToolbarTintBrush" StartPoint="0,0" EndPoint="1,1" Opacity="0.12">
-      <GradientStop Color="{ThemeResource SystemAccentColor}" Offset="0" />
-      <GradientStop Color="Transparent" Offset="1" />
-     </LinearGradientBrush>
-    </ResourceDictionary>
-    <ResourceDictionary x:Key="HighContrast">
-     <SolidColorBrush x:Key="WorkspaceGlassOverlayBrush" Color="{ThemeResource SystemColorWindowColor}" />
-     <SolidColorBrush x:Key="WorkspaceToolbarTintBrush" Color="Transparent" />
-    </ResourceDictionary>
-   </ResourceDictionary.ThemeDictionaries>
-   <DataTemplate x:Key="FontPreviewTemplate">
-    <TextBlock Text="{Binding Label}" FontFamily="{Binding Family}" TextTrimming="CharacterEllipsis" />
-   </DataTemplate>
-   <Style x:Key="SettingsDescriptionStyle" TargetType="TextBlock">
-    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-   </Style>
-   <Style x:Key="AboutCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-    <Setter Property="MaxWidth" Value="120" />
-   </Style>
-   <Style x:Key="CommandMenuIconStyle" TargetType="FontIcon">
-    <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-   </Style>
-   <Style x:Key="MapPanelStyle" TargetType="Border">
-    <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" />
-    <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
-   </Style>
-   <Style x:Key="AcrylicMapPanelStyle" TargetType="Border" BasedOn="{StaticResource MapPanelStyle}">
-    <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
-   </Style>
-   <Style x:Key="MapInspectorStyle" TargetType="ScrollViewer">
-    <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" />
-   </Style>
-   <Style x:Key="AcrylicMapInspectorStyle" TargetType="ScrollViewer">
-    <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
-   </Style>
-   <!-- The transparent hit surface spans the pane boundary. Only interaction paints a rule. -->
-   <Style x:Key="PaneResizeGripStyle" TargetType="Thumb">
-    <Setter Property="Width" Value="6" />
-    <Setter Property="IsTabStop" Value="True" />
-    <Setter Property="UseSystemFocusVisuals" Value="True" />
-    <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-    <Setter Property="FocusVisualPrimaryThickness" Value="2,0,0,0" />
-    <Setter Property="FocusVisualSecondaryThickness" Value="0" />
-    <Setter Property="FocusVisualMargin" Value="-2,0" />
-    <Setter Property="Template">
-     <Setter.Value>
-      <ControlTemplate TargetType="Thumb">
-       <Grid Background="Transparent">
-        <VisualStateManager.VisualStateGroups>
-         <VisualStateGroup x:Name="CommonStates">
-          <VisualState x:Name="Normal" />
-          <VisualState x:Name="PointerOver">
-           <VisualState.Setters>
-            <Setter Target="Indicator.Opacity" Value="1" />
-           </VisualState.Setters>
-          </VisualState>
-          <VisualState x:Name="Pressed">
-           <VisualState.Setters>
-            <Setter Target="Indicator.Opacity" Value="1" />
-            <Setter Target="Indicator.Width" Value="2" />
-           </VisualState.Setters>
-          </VisualState>
-          <VisualState x:Name="Disabled" />
-         </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
-        <Border x:Name="Indicator" Width="1" HorizontalAlignment="Center" Opacity="0"
-                Background="{ThemeResource AccentFillColorDefaultBrush}" IsHitTestVisible="False" />
-       </Grid>
-      </ControlTemplate>
-     </Setter.Value>
-    </Setter>
-   </Style>
   </ResourceDictionary>
  </Application.Resources>
 </Application>

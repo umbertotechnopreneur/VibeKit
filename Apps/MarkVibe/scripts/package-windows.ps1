@@ -155,14 +155,105 @@ $namePrefix = "MarkVibe-$Version-$channel"
 $buildId = $namePrefix + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $artifactsRoot = Join-Path $artifactsDirectory $buildId
 $workRoot = Join-Path $artifactsDirectory ".work/$buildId"
+function Remove-MarkVibeGeneratedDirectory([string]$Directory) {
+    $root = Get-Item -LiteralPath $artifactsDirectory -Force
+    $target = Get-Item -LiteralPath $Directory -Force
+    $prefix = $root.FullName + [IO.Path]::DirectorySeparatorChar
+    if (-not $target.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Packaging cleanup escaped artifacts: $Directory"
+    }
+    for ($ancestor = $target; $ancestor -and $ancestor.FullName.Length -ge $root.FullName.Length; $ancestor = $ancestor.Parent) {
+        if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Packaging cleanup encountered a link: $($ancestor.FullName)"
+        }
+    }
+    if (@(Get-ChildItem -LiteralPath $target.FullName -Force -Recurse | Where-Object LinkType).Count) {
+        throw "Packaging cleanup encountered a link inside $Directory"
+    }
+    Remove-Item -LiteralPath $target.FullName -Recurse -Force
+}
+function Remove-SupersededMarkVibeDistributions {
+    $runs = foreach ($directory in Get-ChildItem -LiteralPath $artifactsDirectory -Directory -Filter "MarkVibe-*-$channel-*") {
+        if ($directory.Name -notmatch "^MarkVibe-(\d+\.\d+\.\d+\.\d+)-$channel-[a-f0-9]{8}$" -or $directory.LinkType) {
+            continue
+        }
+        $runVersion = [version]$Matches[1]
+        $infoPath = Join-Path $directory.FullName 'BUILD-INFO.json'
+        $sumsPath = Join-Path $directory.FullName 'SHA256SUMS.txt'
+        if (-not (Test-Path -LiteralPath $infoPath -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) {
+            continue
+        }
+        try {
+            $info = Get-Content -LiteralPath $infoPath -Raw | ConvertFrom-Json -AsHashtable
+            $formats = @($info.packageFormats)
+            $architecturesInRun = @($info.architectures)
+            if ($info.version -ne $runVersion.ToString() -or $info.configuration -ne $Configuration -or
+                $info.identityName -ne $IdentityName -or $info.publisher -ne $Publisher -or
+                $info.signed -isnot [bool] -or $info.signed -ne (-not $Unsigned) -or
+                $formats.Count -eq 0 -or @($formats | Where-Object { $_ -notin @('msi', 'msix', 'portable') }).Count -or
+                $architecturesInRun.Count -eq 0 -or @($architecturesInRun | Where-Object { $_ -notin @('x64', 'arm64') }).Count) {
+                continue
+            }
+            $expectedFiles = @("MarkVibe-$runVersion-$channel.msixbundle")
+            foreach ($architecture in $architecturesInRun) {
+                $name = "MarkVibe-$runVersion-$channel-win-$architecture"
+                $expectedFiles += "$name.msix"
+                if ('msi' -in $formats) { $expectedFiles += "$name.msi" }
+                if ('portable' -in $formats) { $expectedFiles += "$name-portable.zip" }
+            }
+            if (@($expectedFiles | Where-Object {
+                -not (Test-Path -LiteralPath (Join-Path $directory.FullName $_) -PathType Leaf)
+            }).Count) { continue }
+
+            $allowedFiles = $expectedFiles + @('BUILD-INFO.json', 'README.txt', 'SHA256SUMS.txt', 'Install-MarkVibe.ps1', 'MarkVibe-Development.cer')
+            if (@(Get-ChildItem -LiteralPath $directory.FullName -Force | Where-Object {
+                $_.PSIsContainer -or $_.LinkType -or $_.Name -notin $allowedFiles
+            }).Count) { continue }
+
+            $slots = foreach ($architecture in $architecturesInRun) {
+                foreach ($format in $formats) {
+                    "$architecture/$format"
+                }
+            }
+            [pscustomobject]@{ Path = $directory.FullName; Version = $runVersion; Slots = @($slots) }
+        }
+        catch {
+            Write-Warning "Could not read distribution metadata in $($directory.FullName): $($_.Exception.Message)"
+        }
+    }
+    $covered = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($run in $runs | Sort-Object Version -Descending) {
+        # Keep an entire distribution while it contains any current bundle, installer or ZIP.
+        # Its checksums and adjacent installation helper cover the full distribution.
+        $contributes = $false
+        foreach ($slot in $run.Slots) {
+            if ($covered.Add($slot)) { $contributes = $true }
+        }
+        if (-not $contributes -and $run.Path -ne $artifactsRoot -and $run.Version -lt $packageVersion) {
+            Remove-MarkVibeGeneratedDirectory $run.Path
+        }
+    }
+}
+
+$workCreated = $false
+$distributionCreated = $false
+$distributionReady = $false
 Push-Location -LiteralPath $repositoryRoot
 try {
     if ((Test-Path -LiteralPath $artifactsDirectory) -and
         ((Get-Item -LiteralPath $artifactsDirectory -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
         throw 'The build output root must not be a link.'
     }
+    if (Test-Path -LiteralPath (Split-Path -Parent $workRoot)) {
+        if ((Get-Item -LiteralPath (Split-Path -Parent $workRoot) -Force).LinkType) {
+            throw 'The packaging work directory must not be a link.'
+        }
+    }
     [System.IO.Directory]::CreateDirectory($artifactsRoot) | Out-Null
+    $distributionCreated = $true
     [System.IO.Directory]::CreateDirectory($workRoot) | Out-Null
+    $workCreated = $true
     # A pre-existing esbuild directory does not prove that the npm lock was restored.
     & (Join-Path $PSScriptRoot 'prepare-client.ps1') -DependenciesOnly
     Invoke-BuildTool 'dotnet' @(
@@ -401,10 +492,9 @@ run .\Install-MarkVibe.ps1 -TrustDevelopmentCertificate and open MarkVibe from S
 Use administrator PowerShell the first time this public certificate is trusted on the machine.
 Later builds signed with the same certificate install from a regular PowerShell session.
 
-MARKDOWN: installation offers to open Windows Default apps for .md and .markdown.
+MARKDOWN: MarkVibe offers to open Windows Default apps for .md and .markdown on first launch.
 Confirm MarkVibe there to make it the default; declining preserves existing defaults.
-Double-clicked MSIX/basic or quiet MSI installs offer this on first app launch instead.
-The MSIX helper supports -SkipFileAssociationPrompt for unattended installation.
+The MSIX helper can show the offer during setup. Use -SkipFileAssociationPrompt for unattended installation.
 The response is remembered across updates. Portable copies do not register file types.
 
 PORTABLE: choose the matching ZIP, extract everything to a writable folder,
@@ -428,9 +518,16 @@ https://umbertogiacobbi.biz/vibeware/manifesto
         (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $file.Name
     }
     Set-Content -LiteralPath (Join-Path $artifactsRoot 'SHA256SUMS.txt') -Value $hashes -Encoding utf8NoBOM
+    $distributionReady = $true
     $packageMetadata.version = $Version
     $packageMetadata | ConvertTo-Json | Set-Content -LiteralPath $versionFile -Encoding utf8NoBOM
+    Remove-SupersededMarkVibeDistributions
     Write-Host "Created $Version $Configuration $($Architectures -join '/') $($packageFormats -join ', ') files in $artifactsRoot. Tests were not run by packaging."
 } finally {
-    Pop-Location
+    try {
+        if ($workCreated) { Remove-MarkVibeGeneratedDirectory $workRoot }
+        if ($distributionCreated -and -not $distributionReady) { Remove-MarkVibeGeneratedDirectory $artifactsRoot }
+    } finally {
+        Pop-Location
+    }
 }

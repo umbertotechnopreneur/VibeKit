@@ -25,5 +25,5 @@ public enum FirstRunAction { Next, Back, Exit }
 public sealed record FirstRunInput<T>(FirstRunAction Action, T Value);
 
 /// <summary>Keeps the reviewed personal, learning, command, and skill choices together for onboarding.</summary>
-public sealed record FirstRunPreferences(string Name, bool Enabled, bool Capture,
+public sealed record FirstRunPreferences(string Name, string AssistantName, bool Enabled, bool Capture,
     bool ConfirmCommands, IReadOnlyList<string> EnabledSkills);

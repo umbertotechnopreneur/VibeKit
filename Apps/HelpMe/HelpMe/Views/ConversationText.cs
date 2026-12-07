@@ -30,7 +30,7 @@ internal static class ConversationText
 
     #region Fields
 
-    private const int MaximumWidth = 108;
+    internal const int MaximumWidth = 108;
 
     #endregion
 

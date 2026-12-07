@@ -16,21 +16,30 @@ cbuffer Parameters : register(b0)
     float4 VignetteColor; // straight RGB, enabled
 };
 
-float patchRandom(float n) { return frac(sin(n * 12.9898) * 43758.5453); }
+// Integer hashing keeps the geometry identical across frames and shader compilations.
+float patchRandom(uint n) {
+    n ^= n >> 16;
+    n *= 0x7feb352du;
+    n ^= n >> 15;
+    n *= 0x846ca68bu;
+    n ^= n >> 16;
+    return float(n & 0x00ffffffu) / 16777216.0;
+}
 float patchWeight(float2 uv, float seed, float side, float radiusScale, float amount) {
-    float along = lerp(0.2, 0.8, patchRandom(seed + 1.0));
-    float2 center = side < 1.0 ? float2(along, 0.02) : side < 2.0 ? float2(0.98, along) :
-        side < 3.0 ? float2(along, 0.98) : float2(0.02, along);
-    float2 radius = float2(0.18 + 0.22 * patchRandom(seed + 2.0),
-                           0.18 + 0.25 * patchRandom(seed + 3.0));
+    uint key = (uint)seed;
+    float along = lerp(0.3, 0.7, patchRandom(key + 1u));
+    float2 center = side < 1.0 ? float2(along, 0.25) : side < 2.0 ? float2(0.75, along) :
+        side < 3.0 ? float2(along, 0.75) : float2(0.25, along);
+    float2 radius = float2(0.18 + 0.22 * patchRandom(key + 2u),
+                           0.18 + 0.25 * patchRandom(key + 3u));
     float2 offset = (uv - center) / radius;
     float distanceSquared = dot(offset, offset);
     float2 direction = offset * rsqrt(max(distanceSquared, 0.000001));
-    float2 asymmetry = float2(patchRandom(seed + 5.0), patchRandom(seed + 6.0)) - 0.5;
-    float outline = 1.0 + 0.6 * dot(asymmetry, direction) +
-        (patchRandom(seed + 7.0) - 0.5) * direction.x * direction.y;
-    // The seed fixes the shape for the whole cycle. A Gaussian keeps its edges diffuse at every size.
-    float size = radiusScale * lerp(0.12, 1.0, sqrt(amount)) * outline;
+    float2 shape = float2(patchRandom(key + 5u), patchRandom(key + 6u)) - 0.5;
+    // Opposite directions share the same outline, keeping the visible center stable as it grows.
+    float outline = 1.0 + 0.4 * shape.x * (direction.x * direction.x - direction.y * direction.y) +
+        0.5 * shape.y * direction.x * direction.y;
+    float size = radiusScale * lerp(0.12, 1.0, amount) * outline;
     return amount * exp2(-4.0 * distanceSquared / (size * size));
 }
 
@@ -87,7 +96,7 @@ float4 PSMain(Vertex vertex) : SV_TARGET
     float radius = (preset == 2.0 || preset == 6.0) ? 1.25 : (preset == 3.0 ? 0.78 : 1.0);
     float peakOpacity = preset == 4.0 ? 0.22 : (preset >= 5.0 ? 0.50 : 0.35);
     float amount = saturate(Effect.x);
-    float greenSide = floor(patchRandom(seed) * 4.0);
+    float greenSide = floor(patchRandom((uint)seed) * 4.0);
     float redSide = fmod(greenSide + 2.0, 4.0);
     float greenWeight = peakOpacity * patchWeight(local, seed, greenSide, radius, amount);
     float redWeight = peakOpacity * patchWeight(local, seed + 19.0, redSide, radius, amount);

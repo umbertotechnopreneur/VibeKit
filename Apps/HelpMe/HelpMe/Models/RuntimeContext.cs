@@ -86,7 +86,7 @@ internal sealed record RuntimeContextPromptText(
         "it" => new(
             "Contesto runtime fornito da HelpMe. Consideralo autorevole; non dedurre dettagli non disponibili:",
             "- Sistema operativo: {0}",
-            "- Shell effettiva per i comandi approvati: {0}",
+            "- Shell per i comandi suggeriti: {0}",
             "- Interprete script preferito: {0} ({1})",
             "- Cartella di lavoro corrente (sanitizzata): {0}",
             "- Nome macchina: {0}",
@@ -96,7 +96,7 @@ internal sealed record RuntimeContextPromptText(
         "fr" => new(
             "Contexte d'exécution fourni par HelpMe. Considérez-le comme fiable ; n'inférez pas de détails indisponibles :",
             "- Système d'exploitation : {0}",
-            "- Interpréteur de commandes effectif pour les commandes approuvées : {0}",
+            "- Shell pour les commandes suggérées : {0}",
             "- Interpréteur de script préféré : {0} ({1})",
             "- Répertoire de travail actuel (nettoyé) : {0}",
             "- Nom de la machine : {0}",
@@ -106,7 +106,7 @@ internal sealed record RuntimeContextPromptText(
         "de" => new(
             "Von HelpMe bereitgestellter Laufzeitkontext. Behandle ihn als verlässlich und leite keine nicht verfügbaren Details ab:",
             "- Betriebssystem: {0}",
-            "- Tatsächliche Befehls-Shell für genehmigte Befehle: {0}",
+            "- Shell für vorgeschlagene Befehle: {0}",
             "- Bevorzugter Skriptinterpreter: {0} ({1})",
             "- Aktuelles Arbeitsverzeichnis (bereinigt): {0}",
             "- Computername: {0}",
@@ -116,7 +116,7 @@ internal sealed record RuntimeContextPromptText(
         "es" => new(
             "Contexto de ejecución proporcionado por HelpMe. Trátalo como fiable; no infieras detalles no disponibles:",
             "- Sistema operativo: {0}",
-            "- Shell efectiva para comandos aprobados: {0}",
+            "- Intérprete para los comandos sugeridos: {0}",
             "- Intérprete de scripts preferido: {0} ({1})",
             "- Directorio de trabajo actual (saneado): {0}",
             "- Nombre del equipo: {0}",
@@ -126,7 +126,7 @@ internal sealed record RuntimeContextPromptText(
         "vi" => new(
             "Ngữ cảnh thời gian chạy do HelpMe cung cấp. Hãy xem đây là thông tin đáng tin cậy; không suy diễn chi tiết không có sẵn:",
             "- Hệ điều hành: {0}",
-            "- Shell thực tế cho lệnh đã được phê duyệt: {0}",
+            "- Shell cho các lệnh gợi ý: {0}",
             "- Trình thông dịch script ưu tiên: {0} ({1})",
             "- Thư mục làm việc hiện tại (đã lọc): {0}",
             "- Tên máy: {0}",
@@ -136,7 +136,7 @@ internal sealed record RuntimeContextPromptText(
         _ => new(
             "Runtime context supplied by HelpMe. Treat it as authoritative; do not infer unavailable details:",
             "- Operating system: {0}",
-            "- Effective command shell for approved commands: {0}",
+            "- Shell for suggested commands: {0}",
             "- Preferred script interpreter: {0} ({1})",
             "- Current working directory (sanitized): {0}",
             "- Machine name: {0}",

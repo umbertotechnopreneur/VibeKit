@@ -6,8 +6,7 @@ public sealed partial class StudioLiveModel
     public WorkflowProject? ActiveProject => Library is { } library
         ? library.Projects.FirstOrDefault(project => project.Id == library.ActiveProjectId) : null;
 
-    public Workflow? ActiveWorkflow => ActiveProject is { } project
-        ? project.Workflows.FirstOrDefault(flow => flow.Id == selectedWorkflowId) ?? project.Workflows.FirstOrDefault() : null;
+    public Workflow? ActiveWorkflow => ActiveProject?.ResolveWorkflow(selectedWorkflowId);
 
     public Workflow? SelectWorkflow(string? id)
     {

@@ -47,7 +47,8 @@ def main():
     add_installer_ui(
         root, payload=args.payload, executable=launcher, output=args.output,
         home_url='https://github.com/umbertotechnopreneur/VibeKit/tree/main/Apps/UlanziDeck',
-        logo=Path(__file__).resolve().parents[1] / 'assets/icons/ulanzi-dock.ico', runtime_type=None)
+        logo=Path(__file__).resolve().parents[1] / 'assets/icons/ulanzi-dock.ico',
+        runtime_type=None, show_completion=True)
     ET.indent(root)
     ET.ElementTree(root).write(args.output, encoding='utf-8', xml_declaration=True)
 

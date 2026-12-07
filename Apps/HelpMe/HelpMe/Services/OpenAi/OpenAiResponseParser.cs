@@ -42,7 +42,8 @@ internal static partial class OpenAiResponseParser
         long elapsedMilliseconds,
         string? providerRequestId,
         bool parseStructuredChatResponse = false,
-        bool parseGuideResponse = false)
+        bool parseGuideResponse = false,
+        bool checksGoal = false)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -59,12 +60,14 @@ internal static partial class OpenAiResponseParser
         var responseText = text.Trim();
         var suggestedCommands = Array.Empty<SuggestedCommand>();
         var guideTopics = Array.Empty<string>();
+        string? goalEvidence = null;
         if (parseStructuredChatResponse || parseGuideResponse)
         {
-            var chat = ParseChatResponse(responseText, statusCode, parseGuideResponse);
+            var chat = ParseChatResponse(responseText, statusCode, parseGuideResponse, checksGoal);
             responseText = chat.Markdown;
             suggestedCommands = chat.SuggestedCommands.ToArray();
             guideTopics = chat.GuideTopics.ToArray();
+            goalEvidence = chat.GoalEvidence;
         }
 
         var usage = root.TryGetProperty("usage", out var usageElement)
@@ -83,6 +86,7 @@ internal static partial class OpenAiResponseParser
             providerRequestId)
         {
             SuggestedCommands = suggestedCommands,
+            GoalEvidence = goalEvidence,
             GuideTopics = guideTopics
         };
     }
@@ -97,7 +101,7 @@ internal static partial class OpenAiResponseParser
     }
 
     /// <summary>Parses command suggestions only from the structured chat envelope and fails closed on invalid data.</summary>
-    internal static ChatResponseContent ParseChatResponse(string text, int statusCode, bool parseGuideResponse = false)
+    internal static ChatResponseContent ParseChatResponse(string text, int statusCode, bool parseGuideResponse = false, bool checksGoal = false)
     {
         try
         {
@@ -121,9 +125,16 @@ internal static partial class OpenAiResponseParser
             }
 
             var guideTopics = parseGuideResponse ? ParseGuideTopics(root) : [];
+            var evidence = checksGoal ? ReadOptionalString(root, "goal_evidence")?.Trim() : null;
+            if (checksGoal && (evidence is null || evidence.Length > 240 || ContainsControlCharacter(evidence)
+                || (evidence.Length > 0 && (guideTopics.Count > 0 || commands.GetArrayLength() > 0))))
+            {
+                throw new JsonException("Goal evidence must be a short, single-line result without another action.");
+            }
             if (parseGuideResponse)
             {
                 var expected = new HashSet<string>(["answer_markdown", "commands", "guide_topics"], StringComparer.Ordinal);
+                if (checksGoal) expected.Add("goal_evidence");
                 if (root.EnumerateObject().Any(property => !expected.Remove(property.Name)) || expected.Count != 0
                     || (guideTopics.Count > 0 && (markdown.Length > 0 || commands.GetArrayLength() > 0))
                     || (guideTopics.Count == 0 && markdown.Length == 0))
@@ -169,7 +180,7 @@ internal static partial class OpenAiResponseParser
                 parsed.Add(new SuggestedCommand(label, command));
             }
 
-            return new ChatResponseContent(markdown, parsed) { GuideTopics = guideTopics };
+            return new ChatResponseContent(markdown, parsed) { GuideTopics = guideTopics, GoalEvidence = evidence };
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
@@ -226,9 +237,10 @@ internal static partial class OpenAiResponseParser
             }
             var levelText = root.GetProperty("level").GetString() ?? string.Empty;
             var description = root.GetProperty("description_markdown").GetString();
-            if (string.IsNullOrWhiteSpace(description))
+            var explanation = root.GetProperty("explanation_markdown").GetString();
+            if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(explanation))
             {
-                throw new JsonException("Risk description is empty.");
+                throw new JsonException("The risk summary or command explanation is empty.");
             }
 
             var level = levelText.ToLowerInvariant() switch
@@ -239,7 +251,7 @@ internal static partial class OpenAiResponseParser
                 "critical" => CommandRiskLevel.Critical,
                 _ => throw new JsonException("Risk level is invalid.")
             };
-            return new CommandRiskAssessment(score, level, description.Trim(), true, null);
+            return new CommandRiskAssessment(score, level, description.Trim(), true, null) { ExplanationMarkdown = explanation.Trim() };
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -418,6 +430,8 @@ internal sealed record ChatResponseContent(string Markdown, IReadOnlyList<Sugges
     #region Properties
 
     public IReadOnlyList<string> GuideTopics { get; init; } = [];
+
+    public string? GoalEvidence { get; init; }
 
     #endregion
 }

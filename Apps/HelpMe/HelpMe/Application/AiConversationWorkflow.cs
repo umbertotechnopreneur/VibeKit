@@ -32,7 +32,7 @@ public interface IAiConversationWorkflow
 
     #region Methods
 
-    /// <summary>Answers one question and offers command actions or a continuation into chat.</summary>
+    /// <summary>Answers a question and continues the same session on an interactive terminal.</summary>
     Task RunQueryAsync(
         string query,
         AppSettings settings,
@@ -58,6 +58,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
     #region Fields
 
+    private const int RecentCommandLimit = 12;
     private static readonly JsonSerializerOptions MemoryJsonOptions = new()
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
@@ -139,7 +140,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
     #region Methods
 
-    /// <summary>Runs a single-turn session and offers a safe continuation into chat after the model response.</summary>
+    /// <summary>Opens a query session and continues in chat when the input and output are interactive.</summary>
     /// <param name="query">The user's question.</param>
     /// <param name="settings">The active application settings.</param>
     /// <param name="renderQuery">Whether to display the user's question.</param>
@@ -177,7 +178,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             _audit, promptId, settings, new { invocation = promptId, executionMode }, AuditSessionOutcome.Failed, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (executionMode == CommandExecutionMode.Direct)
+            if (executionMode == CommandExecutionMode.Direct && settings.CommandShell != CommandShell.Cmd)
             {
                 _shell.RenderNotice(_text.Text("Direct.Active"));
             }
@@ -188,18 +189,17 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                 _chatView.RenderUser(query);
             }
 
-            var startChat = await SendAndOfferActionsAsync(
+            await SendAndOfferActionsAsync(
                 session.Id,
                 query,
                 memory,
                 settings,
-                offerChatContinuation: IsInteractive,
                 promptId,
                 cancellationToken,
                 classifyDisplayIntent: true,
                 captureObservation: promptId == "query-system").ConfigureAwait(false);
 
-            if (startChat)
+            if (promptId == "query-system" && _suggestionView.IsInteractive)
             {
                 _chatView.RenderIntro();
                 session.Outcome = await RunChatLoopAsync(session.Id, memory, settings, cancellationToken).ConfigureAwait(false);
@@ -239,7 +239,9 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         {
             _chatView.RenderIntro();
 
-            if (memory.ExecutionMode == CommandExecutionMode.Direct)
+            if (!CommandShellResolver.CanGenerate(settings.CommandShell))
+                _shell.RenderWarning(_text.Text("Shell.Choose"));
+            else if (memory.ExecutionMode == CommandExecutionMode.Direct && settings.CommandShell != CommandShell.Cmd)
             {
                 _shell.RenderNotice(_text.Text("Direct.Active"));
             }
@@ -280,6 +282,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         AppSettings settings,
         CancellationToken cancellationToken)
     {
+        // A continued query now uses the chat instructions, including its first prompt's context estimate.
+        memory.PromptId = "chat-system";
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -296,10 +300,59 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                 var promptStatus = await CreateSessionSnapshotAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
                 var input = _chatView.ReadMessage(settings.MaxMessageCharacters, settings.PreferredName, promptStatus).Trim();
 
+                if (input.Equals("/suspend", StringComparison.OrdinalIgnoreCase))
+                {
+                    var results = await ReadCommandHistoryAsync(sessionId, memory, cancellationToken).ConfigureAwait(false);
+                    var checkpoint = new ChatCheckpoint(memory.Memory.Snapshot().Messages, memory.Goal, settings.CommandShell,
+                        settings.WorkingDirectory, results);
+                    await _audit.AppendSessionEventAsync(sessionId, "chat_suspended", checkpoint, cancellationToken).ConfigureAwait(false);
+                    _shell.RenderSuccess(_text.Text("Chat.Suspended"));
+                    return AuditSessionOutcome.Paused;
+                }
+
+                if (input.Equals("/resume", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings = await ResumeChatAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (input.Equals("/results", StringComparison.OrdinalIgnoreCase) || input.StartsWith("/results ", StringComparison.OrdinalIgnoreCase))
+                {
+                    var results = await ReadCommandHistoryAsync(sessionId, memory, cancellationToken).ConfigureAwait(false);
+                    var selection = input[8..].Trim();
+                    if (selection.Length == 0)
+                        _chatView.RenderCommandHistory(results);
+                    else if (int.TryParse(selection, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var number) && number > 0 && number <= results.Count)
+                        _chatView.RenderCommandHistory(results, number);
+                    else
+                        _shell.RenderWarning(_text.Text("Chat.ResultsSelection"));
+                    continue;
+                }
+
+                if (input.Equals("/done", StringComparison.OrdinalIgnoreCase))
+                {
+                    _shell.RenderNotice(_text.Text(memory.Goal is null ? "Chat.GoalHelp" : "Chat.GoalDone"));
+                    memory.Goal = null;
+                    continue;
+                }
+
+                if (input.Equals("/goal", StringComparison.OrdinalIgnoreCase) || input.StartsWith("/goal ", StringComparison.OrdinalIgnoreCase))
+                {
+                    var goal = TerminalText.Safe(input[5..]).Replace('\n', ' ').Trim();
+                    if (goal.Length > 320)
+                    {
+                        _shell.RenderWarning(_text.Text("Chat.InputTooLong", 320));
+                        continue;
+                    }
+                    if (goal.Length != 0) memory.Goal = goal;
+                    if (memory.Goal is null) _shell.RenderNotice(_text.Text("Chat.GoalHelp"));
+                    else _chatView.RenderGoal(memory.Goal);
+                    continue;
+                }
+
                 if (input.Equals("/exit", StringComparison.OrdinalIgnoreCase))
                 {
-                    _shell.RenderMuted(_text.Text("Chat.Exit"));
-
                     return AuditSessionOutcome.Completed;
                 }
 
@@ -309,12 +362,38 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     continue;
                 }
 
+                if (ChatWorkingDirectory.TryReadRequest(input, out var path))
+                {
+                    if (!string.IsNullOrEmpty(path))
+                    {
+                        var selected = ChatWorkingDirectory.Resolve(path, settings.WorkingDirectory, settings.CommandShell);
+                        if (selected is null)
+                        {
+                            _shell.RenderWarning(_text.Text("Chat.DirectoryUnavailable", TerminalText.Safe(path)));
+                            continue;
+                        }
+                        settings = settings with { WorkingDirectory = selected };
+                    }
+                    _shell.RenderNotice(_text.Text("Chat.CurrentDirectory", TerminalText.Safe(settings.WorkingDirectory)));
+                    continue;
+                }
+
+                if (await HandleChatModeAsync(sessionId, input, memory, cancellationToken).ConfigureAwait(false)) continue;
+
+                if (TrySelectChatShell(input, settings, out var nextSettings))
+                {
+                    settings = nextSettings;
+                    memory.SessionShell = settings.CommandShell;
+                    continue;
+                }
+
                 if (input.Equals("/clear", StringComparison.OrdinalIgnoreCase))
                 {
                     memory.Memory.Clear();
+                    memory.LastFailure = null;
+                    memory.Goal = null;
                     memory.Guide = AppGuideContext.Empty;
                     memory.Envelope = new MemoryEnvelope(null, 0, 0);
-                    memory.SummaryRenderedSinceLastResult = false;
                     await _audit.AppendSessionEventAsync(sessionId, "memory_cleared", new { }, cancellationToken).ConfigureAwait(false);
                     _shell.RenderMuted(_text.Text("Chat.Cleared"));
                     continue;
@@ -339,33 +418,50 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     continue;
                 }
 
-                if (TryParseRunCommand(input, out var command))
+                if (!CommandShellResolver.CanGenerate(settings.CommandShell))
                 {
+                    _shell.RenderWarning(_text.Text("Shell.Choose"));
+                    continue;
+                }
+
+                var commandSettings = settings;
+                var retry = input.Equals("/retry", StringComparison.OrdinalIgnoreCase);
+                if (retry && memory.LastFailure is null)
+                {
+                    _shell.RenderNotice(_text.Text("Command.NoRetry"));
+                    continue;
+                }
+
+                if (TryParseRunCommand(input, out var command) || retry)
+                {
+                    if (retry && memory.LastFailure is { } failed)
+                    {
+                        commandSettings = settings with { CommandShell = failed.Shell, WorkingDirectory = failed.WorkingDirectory };
+                        _shell.RenderNotice(_text.Text("Command.RetryContext", CommandShellResolver.Describe(failed.Shell),
+                            TerminalText.Safe(failed.WorkingDirectory)));
+                        try
+                        {
+                            command = _chatView.EditCommand(failed.Command, Math.Max(settings.MaxMessageCharacters, failed.Command.Length));
+                        }
+                        catch (InteractiveFlowCanceledException) { continue; }
+                        if (string.IsNullOrWhiteSpace(command)) continue;
+                    }
+
                     if (command.Length == 0)
                     {
                         _shell.RenderError(_text.Text("Chat.RunRequired"));
                         continue;
                     }
 
-                    var commandFollowUp = await _commandWorkflow.RunAsync(
-                        sessionId,
-                        command,
-                        settings,
-                        cancellationToken,
-                        memory.ExecutionMode).ConfigureAwait(false);
-
-                    if (commandFollowUp is not null)
+                    if (commandSettings.CommandShell == CommandShell.Cmd)
                     {
-                        await SendAndOfferActionsAsync(
-                            sessionId,
-                            commandFollowUp,
-                            memory,
-                            settings,
-                            offerChatContinuation: false,
-                            "chat-system",
-                            cancellationToken,
-                            isToolOutput: true).ConfigureAwait(false);
+                        _shell.RenderNotice(_text.Text("Shell.CopyOnly"));
+                        continue;
                     }
+
+                    var response = await RunCommandTurnAsync(sessionId, command, memory, commandSettings, "chat-system", cancellationToken).ConfigureAwait(false);
+                    if (response is not null)
+                        await OfferSuggestedActionsAsync(sessionId, response, memory, commandSettings, "chat-system", cancellationToken).ConfigureAwait(false);
 
                     continue;
                 }
@@ -380,7 +476,6 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     input,
                     memory,
                     settings,
-                    offerChatContinuation: false,
                     "chat-system",
                     cancellationToken,
                     classifyDisplayIntent: true,
@@ -393,56 +488,86 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         }
     }
 
+    /// <summary>Reads a bounded window of observed results from the current and resumed parts of a conversation.</summary>
+    private async Task<IReadOnlyList<CommandExecutionResult>> ReadCommandHistoryAsync(
+        string sessionId, ConversationState memory, CancellationToken cancellationToken)
+    {
+        var current = await _database.GetChatResultsAsync(sessionId, RecentCommandLimit, cancellationToken).ConfigureAwait(false);
+        return memory.RestoredResults.Concat(current).TakeLast(RecentCommandLimit).ToArray();
+    }
+
+    /// <summary>Restores an explicit checkpoint into a fresh chat using the current authorization policy.</summary>
+    private async Task<AppSettings> ResumeChatAsync(string sessionId, ConversationState memory, AppSettings settings,
+        CancellationToken cancellationToken)
+    {
+        if (memory.HasRestored || memory.Memory.Snapshot().Messages.Count > 0 || memory.Goal is not null
+            || (await _database.GetChatResultsAsync(sessionId, 1, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            _shell.RenderWarning(_text.Text("Chat.ResumeFresh"));
+            return settings;
+        }
+
+        var checkpoint = await _database.GetLatestChatCheckpointAsync(cancellationToken).ConfigureAwait(false);
+        if (checkpoint is null)
+        {
+            _shell.RenderNotice(_text.Text("Chat.NoCheckpoint"));
+            return settings;
+        }
+
+        var restored = _memoryService.Create(settings);
+        foreach (var message in checkpoint.Messages)
+            restored.Add(message.Role, message.Content, message.IsToolOutput);
+
+        var directory = ChatWorkingDirectory.Resolve(checkpoint.WorkingDirectory, settings.WorkingDirectory, checkpoint.Shell);
+        if (directory is null)
+            _shell.RenderWarning(_text.Text("Chat.DirectoryUnavailable", TerminalText.Safe(checkpoint.WorkingDirectory)));
+
+        memory.Memory = restored;
+        memory.Goal = checkpoint.Goal;
+        memory.HasRestored = true;
+        memory.RestoredResults = checkpoint.Results;
+        memory.SessionShell = checkpoint.Shell;
+        _shell.RenderSuccess(_text.Text("Chat.Resumed", checkpoint.Results.Count));
+        if (memory.Goal is { } goal) _chatView.RenderGoal(goal);
+        return settings with { CommandShell = checkpoint.Shell, WorkingDirectory = directory ?? settings.WorkingDirectory };
+    }
+
     /// <summary>Sends one turn and offers its actions while retaining completed-turn cost if a follow-up fails.</summary>
-    private async Task<bool> SendAndOfferActionsAsync(
+    private async Task SendAndOfferActionsAsync(
         string sessionId,
         string userText,
         ConversationState memory,
         AppSettings settings,
-        bool offerChatContinuation,
         string promptId,
         CancellationToken cancellationToken,
         bool classifyDisplayIntent = false,
-        bool captureObservation = false,
-        bool isToolOutput = false)
+        bool captureObservation = false)
     {
         var response = await SendTurnAsync(
-            sessionId, userText, memory, settings, promptId, cancellationToken, classifyDisplayIntent, captureObservation,
-            isToolOutput).ConfigureAwait(false);
+            sessionId, userText, memory, settings, promptId, cancellationToken, classifyDisplayIntent, captureObservation).ConfigureAwait(false);
 
-        return await OfferSuggestedActionsAsync(
-            sessionId, response, memory, settings, offerChatContinuation, promptId, cancellationToken).ConfigureAwait(false);
+        await OfferSuggestedActionsAsync(
+            sessionId, response, memory, settings, promptId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Shares command selection, execution and result analysis while direct mode replaces single-command selection with a countdown.</summary>
-    private async Task<bool> OfferSuggestedActionsAsync(
+    private async Task OfferSuggestedActionsAsync(
         string sessionId,
         AiResponse response,
         ConversationState memory,
         AppSettings settings,
-        bool offerChatContinuation,
         string promptId,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(response);
         ArgumentException.ThrowIfNullOrWhiteSpace(promptId);
 
-        var requiresInteractiveSelection = memory.ExecutionMode != CommandExecutionMode.Direct;
-
-        if (!IsInteractive && requiresInteractiveSelection)
+        if (!_suggestionView.IsInteractive)
         {
-            return false;
-        }
-
-        var hasVisibleSuggestions = memory.ShowCommandSuggestions && response.SuggestedCommands.Count > 0;
-
-        if (!hasVisibleSuggestions && !offerChatContinuation)
-        {
-            return false;
+            return;
         }
 
         var activeResponse = response;
-        var canStartChat = offerChatContinuation;
         var directCommands = 0;
 
         while (true)
@@ -450,15 +575,15 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             cancellationToken.ThrowIfCancellationRequested();
             IReadOnlyList<SuggestedCommand> suggestions = memory.ShowCommandSuggestions ? activeResponse.SuggestedCommands : [];
 
-            if (suggestions.Count == 0 && !canStartChat)
+            if (suggestions.Count == 0)
             {
-                return false;
+                return;
             }
 
             await _audit.AppendSessionEventAsync(
                 sessionId,
                 "command_suggestions_presented",
-                new { count = suggestions.Count, canStartChat },
+                new { count = suggestions.Count },
                 cancellationToken).ConfigureAwait(false);
             // Count completed commands across follow-up responses so direct mode cannot loop indefinitely.
             var directStepLimitReached = memory.ExecutionMode == CommandExecutionMode.Direct
@@ -469,13 +594,14 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             {
                 _shell.RenderWarning(_text.Text("Direct.StepLimit"));
 
-                return offerChatContinuation;
+                return;
             }
-            // A single direct suggestion still passes through the shared authorization workflow below.
-            var canSelectDirectly = memory.ExecutionMode == CommandExecutionMode.Direct && suggestions.Count == 1;
+            // In chat a single suggestion goes straight to its preview and authorization gate.
+            var copyOnly = settings.CommandShell == CommandShell.Cmd;
+            var canSelectDirectly = !copyOnly && suggestions.Count == 1;
             var selection = canSelectDirectly
                 ? new CommandSuggestionDecision(CommandSuggestionAction.SelectCommand, suggestions[0])
-                : _suggestionView.Select(suggestions, canStartChat);
+                : _suggestionView.Select(suggestions, copyOnly);
 
             switch (selection.Action)
             {
@@ -485,14 +611,12 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                         "command_suggestion_declined",
                         new { count = suggestions.Count },
                         cancellationToken).ConfigureAwait(false);
-                    return false;
-                case CommandSuggestionAction.StartChat when canStartChat:
-                    await _audit.AppendSessionEventAsync(
-                        sessionId,
-                        "chat_continued_from_answer",
-                        new { },
-                        cancellationToken).ConfigureAwait(false);
-                    return true;
+                    return;
+                case CommandSuggestionAction.Copy when selection.SuggestedCommand is not null:
+                    var copied = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
+                    await _audit.AppendSessionEventAsync(sessionId, "command_suggestion_copied",
+                        new { copied.Label, shell = settings.CommandShell }, cancellationToken).ConfigureAwait(false);
+                    return;
                 case CommandSuggestionAction.SelectCommand when selection.SuggestedCommand is not null:
                     var command = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
                     await _audit.AppendSessionEventAsync(
@@ -500,31 +624,33 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                         "command_suggestion_selected",
                         new { command.Label },
                         cancellationToken).ConfigureAwait(false);
-                    var followUp = await _commandWorkflow.RunAsync(
-                        sessionId,
-                        command.Command,
-                        settings,
-                        cancellationToken,
-                        memory.ExecutionMode).ConfigureAwait(false);
-                    if (followUp is null)
-                    {
-                        return false;
-                    }
+                    var next = await RunCommandTurnAsync(sessionId, command.Command, memory, settings, promptId, cancellationToken).ConfigureAwait(false);
+                    if (next is null) return;
+                    activeResponse = next;
                     directCommands++;
-
-                    activeResponse = await SendTurnAsync(
-                        sessionId,
-                        followUp,
-                        memory,
-                        settings,
-                        promptId,
-                        cancellationToken,
-                        isToolOutput: true).ConfigureAwait(false);
                     continue;
                 default:
                     throw new InvalidOperationException("The command suggestion view returned an unsupported action.");
             }
         }
+    }
+
+    /// <summary>Runs typed commands, edited retries and model suggestions through one review and evidence turn.</summary>
+    private async Task<AiResponse?> RunCommandTurnAsync(string sessionId, string command, ConversationState memory,
+        AppSettings settings, string promptId, CancellationToken cancellationToken)
+    {
+        var followUp = await _commandWorkflow.RunAsync(sessionId, command, settings, cancellationToken,
+            memory.ExecutionMode).ConfigureAwait(false);
+        if (followUp is null) return null;
+
+        if (followUp.Failure is { } failed)
+        {
+            memory.LastFailure = failed;
+            if (_suggestionView.IsInteractive) _shell.RenderNotice(_text.Text("Command.RetryHint"));
+        }
+        var response = await SendTurnAsync(sessionId, followUp.Text, memory, settings, promptId, cancellationToken,
+            commandResult: followUp.Result).ConfigureAwait(false);
+        return followUp.AwaitingTerminal ? null : response;
     }
 
     /// <summary>Confirms that a view decision refers to a command emitted by the current parsed model response.</summary>
@@ -549,7 +675,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         var result = await _shell.RunWithStatusAsync(
             _text.Text("Status.Thinking"),
             () => _openAi.TestConnectionAsync(settings, _text.Language, cancellationToken)).ConfigureAwait(false);
-        _chatView.RenderAssistant(result.Response.Text, animate: true, cancellationToken);
+        _chatView.RenderAssistant(result.Response.Text, animate: true, cancellationToken, settings.AssistantName);
         _shell.RenderSuccess(_text.Text("Test.Success", result.Response.ElapsedMilliseconds));
         RenderTurnSnapshot(result.Response, settings, result.Response.EstimatedCostUsd ?? 0m, SessionSummaryTiming.WorkflowEnd);
     }
@@ -568,10 +694,9 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         CancellationToken cancellationToken,
         bool classifyDisplayIntent = false,
         bool captureObservation = false,
-        bool isToolOutput = false)
+        CommandExecutionResult? commandResult = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(promptId);
-        memory.SummaryRenderedSinceLastResult = false;
         var captureRevision = captureObservation && _skillsAndMemory is not null
             ? await _skillsAndMemory.RevisionAsync(cancellationToken).ConfigureAwait(false) : null;
 
@@ -593,7 +718,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             _shell.RenderWarning(warning);
         }
 
-        var update = memory.Memory.Add("user", userText, isToolOutput);
+        var update = memory.Memory.Add("user", userText, commandResult is not null);
         await AuditPruningAsync(sessionId, update.PrunedMessages, cancellationToken).ConfigureAwait(false);
         var response = await _shell.RunWithStatusAsync(
             _text.Text("Status.Thinking"),
@@ -601,7 +726,24 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                 classifyDisplayIntent, cancellationToken)).ConfigureAwait(false);
         memory.LastResponse = response;
         var assistantUpdate = memory.Memory.Add("assistant", response.Text);
-        _chatView.RenderAssistant(response.Text, animate: true, cancellationToken);
+        if (commandResult is { State: CommandRunState.Failed })
+        {
+            var stream = string.IsNullOrWhiteSpace(commandResult.StandardError) ? "STDOUT" : "STDERR";
+            var captured = stream == "STDERR" ? commandResult.StandardError : commandResult.StandardOutput;
+            var lines = captured.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var observed = lines.FirstOrDefault(line => response.Text.Contains(line, StringComparison.Ordinal)) ?? lines.LastOrDefault();
+            if (observed is not null)
+                _shell.RenderNotice(_text.Text("Command.Evidence", stream, TerminalText.Safe(TerminalText.ClipMiddle(observed, 240))));
+        }
+        _chatView.RenderAssistant(response.Text, animate: true, cancellationToken, settings.AssistantName);
+        if (memory.Goal is { } goal && response.GoalEvidence is { Length: > 0 } excerpt
+            && commandResult is { ExitCode: 0, TimedOut: false, Cancelled: false, OutputTruncated: false }
+            && userText.Contains(excerpt, StringComparison.Ordinal)
+            && (commandResult.StandardOutput.Contains(excerpt, StringComparison.Ordinal)
+                || commandResult.StandardError.Contains(excerpt, StringComparison.Ordinal)))
+        {
+            _chatView.RenderGoal(goal, excerpt);
+        }
 
         if (captureObservation && _skillsAndMemory is not null)
         {
@@ -663,7 +805,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         }
 
         // Save a display change only after the answer succeeds.
-        var confirmation = await ApplyDisplayIntentAsync(sessionId, memory, settings, intent, cancellationToken).ConfigureAwait(false);
+        var confirmation = await ApplyDisplayIntentAsync(sessionId, memory, intent, cancellationToken).ConfigureAwait(false);
 
         if (!intent.ContinueChat)
         {
@@ -682,7 +824,6 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     private async Task<string> ApplyDisplayIntentAsync(
         string sessionId,
         ConversationState memory,
-        AppSettings settings,
         ChatDisplayIntent intent,
         CancellationToken cancellationToken)
     {
@@ -691,29 +832,21 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             return string.Empty;
         }
 
+        bool? defaultDirect = intent.Execution is { SaveAsDefault: true } saved ? saved.Mode == CommandExecutionMode.Direct : null;
+        if (intent.ShowSessionSummary.HasValue || defaultDirect.HasValue)
+            await _database.UpdateChatPreferencesAsync(intent.ShowSessionSummary, defaultDirect, cancellationToken).ConfigureAwait(false);
+
         var confirmations = new List<string>();
 
         if (intent.ShowSessionSummary is { } showSummary)
         {
-            await SaveSessionSummaryPreferenceAsync(settings, showSummary, cancellationToken).ConfigureAwait(false);
             memory.ShowSessionSummaryDuringWork = showSummary;
             confirmations.Add(_text.Text(showSummary ? "Chat.SessionSummaryShown" : "Chat.SessionSummaryHidden"));
         }
 
-        if (intent.RequireExecutionConfirmation is { } requireConfirmation)
+        if (intent.Execution is { } preference)
         {
-            await SaveDirectModePreferenceAsync(settings, !requireConfirmation, cancellationToken).ConfigureAwait(false);
-
-            if (!memory.DirectModeOverride)
-            {
-                memory.ExecutionMode = requireConfirmation ? CommandExecutionMode.Confirm : CommandExecutionMode.Direct;
-            }
-
-            confirmations.Add(_text.Text(requireConfirmation && memory.DirectModeOverride
-                ? "Chat.ExecutionConfirmationSavedForLater"
-                : requireConfirmation
-                    ? "Chat.ExecutionConfirmationRequired"
-                    : "Chat.DirectExecutionEnabled"));
+            confirmations.Add(ApplyExecutionPreference(memory, preference));
         }
 
         if (intent.ShowCommandSuggestions is { } showCommands)
@@ -734,34 +867,17 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         return string.Join("\n\n", confirmations.Select(confirmation => icon + confirmation));
     }
 
-    /// <summary>Replaces only the persisted summary preference so unrelated settings saved by another flow remain intact.</summary>
-    private async Task SaveSessionSummaryPreferenceAsync(
-        AppSettings settings,
-        bool showDuringWork,
-        CancellationToken cancellationToken)
+    /// <summary>Reflects the selected execution scope in the active session and its confirmation text.</summary>
+    private string ApplyExecutionPreference(ConversationState memory, ChatExecutionPreference preference)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        var persisted = await _database.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        await _database.SaveSettingsAsync(persisted with
-        {
-            ShowSessionSummaryDuringWork = showDuringWork,
-            UpdatedAt = DateTimeOffset.UtcNow
-        }, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Replaces only the persisted execution preference so unrelated settings saved by another flow remain intact.</summary>
-    private async Task SaveDirectModePreferenceAsync(
-        AppSettings settings,
-        bool directModeEnabled,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        var persisted = await _database.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        await _database.SaveSettingsAsync(persisted with
-        {
-            DirectModeEnabled = directModeEnabled,
-            UpdatedAt = DateTimeOffset.UtcNow
-        }, cancellationToken).ConfigureAwait(false);
+        var direct = preference.Mode == CommandExecutionMode.Direct;
+        if (preference.SaveAsDefault && memory.DirectModeOverride && !direct)
+            return _text.Text("Chat.ExecutionConfirmationSavedForLater");
+        if (!preference.SaveAsDefault) memory.DirectModeOverride = false;
+        memory.ExecutionMode = preference.Mode;
+        return preference.SaveAsDefault
+            ? _text.Text(direct ? "Chat.DirectExecutionEnabled" : "Chat.ExecutionConfirmationRequired")
+            : _text.Text("Chat.SessionMode", _text.Text(direct ? "Chat.ModeAuto" : "Chat.ModeAsk"));
     }
 
     /// <summary>Resolves at most one bounded guide request per turn and retains each completed call's cost immediately.</summary>
@@ -775,7 +891,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         CancellationToken cancellationToken)
     {
         var first = await _openAi.SendAsync(promptId, sessionId,
-            CombineMessages(envelope, memory.Memory.Snapshot().Messages), settings, _text.Language,
+            CombineMessages(envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
             cancellationToken, memory.Guide).ConfigureAwait(false);
         memory.LastResponse = first with { TurnCostUsd = first.EstimatedCostUsd };
 
@@ -811,7 +927,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         await _audit.AppendSessionEventAsync(sessionId, "app_guide_loaded",
             new { topics = guide.Topics, estimatedSystemTokens = guide.Tokens }, cancellationToken).ConfigureAwait(false);
         var final = await _openAi.SendAsync(promptId, sessionId,
-            CombineMessages(envelope, memory.Memory.Snapshot().Messages), settings, _text.Language,
+            CombineMessages(envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
             cancellationToken, guide).ConfigureAwait(false);
         var completed = final with
         {
@@ -916,7 +1032,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     {
         var envelope = await LoadMemoryEnvelopeAsync(query, cancellationToken).ConfigureAwait(false);
         var baseline = await _openAi.EstimateContextAsync(
-            promptId, CombineMessages(envelope, []), settings, _text.Language, cancellationToken, memory.Guide).ConfigureAwait(false);
+            promptId, CombineMessages(envelope, [], memory.Goal), settings, _text.Language, cancellationToken, memory.Guide).ConfigureAwait(false);
         var pendingTokens = pendingMessage is null
             ? 0
             : ContextTokenEstimator.Messages([new ChatMessage("user", pendingMessage)]);
@@ -940,8 +1056,11 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     }
 
     /// <summary>Prepends recalled data exactly once while keeping the latest user message last for provider accounting.</summary>
-    private static IReadOnlyList<ChatMessage> CombineMessages(MemoryEnvelope envelope, IReadOnlyList<ChatMessage> messages) =>
-        envelope.Message is null ? messages : [envelope.Message, .. messages];
+    private static IReadOnlyList<ChatMessage> CombineMessages(MemoryEnvelope envelope, IReadOnlyList<ChatMessage> messages, string? goal)
+    {
+        IReadOnlyList<ChatMessage> history = envelope.Message is null ? messages : [envelope.Message, .. messages];
+        return goal is null ? history : [new ChatMessage("user", "/goal " + goal) { IsActiveGoal = true }, .. history];
+    }
 
     #endregion
 
@@ -953,11 +1072,21 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
         #region Properties
 
-        public ConversationMemory Memory { get; } = memory;
+        public ConversationMemory Memory { get; set; } = memory;
+
+        public IReadOnlyList<CommandExecutionResult> RestoredResults { get; set; } = [];
+
+        public bool HasRestored { get; set; }
+
+        public string? Goal { get; set; }
+
+        public FailedCommand? LastFailure { get; set; }
+
+        public CommandShell? SessionShell { get; set; }
 
         public CommandExecutionMode ExecutionMode { get; set; }
 
-        public bool DirectModeOverride { get; init; }
+        public bool DirectModeOverride { get; set; }
 
         public AiResponse? LastResponse { get; set; }
 
@@ -968,8 +1097,6 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         public MemoryEnvelope Envelope { get; set; } = new(null, 0, 0);
 
         public bool ShowSessionSummaryDuringWork { get; set; }
-
-        public bool SummaryRenderedSinceLastResult { get; set; }
 
         public bool ShowCommandSuggestions { get; set; } = true;
 
@@ -989,12 +1116,6 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         #endregion
 
     }
-
-    #endregion
-
-    #region Properties
-
-    private static bool IsInteractive => !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
     #endregion
 

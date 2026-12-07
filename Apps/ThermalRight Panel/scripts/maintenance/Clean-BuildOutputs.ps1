@@ -5,7 +5,7 @@
 # Creator: Umberto Giacobbi | https://umbertogiacobbi.biz
 #
 # File: Clean-BuildOutputs.ps1
-# Purpose: Removes scoped generated repository output while preserving the requested final MSI.
+# Purpose: Removes scoped generated repository output while preserving the latest deliverables.
 #
 # VibeWare: Human intent, AI execution, and plenty of tokens
 # Manifesto: https://umbertogiacobbi.biz/vibeware/manifesto
@@ -75,8 +75,21 @@ function Remove-Generated([string]$Path) {
     }
     Remove-Item -LiteralPath $absolute -Recurse -Force
 }
-foreach ($item in @(Get-ChildItem -LiteralPath $packages -Force -ErrorAction SilentlyContinue)) {
-    if ($item.FullName -ne $keep) { Remove-Generated $item.FullName }
+if ($keep) {
+    $name = [IO.Path]::GetFileName($keep)
+    $pattern = if ($name -match '^ThermalrightVibeWare-win-(x64|arm64)-\d+\.\d+\.\d+\.msi$') {
+        "^ThermalrightVibeWare-win-$($Matches[1])-(\d+\.\d+\.\d+)\.msi$"
+    } elseif ($name -match '^thermalright-vibeware_\d+\.\d+\.\d+_amd64\.deb$') {
+        '^thermalright-vibeware_(\d+\.\d+\.\d+)_amd64\.deb$'
+    }
+    if ($pattern -and $name -match $pattern) {
+        $version = [version]$Matches[1]
+        foreach ($item in Get-ChildItem -LiteralPath $packages -File) {
+            if ($item.Name -match $pattern -and [version]$Matches[1] -lt $version) {
+                Remove-Generated $item.FullName
+            }
+        }
+    }
 }
 if ($KeepPreparedWindowsBuild) {
     foreach ($folder in @('staging', 'msi', 'pn')) { Remove-Generated (Join-Path $artifacts $folder) }
@@ -85,12 +98,8 @@ if ($KeepPreparedWindowsBuild) {
 foreach ($item in @(Get-ChildItem -LiteralPath $artifacts -Force -ErrorAction SilentlyContinue)) {
     if ($item.FullName -ne $packages) { Remove-Generated $item.FullName }
 }
-if (-not $keep) { Remove-Generated $packages; Remove-Generated $artifacts }
 $folders = @(Get-ChildItem -LiteralPath $repo -Directory -Recurse -Force |
     Where-Object { $_.Name -in @('bin', 'obj', 'temp', 'tmp', '__pycache__') -and $_.FullName -notmatch '\\\.git\\|\\artifacts\\' } |
     Sort-Object { $_.FullName.Length })
 foreach ($folder in $folders) { Remove-Generated $folder.FullName }
-foreach ($relative in @('src/ThermalrightVibeWare.Photino/wwwroot/libs', 'src/ThermalrightVibeWare.Photino/wwwroot/resources')) {
-    Remove-Generated (Join-Path $repo $relative)
-}
-Write-Host "Build outputs removed. Retained package: $keep"
+Write-Host "Build outputs removed. Packages retained in $packages."

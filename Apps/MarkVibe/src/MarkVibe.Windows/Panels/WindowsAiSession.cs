@@ -1,7 +1,7 @@
 /* VBWR B
  * Project: MarkVibe | Creator: Umberto Giacobbi
  * Created with AI: OpenAI Codex; managed Windows Markdown assistant session and snapshot projection
- * Human guidance: keep workspace data and workflow state outside the native controls
+ * Human guidance: keep the last 15 complete chat turns and show what each request includes
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
 using System.Text;
@@ -16,25 +16,33 @@ internal sealed record WindowsAiTarget(WorkspaceInfo Workspace, MarkdownModel Do
 /// <summary>Describes a reference using the catalog's metadata without retaining another copy of its source.</summary>
 internal sealed record WindowsAiReferenceRow(string Path, string Title, int? Tokens, bool IsTarget, bool Missing);
 
-/// <summary>Contains managed assistant state rendered by the WinUI composer.</summary>
+/// <summary>Contains the conversation, active proposal, next request budget and latest reported usage.</summary>
 internal sealed record WindowsAiSnapshot(string Provider, string Target, bool HasTarget, bool HasSelection, bool Busy, bool Checking,
-    bool CanSend, bool CanUndo, bool CanRedo, bool CanSave, string Status, string Prompt,
+    bool CanSend, bool CanApply, bool CanUndo, bool CanRedo, bool CanSave, string Status, string Prompt,
     string Model, string Effort, IReadOnlyList<MarkdownAiModel> Models, IReadOnlyList<WindowsAiReferenceRow> References,
     MarkdownAiResult? Result, MarkdownModel? Preview, MarkdownAiUsage Usage, MarkdownAiCapacity? Capacity,
-    long TotalTokens, int RequestCount);
+    long TotalTokens, int RequestCount, IReadOnlyList<MarkdownAiTurn> History, string? PendingPrompt,
+    MarkdownAiUsage NextUsage, MarkdownAiCapacity? NextCapacity, bool NeedsCredentials);
 
-/// <summary>Owns AI request preparation, local revisions and workspace-scoped reference commands.</summary>
-internal sealed class WindowsAiSession(AiConnectionService connections,
-    Func<WindowsAiTarget, string, CancellationToken, Task> apply, CancellationToken lifetime, bool disabled = false)
+/// <summary>Owns the active document conversation, request preparation and explicitly accepted revisions.</summary>
+internal sealed class WindowsAiSession : IDisposable
 {
     /// <summary>A selected Markdown interval anchored to one parsed document revision.</summary>
     private sealed record Selection(string Fingerprint, int Start, int End, bool Unsupported);
 
+    /// <summary>Retains one proposed source revision against the exact document sent to the provider.</summary>
+    private sealed record Proposal(WindowsAiTarget Target, string Source);
+
     private WindowsAiTarget? _target;
     private Selection? _selection;
     private MarkdownAiResult? _result;
+    private Proposal? _proposal;
     private MarkdownModel? _preview;
-    private MarkdownAiUsage? _usage;
+    private MarkdownAiTurn[] _history = [];
+    private string? _pendingPrompt;
+    private MarkdownAiUsage? _lastUsage;
+    private MarkdownAiUsage? _contextEstimate;
+    private MarkdownAiUsage? _preparedUsage;
     private string? _applyingFingerprint;
     private MarkdownAiModel[] _models = [];
     private string _provider = AiProviders.ApiKey;
@@ -44,11 +52,35 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     private string _effort = "medium";
     private long _totalTokens;
     private int _requestCount;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly AiConnectionService _connections;
+    private readonly DesktopWorkspaceModel _workspaceModel;
+    private readonly MarkdownParser _parser;
+    private readonly bool _disabled;
+    private bool? _needsCredentials;
+    private bool _activated;
+    private bool _operationSuperseded;
     private CancellationTokenSource? _connectionCheck;
     private CancellationTokenSource? _operation;
 
     /// <summary>Signals that the projection has changed on the owning application thread.</summary>
     public event Action? Changed;
+
+    /// <summary>Observes the workspace from creation without reading credentials or starting a provider request.</summary>
+    public WindowsAiSession(AiConnectionService connections, DesktopWorkspaceModel workspaceModel,
+        DesktopOptions options, MarkdownParser parser)
+    {
+        _connections = connections;
+        _workspaceModel = workspaceModel;
+        _parser = parser;
+        _disabled = options.SmokeTest;
+        RefreshTarget();
+        _workspaceModel.CurrentDocumentChanged += RefreshTarget;
+    }
+
+    /// <summary>Defers reading the selected provider's saved-key status until the assistant is displayed.</summary>
+    private bool NeedsCredentials => _needsCredentials ??= !_disabled && _provider != AiProviders.CodexCli &&
+        !_connections.ApiKeyStatus(_provider).Configured;
 
     /// <summary>Returns the current model settings, local context estimate and available commands.</summary>
     public WindowsAiSnapshot Snapshot()
@@ -62,39 +94,54 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         }
 
         var references = ReferenceRows();
-        var usage = _usage ?? Estimate(references);
-        var capacity = _models.Any(model => model.Id == _model) ? MarkdownAi.Capacity(_model, usage) : null;
+        var nextUsage = _preparedUsage ?? Estimate(references);
+        var usage = _lastUsage ?? nextUsage;
+        var hasModel = _models.Any(model => model.Id == _model);
+        var capacity = hasModel ? MarkdownAi.Capacity(_model, usage) : null;
+        var nextCapacity = hasModel ? MarkdownAi.Capacity(_model, nextUsage) : null;
         var busy = _operation != null;
         return new(_provider, target, _target != null, selection != null, busy, _connectionCheck != null,
-            !disabled && !busy && _target != null && _model.Length != 0 && !string.IsNullOrWhiteSpace(_prompt) && selection?.Unsupported != true &&
+            !_disabled && !NeedsCredentials && !busy && _connectionCheck == null && _target != null && hasModel &&
+                !string.IsNullOrWhiteSpace(_prompt) && selection?.Unsupported != true &&
                 !references.Any(reference => reference.Missing && !reference.IsTarget),
+            !busy && _proposal is { } proposal && SameTarget(proposal.Target, _target),
             !busy && session?.CanUndo == true, !busy && session?.CanRedo == true,
             !busy && session?.IsModified == true, _status, _prompt, _model, _effort, _models, references, _result, _preview,
-            usage, capacity, _totalTokens, _requestCount);
+            usage, capacity, _totalTokens, _requestCount, _history, _pendingPrompt, nextUsage, nextCapacity, NeedsCredentials);
     }
 
     /// <summary>Updates provider and target, invalidating any operation tied to a superseded document or connection.</summary>
-    public void SetTarget(string provider, WindowsAiTarget? target)
+    public void RefreshTarget()
     {
-        provider = AiProviders.Normalize(provider);
+        var provider = AiProviders.Normalize(_workspaceModel.Preferences.AiProvider);
+        var workspace = _workspaceModel.Workspace;
+        var target = workspace?.Document is { } document
+            ? new WindowsAiTarget(workspace.Info, document, workspace.Catalog, workspace.Provider, workspace.References)
+            : null;
         var providerChanged = provider != _provider;
-        var targetChanged = !SameTarget(_target, target);
-        var ownRevision = !providerChanged && targetChanged && _target != null && target != null &&
-            ReferenceEquals(_target.Catalog, target.Catalog) && _target.Document.Path == target.Document.Path &&
-            target.Document.Fingerprint == _applyingFingerprint;
+        var documentChanged = !SameDocument(_target, target);
+        var revisionChanged = !SameTarget(_target, target);
+        var ownRevision = !providerChanged && !documentChanged && revisionChanged &&
+            target?.Document.Fingerprint == _applyingFingerprint;
         _target = target;
-        if (ownRevision)
+        if (providerChanged || documentChanged)
         {
+            ResetConversation();
             _selection = null;
-        }
-        else if (targetChanged || providerChanged)
-        {
-            _operation?.Cancel();
-            _selection = null;
-            _preview = null;
-            _result = null;
-            _usage = null;
             _status = "";
+        }
+        else if (revisionChanged)
+        {
+            _selection = null;
+            _contextEstimate = null;
+            _preview = null;
+            _proposal = null;
+            if (!ownRevision)
+            {
+                SupersedeOperation();
+                _result = null;
+                _status = "";
+            }
         }
 
         if (providerChanged)
@@ -104,6 +151,7 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
             _provider = provider;
             _models = [];
             _model = "";
+            _needsCredentials = null;
             _status = "Check the selected AI connection to load its models.";
         }
 
@@ -121,7 +169,7 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
 
         _selection = unsupported ? new(fingerprint, 0, 0, true)
             : start >= 0 && end > start && end <= document.Source.Length ? new(fingerprint, start, end, false) : null;
-        _usage = null;
+        _contextEstimate = null;
         Notify();
     }
 
@@ -129,7 +177,7 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     public void ClearSelection()
     {
         _selection = null;
-        _usage = null;
+        _contextEstimate = null;
         Notify();
     }
 
@@ -137,7 +185,6 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     public void SetPrompt(string value)
     {
         _prompt = value[..Math.Min(value.Length, MarkdownAi.PromptCharacters)];
-        _usage = null;
         Notify();
     }
 
@@ -147,7 +194,6 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         if (_models.Any(model => model.Id == id) && _model != id)
         {
             _model = id;
-            _usage = null;
             Notify();
         }
     }
@@ -163,13 +209,40 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     }
 
     /// <summary>Checks local configuration and loads available models when the AI panel is explicitly used.</summary>
-    public async Task RefreshAvailabilityAsync()
+    public Task RefreshAvailabilityAsync(bool restart = false) => RefreshAvailabilityAsync(restart, verifiedKey: false);
+
+    /// <summary>Starts model discovery once on first display, including a restored visible assistant.</summary>
+    public Task ActivateAsync()
     {
-        if (_connectionCheck != null || _operation != null || lifetime.IsCancellationRequested)
+        if (_activated)
+        {
+            return Task.CompletedTask;
+        }
+        _activated = true;
+        return RefreshAvailabilityAsync();
+    }
+
+    /// <summary>Persists the verified provider before refreshing the active target and its model catalog.</summary>
+    public async Task SelectVerifiedProviderAsync(string provider, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        await _workspaceModel.SetPreferencesAsync(_workspaceModel.Preferences with { AiProvider = provider }, token);
+        token.ThrowIfCancellationRequested();
+        RefreshTarget();
+        if (provider == _provider)
+        {
+            await RefreshAvailabilityAsync(restart: true, verifiedKey: true);
+        }
+    }
+
+    /// <summary>Keeps credential setup independent of asynchronous model discovery.</summary>
+    private async Task RefreshAvailabilityAsync(bool restart, bool verifiedKey)
+    {
+        if (_operation != null || _lifetime.IsCancellationRequested || (_connectionCheck != null && !restart))
         {
             return;
         }
-        if (disabled)
+        if (_disabled)
         {
             _status = "AI connections are unavailable in this application mode.";
             Notify();
@@ -177,21 +250,48 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         }
 
         var provider = _provider;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _connectionCheck?.Cancel();
         _connectionCheck = cancellation;
+        if (verifiedKey)
+        {
+            _needsCredentials = false;
+        }
         _status = "Checking AI connection…";
         Notify();
         try
         {
-            var connection = await connections.StatusAsync(provider, cancellation.Token);
+            var connection = await _connections.StatusAsync(provider, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            var needsCredentials = !connection.Configured;
+            if (_needsCredentials != needsCredentials)
+            {
+                _needsCredentials = needsCredentials;
+                if (needsCredentials)
+                {
+                    ResetConversation();
+                }
+                Notify();
+            }
             var models = connection.Configured && connection.Available
-                ? await connections.ModelsAsync(provider, cancellation.Token) : [];
+                ? await _connections.ModelsAsync(provider, cancellation.Token) : [];
             cancellation.Token.ThrowIfCancellationRequested();
             _models = MarkdownAi.Models.Where(model => models.Contains(model.Id, StringComparer.Ordinal))
                 .OrderByDescending(model => model.Id == MarkdownAi.DefaultModel).ToArray();
             _model = _models.Any(model => model.Id == _model) ? _model : _models.FirstOrDefault()?.Id ?? "";
-            _status = _models.Length > 0 ? "AI connection ready." : connection.Configured && connection.Available
-                ? "This connection has no available models from the MarkVibe catalog." : connection.Message;
+            if (!connection.Configured || !connection.Available)
+            {
+                _status = connection.Message;
+            }
+            else if (_models.Length > 0)
+            {
+                _status = "AI connection ready.";
+            }
+            else
+            {
+                _status = provider == AiProviders.OpenRouter ? "No compatible OpenRouter models are available for this account."
+                    : "This connection has no available models from the MarkVibe catalog.";
+            }
         }
         catch (OperationCanceledException)
         {
@@ -203,7 +303,12 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
             {
                 _models = [];
                 _model = "";
-                _status = SafeError(error, "Could not load AI models.");
+                var keyError = RequiresApiKey(error);
+                if (!verifiedKey && keyError)
+                {
+                    _needsCredentials = true;
+                }
+                _status = verifiedKey && keyError ? "Could not load AI models." : SafeError(error, "Could not load AI models.");
             }
         }
         finally
@@ -219,7 +324,7 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     /// <summary>Validates a batch of reference paths and commits membership only when the entire batch is readable.</summary>
     public async Task AddReferencesAsync(IReadOnlyList<string> paths)
     {
-        if (_target == null || _operation != null || lifetime.IsCancellationRequested)
+        if (_target == null || _operation != null || _lifetime.IsCancellationRequested)
         {
             return;
         }
@@ -252,7 +357,6 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
             {
                 target.References.Add(path);
             }
-            _usage = null;
             _status = additions.Length > 0 ? "AI reference collection updated." : "The selected documents are already in the collection.";
         }
         catch (Exception error)
@@ -281,14 +385,13 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         {
             _target.References.Remove(path);
         }
-        _usage = null;
         Notify();
     }
 
-    /// <summary>Requests a bounded review or applies a complete local revision to the captured source interval.</summary>
+    /// <summary>Sends the active conversation in full and appends only a complete, still-current response.</summary>
     public async Task SendAsync()
     {
-        if (_target == null || !Snapshot().CanSend || lifetime.IsCancellationRequested)
+        if (_target == null || !Snapshot().CanSend || _lifetime.IsCancellationRequested)
         {
             return;
         }
@@ -297,17 +400,18 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         var provider = _provider;
         var start = _selection?.Start ?? 0;
         var end = _selection?.End ?? target.Document.Source.Length;
-        var request = new MarkdownAiRequest(_model, _effort, _prompt, target.Document.Source[start..end], _selection == null ? "document" : "selection");
-        _preview = null;
-        _result = null;
+        var prompt = _prompt;
+        var paths = target.References.Paths.Where(path => path != target.Document.Path).ToArray();
+        var request = new MarkdownAiRequest(_model, _effort, prompt, target.Document.Source[start..end],
+            _selection == null ? "document" : "selection", History: _history);
+        _pendingPrompt = prompt;
         using var operation = BeginOperation("Checking the request context…");
         operation.CancelAfter(TimeSpan.FromSeconds(MarkdownAi.RequestTimeoutSeconds));
         var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            target.Catalog.EnsureRevisionCapacity(target.Document.Path);
             var references = new List<MarkdownAiReference>();
-            foreach (var path in target.References.Paths.Where(path => path != target.Document.Path))
+            foreach (var path in paths)
             {
                 var document = await target.Catalog.OpenAsync(target.Provider, path, operation.Token);
                 references.Add(new(path, document.Source));
@@ -315,38 +419,49 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
 
             RequireCurrent(target, operation.Token);
             request = MarkdownAi.Validate(request with { References = references.ToArray() });
-            var prefixes = await connections.PrepareAsync(provider, request, operation.Token);
+            var prefixes = await _connections.PrepareAsync(provider, request, operation.Token);
             RequireCurrent(target, operation.Token);
-            _usage = MarkdownAi.PreparedUsage(request, prefixes);
+            _preparedUsage = MarkdownAi.PreparedUsage(request, prefixes);
             MarkdownAi.EnsureFits(request, prefixes);
-            _status = provider == AiProviders.CodexCli ? "Waiting for Codex CLI…" : "Waiting for OpenAI…";
+            _status = provider switch
+            {
+                AiProviders.CodexCli => "Waiting for Codex CLI…",
+                AiProviders.OpenRouter => "Waiting for OpenRouter…",
+                _ => "Waiting for OpenAI…"
+            };
             Notify();
 
-            var exchange = await connections.EditAsync(provider, request, prefixes, operation.Token);
+            var exchange = await _connections.EditAsync(provider, request, prefixes, operation.Token);
             RequireCurrent(target, operation.Token);
             var result = MarkdownAi.Read(exchange, request);
-            _result = result;
-            _usage = result.Usage;
+            _lastUsage = result.Usage;
             if (result.Usage.Reported)
             {
                 _totalTokens += result.Usage.Total;
                 _requestCount++;
             }
 
-            if (result.Complete)
+            if (!result.Complete)
             {
-                _preview = new MarkdownParser().Parse("response.md", result.Markdown);
-                if (result.Kind == "edit")
-                {
-                    var source = target.Document.Source;
-                    var revised = source[..start] + result.Markdown + source[end..];
-                    _applyingFingerprint = MarkdownParser.Fingerprint(revised);
-                    await apply(target, revised, operation.Token);
-                    _selection = null;
-                    _prompt = "";
-                }
+                _status = result.Summary;
+                return;
             }
-            _status = result.Summary;
+
+            var original = target.Document.Source;
+            var edited = result.Kind == "edit";
+            var source = edited ? original[..start] + result.Markdown + original[end..] : result.Markdown;
+            var preview = edited ? _parser.Parse(target.Document.Path, source) : null;
+            _history = _history.Append(new MarkdownAiTurn(prompt, result.Kind, result.Markdown, result.Summary))
+                .TakeLast(MarkdownAi.MaxHistoryTurns).ToArray();
+            _contextEstimate = null;
+            _result = result;
+            _preview = preview;
+            _proposal = edited && source != original ? new(target, source) : null;
+            if (_prompt == prompt)
+            {
+                _prompt = "";
+            }
+            _status = "";
         }
         catch (Exception error)
         {
@@ -355,9 +470,98 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
         }
         finally
         {
+            _pendingPrompt = null;
+            _preparedUsage = null;
+            EndOperation(operation);
+        }
+    }
+
+    /// <summary>Commits the staged edit only while its captured document revision is still current.</summary>
+    public async Task<bool> ApplyProposalAsync(Func<CancellationToken, Task> capturePosition)
+    {
+        if (_proposal is not { } proposal || _operation != null || _lifetime.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        using var operation = BeginOperation("Applying changes…");
+        try
+        {
+            await capturePosition(operation.Token);
+            RequireCurrent(proposal.Target, operation.Token);
+            if (_workspaceModel.Workspace is not { } workspace || workspace.Catalog != proposal.Target.Catalog)
+            {
+                throw new WorkspaceException("stale-document", "The original workspace is no longer open.");
+            }
+            _applyingFingerprint = MarkdownParser.Fingerprint(proposal.Source);
+            _workspaceModel.ApplyRevision(workspace, proposal.Target.Document, proposal.Source, DocumentRevisionAction.Edit);
+            _proposal = null;
+            _preview = null;
+            _selection = null;
+            _contextEstimate = null;
+            _status = "Changes applied to the draft.";
+            return true;
+        }
+        catch (Exception error)
+        {
+            SetOperationError(proposal.Target, operation, error, "Could not apply the suggested changes.");
+            return false;
+        }
+        finally
+        {
             _applyingFingerprint = null;
             EndOperation(operation);
         }
+    }
+
+    /// <summary>Discards the current proposal while retaining the completed exchange in the conversation.</summary>
+    public void ClearResponse()
+    {
+        if (_operation != null || _result == null)
+        {
+            return;
+        }
+
+        _result = null;
+        _preview = null;
+        _proposal = null;
+        _status = "";
+        Notify();
+    }
+
+    /// <summary>Clears the active transcript and stops pending work from publishing into the new conversation.</summary>
+    public void NewConversation()
+    {
+        ResetConversation();
+        _status = "Conversation cleared.";
+        Notify();
+    }
+
+    /// <summary>Releases locally retained turns, drafts, proposals and accounting for the active conversation.</summary>
+    private void ResetConversation()
+    {
+        SupersedeOperation();
+        _history = [];
+        _prompt = "";
+        _contextEstimate = null;
+        _lastUsage = null;
+        _result = null;
+        _proposal = null;
+        _preview = null;
+        _totalTokens = 0;
+        _requestCount = 0;
+    }
+
+    /// <summary>Stops an obsolete operation without letting its cancellation replace the newly selected state.</summary>
+    private void SupersedeOperation()
+    {
+        if (_operation is { } operation)
+        {
+            _operationSuperseded = true;
+            operation.Cancel();
+        }
+        _pendingPrompt = null;
+        _preparedUsage = null;
     }
 
     /// <summary>Cancels the active AI request or reference validation.</summary>
@@ -381,21 +585,30 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     /// <summary>Estimates the next request using the source range and the catalog's reference token statistics.</summary>
     private MarkdownAiUsage Estimate(IReadOnlyList<WindowsAiReferenceRow> references)
     {
+        var usage = _contextEstimate ??= EstimateContext();
+        var promptTokens = MarkdownAi.Estimate("", _prompt).Prompt;
+        var cost = references.Where(reference => !reference.IsTarget && reference.Tokens.HasValue)
+            .Sum(reference => MarkdownAi.EstimateReferenceTokens(reference.Path, reference.Tokens.GetValueOrDefault()));
+        var input = usage.Input - usage.Prompt + promptTokens + cost;
+        return usage with { Prompt = promptTokens, Document = usage.Document + cost, Input = input, Total = input };
+    }
+
+    /// <summary>Counts the unchanged source and history once even as the user edits the prompt.</summary>
+    private MarkdownAiUsage EstimateContext()
+    {
         var source = _target?.Document.Source ?? "";
         if (_selection is { Unsupported: false } selection)
         {
             source = source[selection.Start..selection.End];
         }
-        var usage = MarkdownAi.Estimate(source, _prompt);
-        var cost = references.Where(reference => !reference.IsTarget && reference.Tokens.HasValue)
-            .Sum(reference => MarkdownAi.EstimateReferenceTokens(reference.Path, reference.Tokens.GetValueOrDefault()));
-        return usage with { Document = usage.Document + cost, Input = usage.Input + cost, Total = usage.Total + cost };
+        return MarkdownAi.Estimate(source, "", history: _history);
     }
 
     /// <summary>Starts an exclusive document-scoped operation with lifetime cancellation.</summary>
     private CancellationTokenSource BeginOperation(string status)
     {
-        _operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        _operationSuperseded = false;
+        _operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _status = status;
         Notify();
         return _operation;
@@ -424,17 +637,31 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     /// <summary>Reports a fixed error or cancellation only to the workspace that initiated the operation.</summary>
     private void SetOperationError(WindowsAiTarget target, CancellationTokenSource operation, Exception error, string fallback, bool timedOut = false)
     {
-        if (!lifetime.IsCancellationRequested && SameTarget(target, _target) && ReferenceEquals(_operation, operation))
+        if (!_lifetime.IsCancellationRequested && !_operationSuperseded && SameTarget(target, _target) && ReferenceEquals(_operation, operation))
         {
+            if (RequiresApiKey(error))
+            {
+                _needsCredentials = true;
+            }
             _status = error is OperationCanceledException ? timedOut ? "The AI request timed out." : "AI operation cancelled."
                 : SafeError(error, fallback);
         }
     }
 
-    /// <summary>Compares application-owned workspace and document identities, independently of UI objects.</summary>
-    private static bool SameTarget(WindowsAiTarget? left, WindowsAiTarget? right) => left == null || right == null
-        ? left == right : ReferenceEquals(left.Catalog, right.Catalog) && left.Document.Path == right.Document.Path &&
-            left.Document.Fingerprint == right.Document.Fingerprint;
+    /// <summary>Compares active document identity across revisions while keeping workspaces isolated.</summary>
+    private static bool SameDocument(WindowsAiTarget? left, WindowsAiTarget? right) => left == null || right == null
+        ? left == right : ReferenceEquals(left.Catalog, right.Catalog) && left.Document.Path == right.Document.Path;
+
+    /// <summary>Requires the exact document revision for requests, reference changes and proposed edits.</summary>
+    private static bool SameTarget(WindowsAiTarget? left, WindowsAiTarget? right) => SameDocument(left, right) &&
+        left?.Document.Fingerprint == right?.Document.Fingerprint;
+
+    /// <summary>Returns to credential setup only when an API key is missing or rejected.</summary>
+    private static bool RequiresApiKey(Exception error) => error is WorkspaceException
+    {
+        Code: "openai-key-required" or "openai-key-rejected" or "openai-key-format" or
+              "openrouter-key-required" or "openrouter-key-rejected" or "openrouter-key-format"
+    };
 
     /// <summary>Uses provider-approved errors and keeps arbitrary exception details out of the assistant panel.</summary>
     private static string SafeError(Exception error, string fallback) => error is WorkspaceException issue ? issue.Message : fallback;
@@ -442,9 +669,17 @@ internal sealed class WindowsAiSession(AiConnectionService connections,
     /// <summary>Publishes current state when the application still owns the session.</summary>
     private void Notify()
     {
-        if (!lifetime.IsCancellationRequested)
+        if (!_lifetime.IsCancellationRequested)
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>Cancels discovery and active requests before the window's workspace model is released.</summary>
+    public void Dispose()
+    {
+        _workspaceModel.CurrentDocumentChanged -= RefreshTarget;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 }

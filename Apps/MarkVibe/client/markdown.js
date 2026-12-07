@@ -22,11 +22,12 @@
 
 import DOMPurify from "dompurify";
 import { acquireAsset, releaseAssets } from "./workspaces.js";
-import { resourceUrl, safeExternal, checkCancelled, nextFrame } from "./path.js";
+import { resourceUrl, safeExternal, checkCancelled, isMarkdown, nextFrame } from "./path.js";
 import { t, localize, refreshTranslations } from "./i18n.js";
 import { applyReaderTheme, decorateThemeArticle, resolveReaderTheme } from "./themes.js";
 import { attachFileContext, fileContextTarget, fileSelection } from "./file-context.js";
 import { clearDocumentFind } from "./document-find.js";
+import { readShadowSelectionBoundaries } from "./document-selection.js";
 
 const allowedTags = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "a", "em", "strong", "del", "s", "sup", "sub", "mark",
   "ul", "ol", "li", "blockquote", "pre", "code", "table", "thead", "tbody", "tr", "th", "td", "hr", "br", "img", "input", "section", "div", "span",
@@ -67,6 +68,17 @@ export function textElement(tag, text, className = "") {
   element.textContent = text;
   element.className = className;
   return element;
+}
+/** Builds a plain-text fallback for an image in the live or exported document. */
+export function createMissingImageNotice(image, message) {
+  const figure = image.ownerDocument.createElement("figure");
+  figure.className = "missing-resource";
+  figure.append(textElement("strong", image.alt || "Image unavailable"), textElement("span", message));
+  const path = image.dataset.mvAsset;
+  if (path) {
+    figure.append(textElement("code", path));
+  }
+  return figure;
 }
 /** Create a UI text element and retain its translation key for language refreshes. */
 export function uiText(tag, key, className = "", ...values) {
@@ -153,6 +165,17 @@ function revealDetails(element) {
     disclosure.open = true;
     disclosure = disclosure.parentElement?.closest("details");
   }
+}
+
+/** Read a bounded relative Markdown reference from inline code for native resolution. */
+function inlineMarkdownPath(text) {
+  const literal = text.trim();
+  if (literal.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/u.test(literal)) {
+    return null;
+  }
+  const [path] = literal.split("#", 1);
+  return !path.startsWith("/") && !path.startsWith("\\") && !/[<>:"|?*]/u.test(path) && isMarkdown(path)
+    ? literal : null;
 }
 
 export class MarkdownHost {
@@ -343,12 +366,14 @@ export class MarkdownHost {
       return;
     }
     const replacements = elements.map(element => element.cloneNode(true));
+    let mountDiagramZoom;
     try {
-      const { renderDiagrams } = await import("./diagrams.js");
+      const diagrams = await import("./diagrams.js");
+      mountDiagramZoom = diagrams.mountDiagramZoom;
       if (signal.aborted) {
         return;
       }
-      await renderDiagrams(replacements, () => !signal.aborted, appearance, signal);
+      await diagrams.renderDiagrams(replacements, () => !signal.aborted, appearance, signal);
     } catch {
       // The source fence remains readable if the optional renderer cannot be loaded.
       return;
@@ -363,6 +388,7 @@ export class MarkdownHost {
       const replacement = replacements[index];
       element.dataset.diagramSource = replacement.dataset.diagramSource;
       element.replaceChildren(...replacement.childNodes);
+      mountDiagramZoom(element, signal);
     }
     if (position) {
       this.restore(position);
@@ -404,26 +430,25 @@ export class MarkdownHost {
     if (!image.isConnected && this.article && !this.article.contains(image)) {
       return;
     }
-    const figure = document.createElement("figure");
-    figure.className = "missing-resource";
-    const path = image.dataset.mvAsset;
-    figure.append(textElement("strong", image.alt || "Image unavailable"), textElement("span", message));
-    if (path) {
-      figure.append(textElement("code", path));
-    }
+    const figure = createMissingImageNotice(image, message);
     if (image.dataset.elementId) {
       figure.dataset.elementId = image.dataset.elementId;
     }
     clearDocumentFind(this);
     image.replaceWith(figure);
   }
-  /** Route allowed document links, anchors and external URLs without executing Markdown content. */
+  /** Route document links and inline path gestures from the rendered article. */
   click(event) {
-    const link = event.target.closest("a");
-    if (!link || !this.article.contains(link)) {
+    const target = event.target;
+    if (!(target instanceof Element) || !this.article?.contains(target)) {
       return;
     }
-    if (link.dataset.mvExternal) {
+    const link = target.closest("a");
+    if (!link) {
+      this.clickMarkdownPath(event, target);
+      return;
+    }
+    if (!this.article.contains(link) || link.dataset.mvExternal) {
       return;
     }
     event.preventDefault();
@@ -436,6 +461,26 @@ export class MarkdownHost {
         message: link.dataset.mvAttachment ? "This attachment is available in the opened folder. The viewer opens Markdown pages and images." : "This link is unavailable or points outside the opened workspace."
       });
     }
+  }
+  /** Send a Ctrl+click on an unselected inline path with the identity of the clicked article. */
+  clickMarkdownPath(event, target) {
+    if (this.preferences?.recognizeMarkdownPaths === false || event.defaultPrevented ||
+        event.button !== 0 || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const code = target.closest("code");
+    if (!code || code.closest("pre")) {
+      return;
+    }
+    const path = inlineMarkdownPath(code.textContent);
+    if (!path || readShadowSelectionBoundaries(this.root)) {
+      return;
+    }
+    event.preventDefault();
+    this.emit({
+      type: "markdown-path", path,
+      workspaceId: this.workspaceId, documentPath: this.model.path, fingerprint: this.model.fingerprint
+    });
   }
   /** Read a source block's offset within the reader's scrollable document area. */
   topOf(block) {
@@ -455,7 +500,7 @@ export class MarkdownHost {
     const block = visibleBlocks[index];
     const next = visibleBlocks[index + 1];
     const start = this.topOf(block);
-    const end = next ? this.topOf(next) : start + block.offsetHeight;
+    const end = next ? this.topOf(next) : start + block.getBoundingClientRect().height;
     const fraction = Math.min(1, Math.max(0, (target - start) / Math.max(1, end - start)));
     const first = Number(block.dataset.sourceStart);
     const last = next ? Number(next.dataset.sourceStart) : Number(block.dataset.sourceEnd) + 1;
@@ -472,7 +517,7 @@ export class MarkdownHost {
     const index = this.blocks.indexOf(block);
     const next = this.blocks.slice(index + 1).find(item => !item.closest("details:not([open])"));
     const top = this.topOf(block);
-    const bottom = next ? this.topOf(next) : top + block.offsetHeight;
+    const bottom = next ? this.topOf(next) : top + block.getBoundingClientRect().height;
     this.body.scrollTop = Math.max(0, top + Math.min(1, Math.max(0, position.fraction || 0)) * (bottom - top) - 24);
   }
   /** Scroll to the rendered block corresponding to the requested source line. */

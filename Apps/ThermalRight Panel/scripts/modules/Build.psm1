@@ -63,7 +63,7 @@ function Initialize-WindowsBuildImports {
             & "$script:ScriptsRoot/maintenance/Assert-DefenderClean.ps1" @verifyRestore
         }
     }
-    foreach ($name in @('Cli', 'Photino')) {
+    foreach ($name in @('Cli', 'WinUI')) {
         $project = Join-Path $script:RepoRoot "src/ThermalrightVibeWare.$name/ThermalrightVibeWare.$name.csproj"
         $restore = @('restore', $project, '--source', $script:NuGetSource, '--runtime', $runtime, "-p:Platform=$Architecture", '-p:SelfContained=false')
         if (-not $IncludeSolution) { $restore += '-p:NuGetAudit=false' }
@@ -72,7 +72,6 @@ function Initialize-WindowsBuildImports {
         # A later restore may evaluate the imported package's MSBuild targets.
         & "$script:ScriptsRoot/maintenance/Assert-DefenderClean.ps1" @verifyRestore
     }
-    & "$script:ScriptsRoot/build/Build-PhotinoNative.ps1" -Architecture $Architecture -ImportSession $ImportSession -PrepareImports
     & "$script:ScriptsRoot/build/Bundle-Python.ps1" -Architecture $Architecture -HostPython $HostPython -ImportSession $ImportSession -PrepareImports
     if ($IncludeMsi) {
         & "$script:ScriptsRoot/build/Build-Msi.ps1" -Architecture $Architecture -ImportSession $ImportSession -PrepareImports
@@ -84,6 +83,7 @@ function Invoke-Package {
         [Parameter(Mandatory)][ValidateSet('x64', 'ARM64')][string]$Architecture,
         [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$ImportSession,
         [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
+        [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
         [switch]$SkipArchive
     )
 $ErrorActionPreference = 'Stop'
@@ -91,6 +91,7 @@ $env:MSBUILDDISABLENODEREUSE = '1'
 $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
 $repo = $script:RepoRoot
 $runtime = 'win-' + $Architecture.ToLowerInvariant()
+if (-not $Version) { $Version = (Get-Content -LiteralPath (Join-Path $repo 'installer/Version.txt') -Raw).Trim() }
 $suffix = if ($Configuration -eq 'Release') { 'release' } else { 'preview' }
 $packageName = "ThermalrightVibeWare-$runtime-$suffix"
 $stagingRoot = Join-Path $repo 'artifacts/staging'
@@ -99,10 +100,19 @@ $engine = Join-Path $destination 'engine'
 $nugetStage = Join-Path $repo 'artifacts/nuget-stage'
 if ($env:NUGET_PACKAGES -ne $nugetStage) { throw 'Run Windows import preparation in this process before packaging.' }
 & "$script:ScriptsRoot/maintenance/Assert-DefenderClean.ps1" -Path $nugetStage -Source $script:NuGetSource -ImportSession $ImportSession
-foreach ($target in @(@{ Project = 'Cli'; Framework = 'net10.0-windows10.0.19041.0'; Folder = $engine }, @{ Project = 'Photino'; Framework = 'net10.0'; Folder = $destination })) {
+foreach ($target in @(@{ Project = 'Cli'; Framework = 'net10.0-windows10.0.19041.0'; Folder = $engine }, @{ Project = 'WinUI'; Framework = 'net10.0-windows10.0.19041.0'; Folder = $destination })) {
     $project = Join-Path $repo "src/ThermalrightVibeWare.$($target.Project)/ThermalrightVibeWare.$($target.Project).csproj"
-    dotnet publish $project --framework $target.Framework --no-restore --disable-build-servers --configuration $Configuration --runtime $runtime --self-contained false -p:RollForward=LatestPatch -p:Platform=$Architecture --output $target.Folder --warnaserror
+    dotnet publish $project --framework $target.Framework --no-restore --disable-build-servers --configuration $Configuration --runtime $runtime --self-contained false -p:RollForward=LatestPatch -p:Platform=$Architecture "-p:Version=$Version" --output $target.Folder --warnaserror
     if ($LASTEXITCODE -ne 0) { throw "Publish failed: $($target.Project) / $runtime" }
+}
+foreach ($file in @('ThermalrightVibeWare.exe', 'Assets/thermalright-vibeware.ico', 'Assets/vibeware-logo.png', 'App.xbf', 'MainWindow.xbf', 'ThermalrightVibeWare.pri', 'Microsoft.UI.Xaml.dll')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $destination $file) -PathType Leaf)) {
+        throw "WinUI publish did not include $file."
+    }
+}
+$signer = Join-Path $repo '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1'
+foreach ($executable in @('ThermalrightVibeWare.exe', 'engine/trv.exe')) {
+    & $signer -Path (Join-Path $destination $executable) -WhenConfigured
 }
 & "$script:ScriptsRoot/build/Bundle-Python.ps1" -Architecture $Architecture -Destination $destination -ImportSession $ImportSession
 Copy-Item -LiteralPath (Join-Path $script:ScriptsRoot 'install/Install-Local.ps1') -Destination (Join-Path $destination 'Install-ThermalrightVibeWare.ps1') -Force
@@ -139,7 +149,13 @@ $packages = Join-Path $repo 'artifacts/packages'
 New-Item -ItemType Directory -Path $packages -Force | Out-Null
 if (-not $SkipArchive) {
     $archive = Join-Path $packages "$packageName.zip"
-    Compress-Archive -LiteralPath $destination -DestinationPath $archive -Force
+    $stagedZip = Join-Path $packages ('.' + [guid]::NewGuid() + '.tmp.zip')
+    try {
+        Compress-Archive -LiteralPath $destination -DestinationPath $stagedZip
+        [IO.File]::Move($stagedZip, $archive, $true)
+    } finally {
+        if (Test-Path -LiteralPath $stagedZip) { Remove-Item -LiteralPath $stagedZip -Force }
+    }
     Write-Host "Portable ZIP: $archive"
 }
 Write-Host "Staging: $destination"
@@ -168,7 +184,7 @@ try {
     if ($previous.Build -ge 65535) { throw 'MSI build version limit reached. Update major/minor explicitly.' }
     $version = '{0}.{1}.{2}' -f $previous.Major, $previous.Minor, ($previous.Build + 1)
     Write-Host "Building Thermalright VibeWare $version from current source."
-    Invoke-Package -Architecture $Architecture -Configuration Debug -ImportSession $ImportSession -SkipArchive
+    Invoke-Package -Architecture $Architecture -Configuration Debug -Version $version -ImportSession $ImportSession -SkipArchive
     $payloads = @(Get-ChildItem -LiteralPath (Join-Path $repo 'artifacts/staging') -Directory)
     if ($payloads.Count -ne 1) { throw 'Expected exactly one fresh payload.' }
     & "$script:ScriptsRoot/build/Build-Msi.ps1" -PayloadPath $payloads[0].FullName -Architecture $Architecture -Version $version -ImportSession $ImportSession

@@ -131,6 +131,7 @@ def wix_source(payload, output, architecture="x64"):
         output=output.resolve(),
         home_url="https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/OpenAI",
         logo=ROOT / "Branding/app-icon.ico",
+        show_completion=True,
     )
     ET.indent(root)
     ET.ElementTree(root).write(output, encoding="utf-8", xml_declaration=True)

@@ -136,7 +136,6 @@ internal sealed partial class Studio : Window
 {
     private const string Site = "https://umbertogiacobbi.biz";
     private const int Hotkey = 0x5649;
-    private const uint WindowShown = 0x8002, WindowReordered = 0x8004, SkipOwnProcess = 2;
     private const uint WindowSubclassId = 0x56474E;
     private readonly WidgetCloseDialog closeDialog = new();
     private readonly SettingsStore store;
@@ -145,12 +144,11 @@ internal sealed partial class Studio : Window
     private readonly DispatcherQueueTimer renderTimer, peerOrderTimer, saveTimer, recoveryTimer;
     private readonly DesktopEffectRecovery recovery;
     private readonly WidgetTrayIcon tray;
-    private readonly WinEventCallback winEvent;
     private readonly SubclassCallback subclass;
     private readonly nint handle;
     private Preferences preferences;
     private IReadOnlyList<DisplayTarget> displays = [];
-    private nint orderHook;
+    private PeerOrderWatcher? orderWatcher;
     private bool syncing, closing, hotkeyRegistered, dirty, quitPending;
     private string? editId;
 
@@ -184,7 +182,6 @@ internal sealed partial class Studio : Window
         saveTimer.Interval = TimeSpan.FromMilliseconds(300);
         saveTimer.IsRepeating = false;
         saveTimer.Tick += (_, _) => Flush();
-        winEvent = OnPeerWindowChanged;
         peerOrderTimer = DispatcherQueue.CreateTimer();
         peerOrderTimer.Interval = TimeSpan.FromMilliseconds(16);
         peerOrderTimer.IsRepeating = false;
@@ -459,23 +456,36 @@ internal sealed partial class Studio : Window
     {
         if (active)
         {
-            if (orderHook == 0)
-                orderHook = SetWinEventHook(WindowShown, WindowReordered, 0, winEvent, 0, 0, SkipOwnProcess);
+            if (orderWatcher is null)
+            {
+                var watcher = new PeerOrderWatcher(DispatcherQueue, OnPeerWindowChanged, OnPeerOrderFailed);
+                orderWatcher = watcher;
+                try { watcher.Start(); }
+                catch { orderWatcher = null; watcher.Dispose(); throw; }
+            }
         }
         else
         {
             peerOrderTimer.Stop();
-            if (orderHook != 0) { UnhookWinEvent(orderHook); orderHook = 0; }
+            var watcher = orderWatcher;
+            orderWatcher = null;
+            watcher?.Dispose();
         }
     }
 
-    private void OnPeerWindowChanged(nint hook, uint type, nint window, int objectId, int childId, uint thread, uint tick)
+    private void OnPeerWindowChanged(PeerOrderWatcher watcher, bool checkAll, nint[] windows)
     {
-        if (hook != orderHook || window == 0 || objectId != 0 || childId != 0 || peerOrderTimer.IsRunning ||
-            type is not (WindowShown or WindowReordered)) return;
-        // A reorder may name the parent of the moved windows instead of a peer.
-        if ((type == WindowReordered && window == GetDesktopWindow()) || overlay.IsPeerOnSelectedDisplay(window))
-            peerOrderTimer.Start();
+        if (closing || watcher != orderWatcher || peerOrderTimer.IsRunning) return;
+        if (!checkAll && !windows.Any(overlay.IsPeerOnSelectedDisplay)) return;
+        // A desktop reorder or an overflowing batch requires rechecking all peers.
+        peerOrderTimer.Start();
+    }
+
+    private void OnPeerOrderFailed(PeerOrderWatcher watcher, string reason)
+    {
+        if (closing || watcher != orderWatcher) return;
+        Log.Error("Window order monitoring failed: {Reason}", reason);
+        SetEffect(false, "Vignette stopped: window order monitoring is unavailable. " + reason);
     }
 
     private nint OnWindowMessage(nint window, uint code, nint wp, nint lp, nuint id, nuint data)
@@ -609,10 +619,6 @@ internal sealed partial class Studio : Window
     private static extern bool RemoveWindowSubclass(nint window, SubclassCallback callback, nuint id);
     [DllImport("comctl32.dll")]
     private static extern nint DefSubclassProc(nint window, uint message, nint wp, nint lp);
-    private delegate void WinEventCallback(nint hook, uint evt, nint window, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hwnd, int id);
-    [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint dll, WinEventCallback callback, uint pid, uint tid, uint flags);
-    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
-    [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
 }

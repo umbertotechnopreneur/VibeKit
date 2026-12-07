@@ -19,6 +19,12 @@
 import { textElement } from "./markdown.js";
 import { pause, makeId, resourceUrl } from "./path.js";
 import { cleanDiagramSvg } from "./diagram-svg.js";
+import { localize } from "./i18n.js";
+import { ViewerZoomToolbar } from "./viewer-zoom-toolbar.js";
+
+const minimumDiagramScale = 0.001;
+const maximumDiagramScale = 4;
+const diagramZoomSteps = [0.1, 0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4];
 
 let queue = Promise.resolve();
 const supported = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|timeline|mindmap|pie|gantt)\b/u;
@@ -116,7 +122,7 @@ async function renderOne(element, valid, appearance, renderer) {
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", "Diagram from " + source.split(/\r?\n/u)[0].slice(0, 120));
     const details = document.createElement("details");
-    details.append(textElement("summary", "Diagram source"), textElement("pre", source));
+    details.append(localize(textElement("summary", ""), "Diagram source"), textElement("pre", source));
     element.replaceChildren(svg, details);
   } catch (error) {
     if (!valid()) {
@@ -131,6 +137,122 @@ async function renderOne(element, valid, appearance, renderer) {
   }
   await pause();
 }
+/** Limits a fitted SVG to positive scrollable dimensions even when one axis is very large. */
+function boundDiagramScale(value) {
+  return Math.min(maximumDiagramScale, Math.max(minimumDiagramScale, value));
+}
+
+/** Attaches the live diagram's independent zoom after mounting; rendered exports never use this path. */
+export function mountDiagramZoom(diagram, signal) {
+  const svg = diagram.querySelector(":scope > svg");
+  const box = svg?.viewBox?.baseVal;
+  if (!box || !Number.isFinite(box.width) || !Number.isFinite(box.height) ||
+      box.width <= 0 || box.height <= 0 || signal.aborted) {
+    return;
+  }
+  const width = box.width;
+  const height = box.height;
+  const details = diagram.querySelector(":scope > details");
+  svg.style.removeProperty("max-width");
+  const surface = textElement("div", "", "mv-diagram-surface");
+  surface.style.setProperty("--mv-diagram-natural-height", height + "px");
+  surface.style.setProperty("--mv-diagram-height-ratio", String(height / width));
+
+  const viewport = textElement("div", "", "mv-diagram-viewport");
+  viewport.tabIndex = 0;
+  viewport.setAttribute("role", "region");
+  viewport.setAttribute("aria-label", svg.getAttribute("aria-label") ?? "Diagram");
+  const canvas = textElement("div", "", "mv-diagram-canvas");
+  canvas.append(svg);
+  viewport.append(canvas);
+
+  let scale = 1;
+  let fit = "both";
+  const toolbar = new ViewerZoomToolbar(action => {
+    if (signal.aborted) return;
+    if (action === "in" || action === "out") {
+      stepZoom(action === "in" ? 1 : -1);
+    } else {
+      fitAxis(action === "fit-width" ? "width" : "height");
+    }
+  });
+  const stage = textElement("div", "", "mv-diagram-stage");
+  stage.append(viewport, toolbar.element);
+  surface.append(stage);
+  if (details) {
+    const footer = textElement("div", "", "mv-diagram-footer");
+    footer.append(details);
+    surface.append(footer);
+  }
+  diagram.replaceChildren(surface);
+
+  /** Holds the viewport center stable while its actual scrollable SVG dimensions change. */
+  function applyScale(value, anchor = true) {
+    const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, viewport.scrollWidth);
+    const centerY = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, viewport.scrollHeight);
+    scale = boundDiagramScale(value);
+    svg.style.width = width * scale + "px";
+    svg.style.height = height * scale + "px";
+    if (anchor) {
+      viewport.scrollLeft = centerX * viewport.scrollWidth - viewport.clientWidth / 2;
+      viewport.scrollTop = centerY * viewport.scrollHeight - viewport.clientHeight / 2;
+    }
+    toolbar.update({
+      percent: scale * 100, mode: fit && "fit-" + fit, canZoomIn: scale < maximumDiagramScale,
+      canZoomOut: scale > minimumDiagramScale, canFitWidth: true, canFitHeight: true
+    });
+  }
+
+  /** Measures only the diagram viewport, excluding the caption and zoom controls below it. */
+  function fitToViewport() {
+    const style = getComputedStyle(viewport);
+    const availableWidth = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const availableHeight = viewport.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (availableWidth <= 0 || availableHeight <= 0) {
+      return;
+    }
+    const widthScale = availableWidth / width;
+    const heightScale = availableHeight / height;
+    applyScale(fit === "width" ? widthScale : fit === "height" ? heightScale : Math.min(widthScale, heightScale, 1), false);
+    if (fit !== "height") {
+      viewport.scrollLeft = 0;
+    }
+    if (fit !== "width") {
+      viewport.scrollTop = 0;
+    }
+  }
+
+  /** Keeps a fitted axis responsive until the user chooses an explicit scale. */
+  function fitAxis(axis) {
+    fit = axis;
+    fitToViewport();
+  }
+
+  /** Steps through useful percentages and retains the visible center. */
+  function stepZoom(direction) {
+    fit = null;
+    const next = direction > 0
+      ? diagramZoomSteps.find(value => value > scale + 0.0001) ?? maximumDiagramScale
+      : diagramZoomSteps.findLast(value => value < scale - 0.0001) ?? scale / 2;
+    applyScale(next);
+  }
+
+  /** Leave enough scrollable clearance for the last node under the floating glass, including wrapped buttons. */
+  function updateViewport() {
+    if (signal.aborted) return;
+    const inset = Math.ceil(toolbar.element.getBoundingClientRect().height) + 14 + "px";
+    if (surface.style.getPropertyValue("--mv-diagram-tools-inset") !== inset) {
+      surface.style.setProperty("--mv-diagram-tools-inset", inset);
+    }
+    if (fit) fitToViewport();
+  }
+  const observer = new ResizeObserver(updateViewport);
+  observer.observe(viewport);
+  observer.observe(toolbar.element);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  updateViewport();
+}
+
 /** Serialize Mermaid jobs; an optional signal releases the active sandbox when a preview is closed. */
 export function renderDiagrams(elements, valid, appearance, signal) {
   /** Render this job's diagrams in order while stopping when their document generation is obsolete. */

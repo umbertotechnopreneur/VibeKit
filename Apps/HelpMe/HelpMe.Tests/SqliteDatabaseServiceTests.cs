@@ -74,7 +74,7 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
         await service.InitializeAsync(CancellationToken.None);
 
         await using var connection = await OpenDatabaseAsync();
-        Assert.Equal(9, await ReadSchemaVersionAsync(connection));
+        Assert.Equal(SqliteSchema.Version, await ReadSchemaVersionAsync(connection));
         Assert.Equal(1L, await ExecuteScalarInt64Async(connection, "SELECT COUNT(*) FROM app_settings WHERE id = 1;"));
     }
 
@@ -122,12 +122,43 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
         var settings = await service.LoadSettingsAsync(CancellationToken.None);
         Assert.Equal("fr", settings.Language);
         await using var verificationConnection = await OpenDatabaseAsync();
-        Assert.Equal(9, await ReadSchemaVersionAsync(verificationConnection));
+        Assert.Equal(SqliteSchema.Version, await ReadSchemaVersionAsync(verificationConnection));
         Assert.Equal(
             1L,
             await ExecuteScalarInt64Async(
                 verificationConnection,
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_ai_requests_occurred';"));
+    }
+
+    /// <summary>Assigns a legacy profile one assistant name and preserves an edited name across restarts.</summary>
+    [Fact]
+    public async Task InitializeAsync_VersionTen_AssignsAssistantNameWithoutReplacingProfile()
+    {
+        var service = CreateService();
+        await service.InitializeAsync(CancellationToken.None);
+        await using (var connection = await OpenDatabaseAsync())
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE app_settings DROP COLUMN assistant_name;
+                UPDATE app_settings SET preferred_name = 'Luca', setup_completed = 1 WHERE id = 1;
+                PRAGMA user_version = 10;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await service.InitializeAsync(CancellationToken.None);
+        var migrated = await service.LoadSettingsAsync(CancellationToken.None);
+        Assert.Matches(@"^[A-Za-z]+ [A-Za-z]+$", migrated.AssistantName);
+        Assert.Equal("Luca", migrated.PreferredName);
+        Assert.True(migrated.SetupCompleted);
+
+        await service.InitializeAsync(CancellationToken.None);
+        Assert.Equal(migrated.AssistantName, (await service.LoadSettingsAsync(CancellationToken.None)).AssistantName);
+
+        await service.SaveSettingsAsync(migrated with { AssistantName = "  Ada Lovelace  " }, CancellationToken.None);
+        await service.InitializeAsync(CancellationToken.None);
+        Assert.Equal("Ada Lovelace", (await service.LoadSettingsAsync(CancellationToken.None)).AssistantName);
     }
 
     /// <summary>Verifies that persisted preamble text is Unicode-normalized and stripped of invisible formatting controls.</summary>

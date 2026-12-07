@@ -101,14 +101,47 @@ internal static class TerminalTheme
     {
         ArgumentNullException.ThrowIfNull(metrics);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(preferredPairs);
-        var responsivePairs = width >= 112 ? 3 : width >= 72 ? 2 : 1;
+        var responsivePairs = width >= 112 ? 3 : width >= 96 ? 2 : 1;
         var pairs = preservePairCount ? preferredPairs : Math.Min(preferredPairs, responsivePairs);
+        var labelWidths = metrics.Select(metric => TerminalText.Width(metric.Label + ":")).ToArray();
+        var valueWidths = metrics.Select(metric => TerminalText.Width(metric.Value)).ToArray();
+        while (!preservePairCount && pairs > 1)
+        {
+            // Each grid column has to fit its widest entry, even if those entries occur on different rows.
+            var requiredWidth = pairs + (pairs - 1) * 2;
+            for (var pair = 0; pair < pairs; pair++)
+            {
+                requiredWidth += Math.Max(pair == 0 ? firstLabelWidth ?? 0 : 0,
+                    labelWidths.Where((_, index) => index % pairs == pair).DefaultIfEmpty().Max());
+                requiredWidth += valueWidths.Where((_, index) => index % pairs == pair).DefaultIfEmpty().Max();
+            }
+
+            if (requiredWidth <= width) break;
+            pairs--;
+        }
         var grid = new Grid();
+
+        var widestLabel = Math.Max(firstLabelWidth ?? 0, labelWidths.DefaultIfEmpty().Max());
+        if (pairs == 1 && width - widestLabel - 1 < Math.Min(16, valueWidths.DefaultIfEmpty().Max()))
+        {
+            grid.AddColumn(new GridColumn { Padding = new Padding(0) });
+            foreach (var metric in metrics)
+            {
+                grid.AddRow(new Text(TerminalText.PadLeft(metric.Label + ":", Math.Min(width, widestLabel)),
+                    Style.Parse(Muted)));
+                grid.AddRow(new Text(metric.Value, Style.Parse($"bold {metric.ValueColor}")));
+            }
+            return grid;
+        }
 
         for (var pair = 0; pair < pairs; pair++)
         {
-            grid.AddColumn(new GridColumn { Width = pair == 0 ? firstLabelWidth : null }.RightAligned().NoWrap());
-            grid.AddColumn(new GridColumn().LeftAligned());
+            grid.AddColumn(new GridColumn
+            {
+                Width = pair == 0 ? firstLabelWidth : null,
+                Padding = new Padding(0, 0, 1, 0)
+            }.RightAligned().NoWrap());
+            grid.AddColumn(new GridColumn { Padding = new Padding(0, 0, pair + 1 < pairs ? 2 : 0, 0) }.LeftAligned());
         }
 
         for (var offset = 0; offset < metrics.Count; offset += pairs)
@@ -121,7 +154,7 @@ internal static class TerminalTheme
                 {
                     var metric = metrics[offset + pair];
 
-                    row[pair * 2] = new Markup($"[{Muted}]{Markup.Escape(metric.Label)}:[/]");
+                    row[pair * 2] = new Text(metric.Label + ":", Style.Parse(Muted));
                     row[(pair * 2) + 1] = new Markup($"[bold {metric.ValueColor}]{Markup.Escape(metric.Value)}[/]");
                 }
                 else

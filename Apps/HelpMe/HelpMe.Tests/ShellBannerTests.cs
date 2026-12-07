@@ -69,6 +69,38 @@ public sealed class ShellBannerTests
         Assert.DoesNotContain(Compact(directory), compact, StringComparison.Ordinal);
     }
 
+    /// <summary>Checks the startup summary's separator column with all locales, icon modes and a narrow layout.</summary>
+    [Theory]
+    [InlineData("it", 104, false)]
+    [InlineData("en", 104, false)]
+    [InlineData("fr", 104, false)]
+    [InlineData("de", 104, false)]
+    [InlineData("es", 104, false)]
+    [InlineData("vi", 104, false)]
+    [InlineData("it", 104, true)]
+    [InlineData("it", 80, false)]
+    public void Header_AlignsFieldSeparatorsByTerminalCell(string language, int width, bool noEmoji)
+    {
+        var (_, output, text, shell) = CreateConsole(width, noEmoji);
+        text.SetLanguage(language);
+        shell.RenderHeader("query", AppSettings.Default with { Language = language }, true);
+
+        var lines = output.ToString().Split('\n');
+        var fields = new[] { text.Text("Status.Language"), text.Text("Status.Model"), text.Text("Shell.Thinking"), "AI" };
+        var positions = fields.Select(field =>
+        {
+            var label = field + ":";
+            var line = Assert.Single(lines, line => line.Contains(label, StringComparison.Ordinal));
+            var beforeColon = line[..(line.IndexOf(label, StringComparison.Ordinal) + field.Length)];
+            Assert.DoesNotContain("\uFE0F", beforeColon, StringComparison.Ordinal);
+            return TerminalText.Width(beforeColon);
+        }).ToArray();
+
+        Assert.Equal(positions[0], positions[2]);
+        Assert.Equal(positions[1], positions[3]);
+        if (width < 96) Assert.Equal(positions[0], positions[1]);
+    }
+
     /// <summary>Verifies wrapped direct notices retain the same two-cell left margin as conversation text.</summary>
     [Fact]
     public void Notice_WrappedLinesKeepTwoCellIndent()
@@ -80,6 +112,30 @@ public sealed class ShellBannerTests
         var lines = output.ToString().Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
         Assert.True(lines.Length > 1);
         Assert.All(lines, line => Assert.StartsWith("  ", line, StringComparison.Ordinal));
+    }
+
+    /// <summary>Closing a session shows its command outcomes and only a relevant cost, without detailed token accounting.</summary>
+    [Theory]
+    [InlineData(0, 0, 0, true)]
+    [InlineData(2, 1, 12, true)]
+    [InlineData(0, 1, 0, false)]
+    public void RuntimeStatus_FinalSummary_IsProportionate(int executed, int cancelled, int cents, bool costKnown)
+    {
+        var (_, output, text, shell) = CreateConsole(80, noEmoji: true);
+        shell.RenderRuntimeStatus(ShellRuntimeStatus.FromSettings(AppSettings.Default) with
+        {
+            FinalCommands = new SessionCommandCounts(executed, cancelled),
+            RunningCostUsd = cents / 100m,
+            SessionCostKnown = costKnown
+        });
+        var rendered = output.ToString();
+        Assert.Contains(executed == 0 && cancelled == 0 ? text.Text("Chat.NoCommands")
+            : text.Text("Shell.FinalCommands", executed, cancelled), rendered, StringComparison.Ordinal);
+        if (cents > 0 || !costKnown)
+            Assert.Contains(text.Text("Shell.FinalCost", costKnown ? "0,12 USD" : text.Text("Costs.Unavailable")), rendered, StringComparison.Ordinal);
+        else
+            Assert.Equal(text.Text("Chat.NoCommands"), rendered.Trim());
+        Assert.DoesNotContain(text.Text("Shell.ContextBudget"), rendered, StringComparison.Ordinal);
     }
 
     /// <summary>Verifies active context and operating budgets remain distinct from last-call and cumulative usage.</summary>

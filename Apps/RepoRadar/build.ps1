@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoProject = Join-Path $PSScriptRoot 'src\RepoRadar.csproj'
 $repoArtifacts = Join-Path $PSScriptRoot 'artifacts'
-$repoDistributions = Join-Path $repoArtifacts 'dist'
+$repoDistributions = Join-Path $repoArtifacts 'packages'
 $repoPython = (Get-Command python -ErrorAction Stop).Source
 $repoPackager = Join-Path $PSScriptRoot 'scripts\package.py'
 if ($Channel -in @('Portable','All')) {

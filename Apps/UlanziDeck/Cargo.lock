@@ -4619,7 +4619,7 @@ dependencies = [
 
 [[package]]
 name = "ulanzi-dock-vibeware"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-io",
@@ -4627,6 +4627,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "enigo",
+ "flate2",
  "fontdue",
  "futures-lite",
  "hidapi",

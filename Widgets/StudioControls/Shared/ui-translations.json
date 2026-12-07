@@ -10,6 +10,1346 @@
     "ja"
   ],
   "strings": {
+    "Could not read subtitle settings.": [
+      "Impossibile leggere le impostazioni dei sottotitoli.",
+      "Could not read subtitle settings.",
+      "Không thể đọc cài đặt phụ đề.",
+      "Impossible de lire les paramètres des sous-titres.",
+      "Untertiteleinstellungen konnten nicht gelesen werden.",
+      "자막 설정을 읽지 못했습니다.",
+      "无法读取字幕设置。",
+      "字幕設定を読み込めませんでした。"
+    ],
+    "Could not save subtitle settings.": [
+      "Impossibile salvare le impostazioni dei sottotitoli.",
+      "Could not save subtitle settings.",
+      "Không thể lưu cài đặt phụ đề.",
+      "Impossible d’enregistrer les paramètres des sous-titres.",
+      "Untertiteleinstellungen konnten nicht gespeichert werden.",
+      "자막 설정을 저장하지 못했습니다.",
+      "无法保存字幕设置。",
+      "字幕設定を保存できませんでした。"
+    ],
+    "Open the folder containing the generated subtitle files.": [
+      "Apri la cartella che contiene i file dei sottotitoli generati.",
+      "Open the folder containing the generated subtitle files.",
+      "Mở thư mục chứa các tệp phụ đề vừa tạo.",
+      "Ouvrez le dossier qui contient les fichiers de sous-titres générés.",
+      "Öffnen Sie den Ordner mit den erstellten Untertiteldateien.",
+      "생성한 자막 파일이 들어 있는 폴더를 엽니다.",
+      "打开包含生成的字幕文件的文件夹。",
+      "作成した字幕ファイルの保存先フォルダーを開きます。"
+    ],
+    "Requires a compatible 64-bit NVIDIA driver for CUDA 13.": [
+      "Richiede un driver NVIDIA a 64 bit compatibile con CUDA 13.",
+      "Requires a compatible 64-bit NVIDIA driver for CUDA 13.",
+      "Cần trình điều khiển NVIDIA 64 bit tương thích với CUDA 13.",
+      "Nécessite un pilote NVIDIA 64 bits compatible avec CUDA 13.",
+      "Erfordert einen mit CUDA 13 kompatiblen 64-Bit-NVIDIA-Treiber.",
+      "CUDA 13과 호환되는 64비트 NVIDIA 드라이버가 필요합니다.",
+      "需要与 CUDA 13 兼容的 64 位 NVIDIA 驱动。",
+      "CUDA 13 に対応する 64 ビットの NVIDIA ドライバーが必要です。"
+    ],
+    "Requires x86-64 Linux and glibc 2.34 or later.": [
+      "Richiede Linux x86-64 e glibc 2.34 o successiva.",
+      "Requires x86-64 Linux and glibc 2.34 or later.",
+      "Cần Linux x86-64 và glibc 2.34 trở lên.",
+      "Nécessite Linux x86-64 et glibc 2.34 ou version ultérieure.",
+      "Erfordert x86-64-Linux und glibc ab Version 2.34.",
+      "x86-64 Linux 및 glibc 2.34 이상이 필요합니다.",
+      "需要 x86-64 Linux 和 glibc 2.34 或更高版本。",
+      "x86-64 Linux と glibc 2.34 以降が必要です。"
+    ],
+    "Requires x86-64-v3, glibc 2.38 or later and a driver with Vulkan 1.2 support.": [
+      "Richiede x86-64-v3, glibc 2.38 o successiva e un driver che supporti Vulkan 1.2.",
+      "Requires x86-64-v3, glibc 2.38 or later and a driver with Vulkan 1.2 support.",
+      "Cần x86-64-v3, glibc 2.38 trở lên và trình điều khiển hỗ trợ Vulkan 1.2.",
+      "Nécessite x86-64-v3, glibc 2.38 ou version ultérieure, ainsi qu’un pilote compatible avec Vulkan 1.2.",
+      "Erfordert x86-64-v3, glibc ab Version 2.38 und einen Treiber mit Vulkan-1.2-Unterstützung.",
+      "x86-64-v3, glibc 2.38 이상 및 Vulkan 1.2를 지원하는 드라이버가 필요합니다.",
+      "需要 x86-64-v3、glibc 2.38 或更高版本，以及支持 Vulkan 1.2 的驱动。",
+      "x86-64-v3、glibc 2.38 以降、および Vulkan 1.2 対応ドライバーが必要です。"
+    ],
+    "Cancel the current download or subtitle job.": [
+      "Annulla il download o la generazione dei sottotitoli in corso.",
+      "Cancel the current download or subtitle job.",
+      "Hủy tác vụ tải xuống hoặc tạo phụ đề hiện tại.",
+      "Annulez le téléchargement ou la création de sous-titres en cours.",
+      "Den laufenden Download oder Untertitelauftrag abbrechen.",
+      "진행 중인 다운로드 또는 자막 작업을 취소합니다.",
+      "取消当前下载或字幕任务。",
+      "進行中のダウンロードまたは字幕作成をキャンセルします。"
+    ],
+    "Installation cancelled.": [
+      "Installazione annullata.",
+      "Installation cancelled.",
+      "Đã hủy cài đặt.",
+      "Installation annulée.",
+      "Installation abgebrochen.",
+      "설치를 취소했습니다.",
+      "已取消安装。",
+      "インストールをキャンセルしました。"
+    ],
+    "Could not install the subtitle tools.": [
+      "Impossibile installare gli strumenti per i sottotitoli.",
+      "Could not install the subtitle tools.",
+      "Không thể cài đặt công cụ phụ đề.",
+      "Impossible d’installer les outils de sous-titrage.",
+      "Die Untertitelwerkzeuge konnten nicht installiert werden.",
+      "자막 도구를 설치하지 못했습니다.",
+      "无法安装字幕工具。",
+      "字幕ツールをインストールできませんでした。"
+    ],
+    "Download and install": [
+      "Scarica e installa",
+      "Download and install",
+      "Tải xuống và cài đặt",
+      "Télécharger et installer",
+      "Herunterladen und installieren",
+      "다운로드 및 설치",
+      "下载并安装",
+      "ダウンロードしてインストール"
+    ],
+    "Translation languages": [
+      "Lingue di traduzione",
+      "Translation languages",
+      "Ngôn ngữ đích",
+      "Langues de traduction",
+      "Zielsprachen",
+      "번역할 언어",
+      "翻译目标语言",
+      "翻訳先の言語"
+    ],
+    "Keep the original subtitles and save one SRT for each translation. Translation runs locally on the CPU.": [
+      "Mantieni i sottotitoli originali e salva un SRT per ogni traduzione. La traduzione avviene su questo computer tramite CPU.",
+      "Keep the original subtitles and save one SRT for each translation. Translation runs locally on the CPU.",
+      "Giữ phụ đề gốc và lưu mỗi bản dịch thành một tệp SRT. Bản dịch được xử lý trên CPU của máy này.",
+      "Conservez les sous-titres d’origine et enregistrez un SRT par traduction. La traduction utilise le processeur de cet ordinateur.",
+      "Originaluntertitel beibehalten und jede Übersetzung als eigene SRT-Datei speichern. Die Übersetzung läuft lokal auf der CPU.",
+      "원본 자막을 보관하고 번역마다 SRT 파일을 저장합니다. 번역은 이 컴퓨터의 CPU에서 실행됩니다.",
+      "保留原始字幕，并为每种译文保存一个 SRT 文件。翻译在本机 CPU 上运行。",
+      "元の字幕を残し、翻訳ごとに SRT ファイルを保存します。翻訳にはこのコンピューターの CPU を使用します。"
+    ],
+    "Existing tools": [
+      "Strumenti già installati",
+      "Existing tools",
+      "Công cụ đã cài đặt",
+      "Outils déjà installés",
+      "Vorhandene Werkzeuge",
+      "기존 도구",
+      "已安装的工具",
+      "インストール済みのツール"
+    ],
+    "CPU": [
+      "CPU",
+      "CPU",
+      "CPU",
+      "Processeur",
+      "CPU",
+      "CPU",
+      "CPU",
+      "CPU"
+    ],
+    "AMD GPU (Vulkan)": [
+      "GPU AMD (Vulkan)",
+      "AMD GPU (Vulkan)",
+      "GPU AMD (Vulkan)",
+      "GPU AMD (Vulkan)",
+      "AMD-GPU (Vulkan)",
+      "AMD GPU(Vulkan)",
+      "AMD GPU（Vulkan）",
+      "AMD GPU（Vulkan）"
+    ],
+    "Intel GPU (Vulkan)": [
+      "GPU Intel (Vulkan)",
+      "Intel GPU (Vulkan)",
+      "GPU Intel (Vulkan)",
+      "GPU Intel (Vulkan)",
+      "Intel-GPU (Vulkan)",
+      "Intel GPU(Vulkan)",
+      "Intel GPU（Vulkan）",
+      "Intel GPU（Vulkan）"
+    ],
+    "NVIDIA GPU (CUDA)": [
+      "GPU NVIDIA (CUDA)",
+      "NVIDIA GPU (CUDA)",
+      "GPU NVIDIA (CUDA)",
+      "GPU NVIDIA (CUDA)",
+      "NVIDIA-GPU (CUDA)",
+      "NVIDIA GPU(CUDA)",
+      "NVIDIA GPU（CUDA）",
+      "NVIDIA GPU（CUDA）"
+    ],
+    "Install the selected local speech engine and any models needed for your translation languages.": [
+      "Installa il motore di riconoscimento vocale scelto e i modelli necessari per le lingue di traduzione selezionate.",
+      "Install the selected local speech engine and any models needed for your translation languages.",
+      "Cài đặt bộ nhận dạng giọng nói cục bộ đã chọn và các mô hình cần cho ngôn ngữ đích.",
+      "Installez le moteur de reconnaissance vocale sélectionné et les modèles nécessaires aux langues de traduction choisies.",
+      "Die gewählte Spracherkennung und die für die Zielsprachen benötigten Modelle installieren.",
+      "선택한 로컬 음성 인식 엔진과 번역할 언어에 필요한 모델을 설치합니다.",
+      "安装所选的本地语音识别引擎，以及翻译目标语言所需的模型。",
+      "選択したローカル音声認識エンジンと翻訳先の言語に必要なモデルをインストールします。"
+    ],
+    "CPU recognition works without a graphics driver.": [
+      "Il riconoscimento tramite CPU funziona anche senza driver grafico.",
+      "CPU recognition works without a graphics driver.",
+      "Nhận dạng trên CPU không cần trình điều khiển đồ họa.",
+      "La reconnaissance sur processeur fonctionne sans pilote graphique.",
+      "Spracherkennung über die CPU funktioniert ohne Grafiktreiber.",
+      "CPU 음성 인식은 그래픽 드라이버 없이도 작동합니다.",
+      "使用 CPU 识别语音无需显卡驱动。",
+      "CPU での音声認識にはグラフィックスドライバーが不要です。"
+    ],
+    "Install a graphics driver with Vulkan 1.2 support for this GPU.": [
+      "Installa un driver grafico che supporti Vulkan 1.2 per questa GPU.",
+      "Install a graphics driver with Vulkan 1.2 support for this GPU.",
+      "Cài đặt trình điều khiển đồ họa hỗ trợ Vulkan 1.2 cho GPU này.",
+      "Installez un pilote graphique compatible avec Vulkan 1.2 pour ce GPU.",
+      "Installieren Sie für diese GPU einen Grafiktreiber mit Vulkan-1.2-Unterstützung.",
+      "이 GPU에 Vulkan 1.2를 지원하는 그래픽 드라이버를 설치하세요.",
+      "请为此 GPU 安装支持 Vulkan 1.2 的显卡驱动。",
+      "この GPU 用の Vulkan 1.2 対応グラフィックスドライバーをインストールしてください。"
+    ],
+    "Requires a compatible 64-bit NVIDIA driver for CUDA 12.4.": [
+      "Richiede un driver NVIDIA a 64 bit compatibile con CUDA 12.4.",
+      "Requires a compatible 64-bit NVIDIA driver for CUDA 12.4.",
+      "Cần trình điều khiển NVIDIA 64 bit tương thích với CUDA 12.4.",
+      "Nécessite un pilote NVIDIA 64 bits compatible avec CUDA 12.4.",
+      "Erfordert einen mit CUDA 12.4 kompatiblen 64-Bit-NVIDIA-Treiber.",
+      "CUDA 12.4와 호환되는 64비트 NVIDIA 드라이버가 필요합니다.",
+      "需要与 CUDA 12.4 兼容的 64 位 NVIDIA 驱动。",
+      "CUDA 12.4 に対応する 64 ビットの NVIDIA ドライバーが必要です。"
+    ],
+    "Use the local speech engine, model and executable paths below.": [
+      "Usa il motore locale, il modello e i percorsi degli eseguibili indicati qui sotto.",
+      "Use the local speech engine, model and executable paths below.",
+      "Dùng bộ nhận dạng cục bộ, mô hình và đường dẫn tệp thực thi bên dưới.",
+      "Utilisez le moteur local, le modèle et les chemins des exécutables indiqués ci-dessous.",
+      "Die unten angegebenen lokalen Programme, das Modell und die Dateipfade verwenden.",
+      "아래에 지정한 로컬 음성 인식 엔진, 모델, 실행 파일 경로를 사용합니다.",
+      "使用下方指定的本地语音引擎、模型和可执行文件路径。",
+      "以下で指定したローカルの音声認識エンジン、モデル、実行ファイルのパスを使用します。"
+    ],
+    "Speech recognition hardware": [
+      "Hardware per il riconoscimento vocale",
+      "Speech recognition hardware",
+      "Phần cứng nhận dạng giọng nói",
+      "Matériel de reconnaissance vocale",
+      "Hardware für die Spracherkennung",
+      "음성 인식 하드웨어",
+      "语音识别硬件",
+      "音声認識用ハードウェア"
+    ],
+    "Choose the hardware for local speech recognition or use tools already installed.": [
+      "Scegli l’hardware per il riconoscimento vocale sul computer oppure usa gli strumenti già installati.",
+      "Choose the hardware for local speech recognition or use tools already installed.",
+      "Chọn phần cứng để nhận dạng giọng nói trên máy hoặc dùng các công cụ đã được cài đặt.",
+      "Choisissez le matériel de reconnaissance vocale locale ou utilisez les outils déjà installés.",
+      "Wählen Sie die Hardware für die lokale Spracherkennung oder verwenden Sie bereits installierte Werkzeuge.",
+      "로컬 음성 인식에 사용할 하드웨어를 선택하거나 기존 도구를 사용하세요.",
+      "选择用于本地语音识别的硬件，或使用已安装的工具。",
+      "ローカル音声認識に使用するハードウェアを選ぶか、インストール済みのツールを使用してください。"
+    ],
+    "Choose the spoken language to enable translations.": [
+      "Scegli la lingua parlata per abilitare le traduzioni.",
+      "Choose the spoken language to enable translations.",
+      "Chọn ngôn ngữ nói để bật chức năng dịch.",
+      "Choisissez la langue parlée pour activer les traductions.",
+      "Wählen Sie die gesprochene Sprache, um Übersetzungen zu aktivieren.",
+      "번역을 사용하려면 음성 언어를 선택하세요.",
+      "请选择语音语言以启用翻译。",
+      "翻訳を有効にするには、音声の言語を選んでください。"
+    ],
+    "Download and install this hardware package before generating subtitles.": [
+      "Prima di generare i sottotitoli, scarica e installa il pacchetto per questo hardware.",
+      "Download and install this hardware package before generating subtitles.",
+      "Tải xuống và cài đặt gói dành cho phần cứng này trước khi tạo phụ đề.",
+      "Téléchargez et installez le paquet adapté à ce matériel avant de générer les sous-titres.",
+      "Laden Sie vor der Untertitelerstellung das Paket für diese Hardware herunter und installieren Sie es.",
+      "자막을 생성하기 전에 이 하드웨어용 패키지를 다운로드하여 설치하세요.",
+      "生成字幕前，请下载并安装适用于此硬件的软件包。",
+      "字幕を作成する前に、このハードウェア用のパッケージをダウンロードしてインストールしてください。"
+    ],
+    "Download and install the models for the selected translation languages.": [
+      "Scarica e installa i modelli per le lingue di traduzione selezionate.",
+      "Download and install the models for the selected translation languages.",
+      "Tải xuống và cài đặt các mô hình cho ngôn ngữ đích đã chọn.",
+      "Téléchargez et installez les modèles correspondant aux langues de traduction choisies.",
+      "Laden Sie die Modelle für die ausgewählten Zielsprachen herunter und installieren Sie sie.",
+      "번역할 언어에 필요한 모델을 다운로드하여 설치하세요.",
+      "请下载并安装所选目标语言的模型。",
+      "選択した翻訳先言語のモデルをダウンロードしてインストールしてください。"
+    ],
+    "Installing speech recognition tools…": [
+      "Installazione degli strumenti di riconoscimento vocale…",
+      "Installing speech recognition tools…",
+      "Đang cài đặt công cụ nhận dạng giọng nói…",
+      "Installation des outils de reconnaissance vocale…",
+      "Spracherkennungswerkzeuge werden installiert…",
+      "음성 인식 도구 설치 중…",
+      "正在安装语音识别工具…",
+      "音声認識ツールをインストール中…"
+    ],
+    "Installing translation tools and models…": [
+      "Installazione degli strumenti e dei modelli di traduzione…",
+      "Installing translation tools and models…",
+      "Đang cài đặt công cụ và mô hình dịch…",
+      "Installation des outils et des modèles de traduction…",
+      "Übersetzungswerkzeuge und Modelle werden installiert…",
+      "번역 도구 및 모델 설치 중…",
+      "正在安装翻译工具和模型…",
+      "翻訳ツールとモデルをインストール中…"
+    ],
+    "Subtitle tools are ready.": [
+      "Gli strumenti per i sottotitoli sono pronti.",
+      "Subtitle tools are ready.",
+      "Công cụ phụ đề đã sẵn sàng.",
+      "Les outils de sous-titrage sont prêts.",
+      "Die Untertitelwerkzeuge sind bereit.",
+      "자막 도구가 준비되었습니다.",
+      "字幕工具已就绪。",
+      "字幕ツールの準備ができました。"
+    ],
+    "Original": [
+      "Originale",
+      "Original",
+      "Bản gốc",
+      "Original",
+      "Original",
+      "원본",
+      "原文",
+      "原文"
+    ],
+    "Translating subtitles…": [
+      "Traduzione dei sottotitoli in corso…",
+      "Translating subtitles…",
+      "Đang dịch phụ đề…",
+      "Traduction des sous-titres…",
+      "Untertitel werden übersetzt…",
+      "자막 번역 중…",
+      "正在翻译字幕…",
+      "字幕を翻訳中…"
+    ],
+    "Translation": [
+      "Traduzione",
+      "Translation",
+      "Bản dịch",
+      "Traduction",
+      "Übersetzung",
+      "번역",
+      "译文",
+      "翻訳"
+    ],
+    "Original SRT for Codex": [
+      "SRT originale per Codex",
+      "Original SRT for Codex",
+      "SRT gốc cho Codex",
+      "SRT original pour Codex",
+      "Original-SRT für Codex",
+      "Codex용 원본 SRT",
+      "供 Codex 使用的原始 SRT",
+      "Codex 用の原文 SRT"
+    ],
+    "Argos Translate (offline)": [
+      "Argos Translate (offline)",
+      "Argos Translate (offline)",
+      "Argos Translate (ngoại tuyến)",
+      "Argos Translate (hors ligne)",
+      "Argos Translate (offline)",
+      "Argos Translate(오프라인)",
+      "Argos Translate（离线）",
+      "Argos Translate（オフライン）"
+    ],
+    "Ollama (local language model)": [
+      "Ollama (modello linguistico locale)",
+      "Ollama (local language model)",
+      "Ollama (mô hình ngôn ngữ cục bộ)",
+      "Ollama (modèle de langue local)",
+      "Ollama (lokales Sprachmodell)",
+      "Ollama(로컬 언어 모델)",
+      "Ollama（本地语言模型）",
+      "Ollama（ローカル言語モデル）"
+    ],
+    "Ollama model": [
+      "Modello Ollama",
+      "Ollama model",
+      "Mô hình Ollama",
+      "Modèle Ollama",
+      "Ollama-Modell",
+      "Ollama 모델",
+      "Ollama 模型",
+      "Ollama モデル"
+    ],
+    "Enter the local model tag, for example qwen2.5:7b. Download and install fetches the model through Ollama.": [
+      "Inserisci il tag del modello locale, ad esempio qwen2.5:7b. Il pulsante Scarica e installa scarica il modello tramite Ollama.",
+      "Enter the local model tag, for example qwen2.5:7b. Download and install fetches the model through Ollama.",
+      "Nhập mã mô hình cục bộ, ví dụ qwen2.5:7b. Nút Tải xuống và cài đặt sẽ tải mô hình qua Ollama.",
+      "Saisissez l’identifiant du modèle local, par exemple qwen2.5:7b. Le bouton Télécharger et installer récupère le modèle via Ollama.",
+      "Geben Sie die Kennung des lokalen Modells ein, z. B. qwen2.5:7b. Über „Herunterladen und installieren“ ruft Ollama das Modell ab.",
+      "qwen2.5:7b와 같이 로컬 모델 태그를 입력하세요. 다운로드 및 설치를 누르면 Ollama를 통해 모델을 가져옵니다.",
+      "请输入本地模型标签，例如 qwen2.5:7b。点击“下载并安装”可通过 Ollama 获取模型。",
+      "ローカルモデルのタグを入力してください（例：qwen2.5:7b）。「ダウンロードしてインストール」を選ぶと Ollama 経由でモデルを取得します。"
+    ],
+    "Generate the original SRT, open its folder and attach the file to your Codex chat.": [
+      "Genera l’SRT originale, apri la cartella e allega il file alla chat di Codex.",
+      "Generate the original SRT, open its folder and attach the file to your Codex chat.",
+      "Tạo tệp SRT gốc, mở thư mục chứa tệp và đính kèm vào cuộc trò chuyện Codex.",
+      "Générez le SRT original, ouvrez son dossier et joignez le fichier à votre conversation Codex.",
+      "Erstellen Sie die Original-SRT, öffnen Sie den Ordner und hängen Sie die Datei an Ihren Codex-Chat an.",
+      "원본 SRT를 생성한 후 폴더를 열어 파일을 Codex 채팅에 첨부하세요.",
+      "生成原始 SRT 后，打开所在文件夹，将文件附加到 Codex 对话中。",
+      "原文の SRT を作成し、保存先フォルダーを開いて Codex のチャットに添付してください。"
+    ],
+    "Translation method": [
+      "Metodo di traduzione",
+      "Translation method",
+      "Phương thức dịch",
+      "Méthode de traduction",
+      "Übersetzungsmethode",
+      "번역 방식",
+      "翻译方式",
+      "翻訳方法"
+    ],
+    "Choose how to translate the original subtitles after recording.": [
+      "Scegli come tradurre i sottotitoli originali dopo la registrazione.",
+      "Choose how to translate the original subtitles after recording.",
+      "Chọn cách dịch phụ đề gốc sau khi ghi hình.",
+      "Choisissez comment traduire les sous-titres d’origine après l’enregistrement.",
+      "Wählen Sie, wie die Originaluntertitel nach der Aufnahme übersetzt werden sollen.",
+      "녹화 후 원본 자막을 번역할 방식을 선택하세요.",
+      "选择录制结束后翻译原始字幕的方式。",
+      "録画後に元の字幕を翻訳する方法を選んでください。"
+    ],
+    "Enter an Ollama model tag.": [
+      "Inserisci il tag di un modello Ollama.",
+      "Enter an Ollama model tag.",
+      "Nhập mã mô hình Ollama.",
+      "Saisissez un identifiant de modèle Ollama.",
+      "Geben Sie eine Ollama-Modellkennung ein.",
+      "Ollama 모델 태그를 입력하세요.",
+      "请输入 Ollama 模型标签。",
+      "Ollama モデルのタグを入力してください。"
+    ],
+    "Ollama translates each selected language on this computer. Download and install prepares the local runtime and model.": [
+      "Ollama traduce nelle lingue selezionate su questo computer. Il pulsante Scarica e installa prepara il motore locale e il modello.",
+      "Ollama translates each selected language on this computer. Download and install prepares the local runtime and model.",
+      "Ollama dịch sang các ngôn ngữ đã chọn ngay trên máy này. Nút Tải xuống và cài đặt sẽ chuẩn bị bộ thực thi và mô hình cục bộ.",
+      "Ollama traduit dans les langues choisies sur cet ordinateur. Le bouton Télécharger et installer prépare le moteur local et le modèle.",
+      "Ollama übersetzt auf diesem Computer in die ausgewählten Sprachen. „Herunterladen und installieren“ richtet die lokale Laufzeit und das Modell ein.",
+      "Ollama는 이 컴퓨터에서 선택한 언어로 번역합니다. 다운로드 및 설치를 누르면 로컬 실행 환경과 모델을 준비합니다.",
+      "Ollama 在此计算机上翻译为所选语言。点击“下载并安装”以准备本地运行环境和模型。",
+      "Ollama はこのコンピューター上で選択した言語に翻訳します。「ダウンロードしてインストール」でローカル実行環境とモデルを準備します。"
+    ],
+    "The tools could not be downloaded. Check your internet connection and try again.": [
+      "Impossibile scaricare gli strumenti. Verifica la connessione Internet e riprova.",
+      "The tools could not be downloaded. Check your internet connection and try again.",
+      "Không thể tải công cụ. Hãy kiểm tra kết nối Internet rồi thử lại.",
+      "Impossible de télécharger les outils. Vérifiez votre connexion Internet et réessayez.",
+      "Die Werkzeuge konnten nicht heruntergeladen werden. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.",
+      "도구를 다운로드하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+      "无法下载工具。请检查互联网连接后重试。",
+      "ツールをダウンロードできませんでした。インターネット接続を確認して再試行してください。"
+    ],
+    "The download did not pass verification. Try installing the tools again.": [
+      "Il file scaricato non ha superato la verifica. Riprova a installare gli strumenti.",
+      "The download did not pass verification. Try installing the tools again.",
+      "Tệp tải xuống không vượt qua bước xác minh. Hãy thử cài đặt lại công cụ.",
+      "Le fichier téléchargé a échoué à la vérification. Relancez l’installation des outils.",
+      "Die Überprüfung des Downloads ist fehlgeschlagen. Versuchen Sie erneut, die Werkzeuge zu installieren.",
+      "다운로드한 파일이 검증을 통과하지 못했습니다. 도구를 다시 설치하세요.",
+      "下载的文件未通过验证。请尝试重新安装工具。",
+      "ダウンロードしたファイルの検証に失敗しました。再度ツールをインストールしてください。"
+    ],
+    "Could not install the tools. Check free space and write access to your user folder.": [
+      "Impossibile installare gli strumenti. Verifica lo spazio libero e i permessi di scrittura nella tua cartella utente.",
+      "Could not install the tools. Check free space and write access to your user folder.",
+      "Không thể cài đặt công cụ. Hãy kiểm tra dung lượng trống và quyền ghi vào thư mục người dùng.",
+      "Impossible d’installer les outils. Vérifiez l’espace disponible et les droits d’écriture dans votre dossier utilisateur.",
+      "Die Werkzeuge konnten nicht installiert werden. Prüfen Sie freien Speicherplatz und Schreibrechte im Benutzerordner.",
+      "도구를 설치하지 못했습니다. 여유 공간과 사용자 폴더의 쓰기 권한을 확인하세요.",
+      "无法安装工具。请检查可用空间和用户文件夹的写入权限。",
+      "ツールをインストールできませんでした。空き容量とユーザーフォルダーの書き込み権限を確認してください。"
+    ],
+    "The selected GPU backend could not run. Check the graphics driver and selected hardware.": [
+      "Impossibile avviare il motore per la GPU selezionata. Verifica il driver grafico e l’hardware scelto.",
+      "The selected GPU backend could not run. Check the graphics driver and selected hardware.",
+      "Không thể chạy bộ xử lý dành cho GPU đã chọn. Hãy kiểm tra trình điều khiển đồ họa và phần cứng đã chọn.",
+      "Impossible de lancer le moteur du GPU sélectionné. Vérifiez le pilote graphique et le matériel choisi.",
+      "Die gewählte GPU-Verarbeitung konnte nicht gestartet werden. Prüfen Sie Grafiktreiber und Hardwareauswahl.",
+      "선택한 GPU 처리 엔진을 실행하지 못했습니다. 그래픽 드라이버와 선택한 하드웨어를 확인하세요.",
+      "无法运行所选的 GPU 后端。请检查显卡驱动和所选硬件。",
+      "選択した GPU の処理エンジンを起動できませんでした。グラフィックスドライバーと選択したハードウェアを確認してください。"
+    ],
+    "The managed subtitle tools require 64-bit Windows on an x64 processor.": [
+      "Gli strumenti gestiti per i sottotitoli richiedono Windows a 64 bit su un processore x64.",
+      "The managed subtitle tools require 64-bit Windows on an x64 processor.",
+      "Các công cụ phụ đề do ứng dụng quản lý cần Windows 64 bit trên bộ xử lý x64.",
+      "Les outils de sous-titrage gérés par l’application nécessitent Windows 64 bits sur un processeur x64.",
+      "Die verwalteten Untertitelwerkzeuge benötigen 64-Bit-Windows auf einem x64-Prozessor.",
+      "앱에서 관리하는 자막 도구를 사용하려면 x64 프로세서와 64비트 Windows가 필요합니다.",
+      "应用管理的字幕工具需要配备 x64 处理器的 64 位 Windows 系统。",
+      "アプリで管理する字幕ツールには、x64 プロセッサと 64 ビットの Windows が必要です。"
+    ],
+    "Installing the local translation engine…": [
+      "Installazione del motore di traduzione locale…",
+      "Installing the local translation engine…",
+      "Đang cài đặt bộ dịch cục bộ…",
+      "Installation du moteur de traduction local…",
+      "Lokale Übersetzungssoftware wird installiert…",
+      "로컬 번역 엔진 설치 중…",
+      "正在安装本地翻译引擎…",
+      "ローカル翻訳エンジンをインストール中…"
+    ],
+    "Installing the selected language models…": [
+      "Installazione dei modelli per le lingue selezionate…",
+      "Installing the selected language models…",
+      "Đang cài đặt mô hình cho các ngôn ngữ đã chọn…",
+      "Installation des modèles des langues choisies…",
+      "Modelle für die ausgewählten Sprachen werden installiert…",
+      "선택한 언어 모델 설치 중…",
+      "正在安装所选语言的模型…",
+      "選択した言語モデルをインストール中…"
+    ],
+    "Choose a spoken language before installing or generating translations.": [
+      "Scegli la lingua parlata prima di installare i modelli o generare le traduzioni.",
+      "Choose a spoken language before installing or generating translations.",
+      "Hãy chọn ngôn ngữ nói trước khi cài đặt mô hình hoặc tạo bản dịch.",
+      "Choisissez la langue parlée avant d’installer les modèles ou de générer les traductions.",
+      "Wählen Sie die gesprochene Sprache, bevor Sie Übersetzungsmodelle installieren oder Untertitel übersetzen.",
+      "모델을 설치하거나 번역을 생성하기 전에 음성 언어를 선택하세요.",
+      "安装模型或生成译文前，请先选择语音语言。",
+      "モデルのインストールや翻訳の前に、音声の言語を選んでください。"
+    ],
+    "Install the translation tools for the selected languages first.": [
+      "Installa prima gli strumenti di traduzione per le lingue selezionate.",
+      "Install the translation tools for the selected languages first.",
+      "Trước tiên, hãy cài đặt công cụ dịch cho các ngôn ngữ đã chọn.",
+      "Installez d’abord les outils de traduction des langues choisies.",
+      "Installieren Sie zuerst die Übersetzungswerkzeuge für die ausgewählten Sprachen.",
+      "먼저 선택한 언어용 번역 도구를 설치하세요.",
+      "请先安装所选语言的翻译工具。",
+      "先に選択した言語の翻訳ツールをインストールしてください。"
+    ],
+    "Could not install the translation tools. Check your internet connection and available storage.": [
+      "Impossibile installare gli strumenti di traduzione. Verifica la connessione Internet e lo spazio disponibile.",
+      "Could not install the translation tools. Check your internet connection and available storage.",
+      "Không thể cài đặt công cụ dịch. Hãy kiểm tra kết nối Internet và dung lượng trống.",
+      "Impossible d’installer les outils de traduction. Vérifiez la connexion Internet et l’espace disponible.",
+      "Übersetzungswerkzeuge konnten nicht installiert werden. Prüfen Sie Internetverbindung und freien Speicherplatz.",
+      "번역 도구를 설치하지 못했습니다. 인터넷 연결과 여유 공간을 확인하세요.",
+      "无法安装翻译工具。请检查互联网连接和可用存储空间。",
+      "翻訳ツールをインストールできませんでした。インターネット接続と空き容量を確認してください。"
+    ],
+    "Could not translate the subtitles. Check the source SRT and installed language models.": [
+      "Impossibile tradurre i sottotitoli. Controlla l’SRT originale e i modelli linguistici installati.",
+      "Could not translate the subtitles. Check the source SRT and installed language models.",
+      "Không thể dịch phụ đề. Hãy kiểm tra tệp SRT gốc và các mô hình ngôn ngữ đã cài đặt.",
+      "Impossible de traduire les sous-titres. Vérifiez le SRT d’origine et les modèles de langue installés.",
+      "Untertitel konnten nicht übersetzt werden. Prüfen Sie die Original-SRT und die installierten Sprachmodelle.",
+      "자막을 번역하지 못했습니다. 원본 SRT와 설치된 언어 모델을 확인하세요.",
+      "无法翻译字幕。请检查原始 SRT 文件和已安装的语言模型。",
+      "字幕を翻訳できませんでした。原文の SRT とインストール済みの言語モデルを確認してください。"
+    ],
+    "Finish saving the recording and close any program writing to the file, then try again.": [
+      "Attendi il salvataggio della registrazione. Chiudi i programmi che stanno scrivendo nel file e riprova.",
+      "Finish saving the recording and close any program writing to the file, then try again.",
+      "Hãy chờ lưu xong bản ghi, đóng mọi chương trình đang ghi vào tệp rồi thử lại.",
+      "Attendez la fin de l’enregistrement du fichier, fermez tout programme qui y écrit, puis réessayez.",
+      "Warten Sie, bis die Aufnahme gespeichert ist. Schließen Sie alle Programme, die in die Datei schreiben, und versuchen Sie es erneut.",
+      "녹화 파일 저장이 끝나면 해당 파일에 쓰는 프로그램을 모두 닫고 다시 시도하세요.",
+      "请等待录制文件保存完毕，关闭仍在写入该文件的程序，然后重试。",
+      "録画ファイルの保存が完了したら、ファイルに書き込み中のプログラムを閉じて再試行してください。"
+    ],
+    "Choose a local Ollama model tag.": [
+      "Scegli il tag di un modello Ollama locale.",
+      "Choose a local Ollama model tag.",
+      "Chọn mã của một mô hình Ollama trên máy.",
+      "Choisissez un identifiant de modèle Ollama local.",
+      "Wählen Sie die Kennung eines lokalen Ollama-Modells.",
+      "로컬 Ollama 모델 태그를 선택하세요.",
+      "请选择本地 Ollama 模型标签。",
+      "ローカルの Ollama モデルのタグを選んでください。"
+    ],
+    "Could not prepare Ollama. Check the connection and available disk space.": [
+      "Impossibile preparare Ollama. Verifica la connessione e lo spazio disponibile sul disco.",
+      "Could not prepare Ollama. Check the connection and available disk space.",
+      "Không thể chuẩn bị Ollama. Hãy kiểm tra kết nối và dung lượng đĩa trống.",
+      "Impossible de préparer Ollama. Vérifiez la connexion et l’espace disque disponible.",
+      "Ollama konnte nicht eingerichtet werden. Prüfen Sie die Verbindung und den freien Speicherplatz.",
+      "Ollama를 준비하지 못했습니다. 연결 상태와 여유 디스크 공간을 확인하세요.",
+      "无法准备 Ollama。请检查网络连接和可用磁盘空间。",
+      "Ollama を準備できませんでした。接続とディスクの空き容量を確認してください。"
+    ],
+    "Install the selected local Ollama model before translating.": [
+      "Prima di tradurre, installa il modello Ollama locale selezionato.",
+      "Install the selected local Ollama model before translating.",
+      "Cài đặt mô hình Ollama cục bộ đã chọn trước khi dịch.",
+      "Installez le modèle Ollama local sélectionné avant de traduire.",
+      "Installieren Sie vor dem Übersetzen das ausgewählte lokale Ollama-Modell.",
+      "번역하기 전에 선택한 로컬 Ollama 모델을 설치하세요.",
+      "翻译前，请先安装所选的本地 Ollama 模型。",
+      "翻訳の前に、選択したローカルの Ollama モデルをインストールしてください。"
+    ],
+    "Ollama did not return a translation for every subtitle. The original file is available.": [
+      "Ollama ha restituito una traduzione incompleta. Il file originale è disponibile.",
+      "Ollama did not return a translation for every subtitle. The original file is available.",
+      "Ollama chưa dịch đủ các đoạn phụ đề. Tệp gốc vẫn có sẵn.",
+      "Ollama a renvoyé une traduction incomplète. Le fichier original est disponible.",
+      "Ollama hat nicht alle Untertitel übersetzt. Die Originaldatei ist verfügbar.",
+      "Ollama가 일부 자막을 번역하지 못했습니다. 원본 파일을 사용할 수 있습니다.",
+      "Ollama 未能翻译全部字幕。原始文件仍可使用。",
+      "Ollama の訳文に一部の字幕がありません。原文ファイルは利用できます。"
+    ],
+    "Downloading the local Ollama engine…": [
+      "Download del motore Ollama locale…",
+      "Downloading the local Ollama engine…",
+      "Đang tải bộ thực thi Ollama cục bộ…",
+      "Téléchargement du moteur Ollama local…",
+      "Lokale Ollama-Laufzeit wird heruntergeladen…",
+      "로컬 Ollama 엔진 다운로드 중…",
+      "正在下载本地 Ollama 引擎…",
+      "ローカルの Ollama エンジンをダウンロード中…"
+    ],
+    "Downloading the Ollama language model…": [
+      "Download del modello linguistico Ollama…",
+      "Downloading the Ollama language model…",
+      "Đang tải mô hình ngôn ngữ Ollama…",
+      "Téléchargement du modèle de langue Ollama…",
+      "Ollama-Sprachmodell wird heruntergeladen…",
+      "Ollama 언어 모델 다운로드 중…",
+      "正在下载 Ollama 语言模型…",
+      "Ollama 言語モデルをダウンロード中…"
+    ],
+    "Managed speech tools require an x86-64 Linux system.": [
+      "Gli strumenti di riconoscimento vocale gestiti dall’app richiedono Linux x86-64.",
+      "Managed speech tools require an x86-64 Linux system.",
+      "Công cụ nhận dạng giọng nói do ứng dụng quản lý cần Linux x86-64.",
+      "Les outils de reconnaissance vocale gérés par l’application nécessitent Linux x86-64.",
+      "Die verwalteten Spracherkennungswerkzeuge benötigen ein x86-64-Linux-System.",
+      "앱에서 관리하는 음성 인식 도구를 사용하려면 x86-64 Linux 시스템이 필요합니다.",
+      "应用管理的语音识别工具需要 x86-64 Linux 系统。",
+      "アプリで管理する音声認識ツールには x86-64 Linux が必要です。"
+    ],
+    "Install the speech tools or configure your local tools first.": [
+      "Installa prima gli strumenti di riconoscimento vocale oppure configura quelli già presenti sul computer.",
+      "Install the speech tools or configure your local tools first.",
+      "Hãy cài đặt công cụ nhận dạng giọng nói hoặc cấu hình công cụ hiện có trên máy trước.",
+      "Installez d’abord les outils de reconnaissance vocale ou configurez vos outils locaux.",
+      "Installieren Sie zunächst die Spracherkennungswerkzeuge oder richten Sie Ihre vorhandenen lokalen Werkzeuge ein.",
+      "먼저 음성 인식 도구를 설치하거나 로컬 도구를 설정하세요.",
+      "请先安装语音识别工具或配置本地工具。",
+      "先に音声認識ツールをインストールするか、お使いのローカルツールを設定してください。"
+    ],
+    "Check that FFmpeg includes the Whisper filter, the recording contains the selected audio track and the model can be opened.": [
+      "Verifica che FFmpeg includa il filtro Whisper, che la registrazione contenga la traccia audio selezionata e che il modello sia leggibile.",
+      "Check that FFmpeg includes the Whisper filter, the recording contains the selected audio track and the model can be opened.",
+      "Kiểm tra xem FFmpeg có bộ lọc Whisper, bản ghi có rãnh âm thanh đã chọn và tệp mô hình có thể mở được hay không.",
+      "Vérifiez que FFmpeg inclut le filtre Whisper, que l’enregistrement contient la piste audio choisie et que le modèle est accessible en lecture.",
+      "Prüfen Sie, ob FFmpeg den Whisper-Filter enthält, die gewählte Audiospur in der Aufnahme vorhanden ist und das Modell geöffnet werden kann.",
+      "FFmpeg에 Whisper 필터가 있는지, 녹화 파일에 선택한 오디오 트랙이 있는지, 모델을 열 수 있는지 확인하세요.",
+      "请检查 FFmpeg 是否包含 Whisper 滤镜、录制文件是否包含所选音轨，以及模型能否打开。",
+      "FFmpeg に Whisper フィルターが含まれているか、録画に選択した音声トラックがあるか、モデルを開けるかを確認してください。"
+    ],
+    "Audio track": [
+      "Traccia audio",
+      "Audio track",
+      "Rãnh âm thanh",
+      "Piste audio",
+      "Audiospur",
+      "오디오 트랙",
+      "音轨",
+      "音声トラック"
+    ],
+    "Choose the audio track that contains the voice you want to transcribe.": [
+      "Scegli la traccia audio che contiene la voce da trascrivere.",
+      "Choose the audio track that contains the voice you want to transcribe.",
+      "Chọn rãnh âm thanh có giọng nói bạn muốn chuyển thành văn bản.",
+      "Choisissez la piste audio qui contient la voix à transcrire.",
+      "Wählen Sie die Audiospur mit der Stimme aus, die Sie transkribieren möchten.",
+      "텍스트로 변환할 음성이 들어 있는 오디오 트랙을 선택하세요.",
+      "请选择包含待转写语音的音轨。",
+      "文字起こしする音声が入っているトラックを選んでください。"
+    ],
+    "Subtitles": [
+      "Sottotitoli",
+      "Subtitles",
+      "Phụ đề",
+      "Sous-titres",
+      "Untertitel",
+      "자막",
+      "字幕",
+      "字幕"
+    ],
+    "Create timed subtitles from a saved recording on this computer.": [
+      "Crea sottotitoli sincronizzati da una registrazione salvata su questo computer.",
+      "Create timed subtitles from a saved recording on this computer.",
+      "Tạo phụ đề có mốc thời gian từ bản ghi đã lưu trên máy tính này.",
+      "Créez des sous-titres synchronisés à partir d’un enregistrement sauvegardé sur cet ordinateur.",
+      "Erstellen Sie zeitlich abgestimmte Untertitel aus einer auf diesem Computer gespeicherten Aufnahme.",
+      "이 컴퓨터에 저장한 녹화 파일에서 음성에 맞춰 자막을 만듭니다.",
+      "从保存在此计算机上的录制文件生成带时间轴的字幕。",
+      "このコンピューターに保存した録画から、音声に合わせた字幕を作成します。"
+    ],
+    "Recording file": [
+      "File della registrazione",
+      "Recording file",
+      "Tệp bản ghi",
+      "Fichier à transcrire",
+      "Aufnahmedatei",
+      "녹화 파일",
+      "录制文件",
+      "録画ファイル"
+    ],
+    "Choose recording…": [
+      "Scegli registrazione…",
+      "Choose recording…",
+      "Chọn bản ghi…",
+      "Choisir un enregistrement…",
+      "Aufnahme auswählen…",
+      "녹화 파일 선택…",
+      "选择录制文件…",
+      "録画を選択…"
+    ],
+    "Use last saved recording": [
+      "Usa l’ultima registrazione salvata",
+      "Use last saved recording",
+      "Dùng bản ghi đã lưu gần nhất",
+      "Utiliser le dernier enregistrement",
+      "Letzte gespeicherte Aufnahme verwenden",
+      "마지막으로 저장한 녹화 파일 사용",
+      "使用上次保存的录制文件",
+      "最後に保存した録画を使用"
+    ],
+    "Select a video or audio file to transcribe.": [
+      "Scegli il file video o audio da trascrivere.",
+      "Select a video or audio file to transcribe.",
+      "Chọn tệp video hoặc âm thanh cần chuyển thành văn bản.",
+      "Sélectionnez le fichier vidéo ou audio à transcrire.",
+      "Wählen Sie eine Video- oder Audiodatei für die Transkription aus.",
+      "텍스트로 변환할 동영상이나 오디오 파일을 선택하세요.",
+      "选择要转写的视频或音频文件。",
+      "文字起こしする動画または音声ファイルを選んでください。"
+    ],
+    "Use the file from the most recent confirmed OBS stop.": [
+      "Usa il file dell’ultima registrazione di cui OBS ha confermato l’arresto.",
+      "Use the file from the most recent confirmed OBS stop.",
+      "Dùng tệp của lần ghi gần nhất mà OBS đã xác nhận dừng.",
+      "Utilisez le fichier du dernier enregistrement dont OBS a confirmé l’arrêt.",
+      "Verwenden Sie die Datei der letzten Aufnahme, deren Ende OBS bestätigt hat.",
+      "OBS가 마지막으로 녹화 종료를 확인한 파일을 사용합니다.",
+      "使用 OBS 上一次确认录制结束时保存的文件。",
+      "OBS が最後に録画の停止を確認したファイルを使用します。"
+    ],
+    "Speech recognition": [
+      "Riconoscimento vocale",
+      "Speech recognition",
+      "Nhận dạng giọng nói",
+      "Reconnaissance vocale",
+      "Spracherkennung",
+      "음성 인식",
+      "语音识别",
+      "音声認識"
+    ],
+    "Engine": [
+      "Motore",
+      "Engine",
+      "Bộ nhận dạng",
+      "Moteur",
+      "Erkennungssoftware",
+      "인식 엔진",
+      "识别引擎",
+      "認識エンジン"
+    ],
+    "whisper.cpp (local)": [
+      "whisper.cpp (locale)",
+      "whisper.cpp (local)",
+      "whisper.cpp (cục bộ)",
+      "whisper.cpp (local)",
+      "whisper.cpp (lokal)",
+      "whisper.cpp(로컬)",
+      "whisper.cpp（本地）",
+      "whisper.cpp（ローカル）"
+    ],
+    "Spoken language": [
+      "Lingua parlata",
+      "Spoken language",
+      "Ngôn ngữ nói",
+      "Langue parlée",
+      "Gesprochene Sprache",
+      "음성 언어",
+      "语音语言",
+      "音声の言語"
+    ],
+    "Detect automatically": [
+      "Rileva automaticamente",
+      "Detect automatically",
+      "Tự động nhận diện",
+      "Détection automatique",
+      "Automatisch erkennen",
+      "자동 감지",
+      "自动检测",
+      "自動検出"
+    ],
+    "Choose the language you spoke in the recording.": [
+      "Scegli la lingua che hai parlato nella registrazione.",
+      "Choose the language you spoke in the recording.",
+      "Chọn ngôn ngữ bạn đã nói trong bản ghi.",
+      "Choisissez la langue que vous parlez dans l’enregistrement.",
+      "Wählen Sie die Sprache aus, die Sie in der Aufnahme sprechen.",
+      "녹화에서 사용한 언어를 선택하세요.",
+      "选择录制时所说的语言。",
+      "録画で話している言語を選んでください。"
+    ],
+    "Subtitle format": [
+      "Formato dei sottotitoli",
+      "Subtitle format",
+      "Định dạng phụ đề",
+      "Format des sous-titres",
+      "Untertitelformat",
+      "자막 형식",
+      "字幕格式",
+      "字幕の形式"
+    ],
+    "SRT works with video editors. WebVTT works with web players.": [
+      "SRT è adatto agli editor video. WebVTT è adatto ai lettori web.",
+      "SRT works with video editors. WebVTT works with web players.",
+      "SRT phù hợp với trình biên tập video. WebVTT phù hợp với trình phát trên web.",
+      "Le format SRT convient aux logiciels de montage vidéo. WebVTT convient aux lecteurs web.",
+      "SRT eignet sich für den Videoschnitt. WebVTT eignet sich für Webplayer.",
+      "SRT는 동영상 편집기에, WebVTT는 웹 플레이어에 적합합니다.",
+      "SRT 适用于视频编辑器。WebVTT 适用于网页播放器。",
+      "SRT は動画編集ソフトに、WebVTT はウェブプレーヤーに適しています。"
+    ],
+    "Local tools and model": [
+      "Strumenti locali e modello",
+      "Local tools and model",
+      "Công cụ cục bộ và mô hình",
+      "Outils locaux et modèle",
+      "Lokale Programme und Modell",
+      "로컬 도구 및 모델",
+      "本地工具和模型",
+      "ローカルツールとモデル"
+    ],
+    "Select the Whisper model. Both tools can also be found on PATH.": [
+      "Seleziona il modello Whisper. Entrambi gli strumenti possono essere individuati anche tramite PATH.",
+      "Select the Whisper model. Both tools can also be found on PATH.",
+      "Chọn mô hình Whisper. Cả hai công cụ cũng có thể được tìm thấy qua PATH.",
+      "Sélectionnez le modèle Whisper. Les deux outils peuvent également être trouvés via la variable PATH.",
+      "Wählen Sie das Whisper-Modell aus. Beide Programme können auch über PATH gefunden werden.",
+      "Whisper 모델을 선택하세요. 두 도구 모두 PATH에서 찾을 수도 있습니다.",
+      "选择 Whisper 模型。也可以通过 PATH 查找这两个工具。",
+      "Whisper モデルを選んでください。どちらのツールも PATH から検索できます。"
+    ],
+    "Whisper model": [
+      "Modello Whisper",
+      "Whisper model",
+      "Mô hình Whisper",
+      "Modèle Whisper",
+      "Whisper-Modell",
+      "Whisper 모델",
+      "Whisper 模型",
+      "Whisper モデル"
+    ],
+    "Choose model…": [
+      "Scegli modello…",
+      "Choose model…",
+      "Chọn mô hình…",
+      "Choisir un modèle…",
+      "Modell auswählen…",
+      "모델 선택…",
+      "选择模型…",
+      "モデルを選択…"
+    ],
+    "Select a local GGML model. Use a multilingual model for Italian.": [
+      "Seleziona un modello GGML locale. Per l’italiano usa un modello multilingue.",
+      "Select a local GGML model. Use a multilingual model for Italian.",
+      "Chọn mô hình GGML trên máy. Để nhận dạng tiếng Ý, hãy dùng mô hình đa ngôn ngữ.",
+      "Sélectionnez un modèle GGML local. Pour l’italien, utilisez un modèle multilingue.",
+      "Wählen Sie ein lokales GGML-Modell aus. Verwenden Sie für Italienisch ein mehrsprachiges Modell.",
+      "로컬 GGML 모델을 선택하세요. 이탈리아어에는 다국어 모델을 사용하세요.",
+      "选择本地 GGML 模型。如需识别意大利语，请使用多语言模型。",
+      "ローカルの GGML モデルを選んでください。イタリア語には多言語モデルを使用してください。"
+    ],
+    "Whisper executable": [
+      "Eseguibile di Whisper",
+      "Whisper executable",
+      "Tệp thực thi Whisper",
+      "Exécutable Whisper",
+      "Whisper-Programmdatei",
+      "Whisper 실행 파일",
+      "Whisper 可执行文件",
+      "Whisper 実行ファイル"
+    ],
+    "FFmpeg executable": [
+      "Eseguibile di FFmpeg",
+      "FFmpeg executable",
+      "Tệp thực thi FFmpeg",
+      "Exécutable FFmpeg",
+      "FFmpeg-Programmdatei",
+      "FFmpeg 실행 파일",
+      "FFmpeg 可执行文件",
+      "FFmpeg 実行ファイル"
+    ],
+    "Browse…": [
+      "Sfoglia…",
+      "Browse…",
+      "Duyệt…",
+      "Parcourir…",
+      "Durchsuchen…",
+      "찾아보기…",
+      "浏览…",
+      "参照…"
+    ],
+    "Leave blank to use the executable on PATH, or choose its location.": [
+      "Lascia vuoto per cercare l’eseguibile nel PATH oppure seleziona il file.",
+      "Leave blank to use the executable on PATH, or choose its location.",
+      "Để trống để tìm tệp thực thi trong PATH, hoặc chọn vị trí tệp.",
+      "Laissez ce champ vide pour rechercher l’exécutable dans le PATH, ou sélectionnez son emplacement.",
+      "Lassen Sie das Feld leer, um das Programm über PATH zu suchen, oder wählen Sie die Programmdatei aus.",
+      "PATH에서 실행 파일을 찾으려면 비워 두거나, 실행 파일의 위치를 선택하세요.",
+      "留空以在 PATH 中查找可执行文件，也可直接选择文件位置。",
+      "空欄の場合は PATH から実行ファイルを検索します。ファイルの場所を直接指定することもできます。"
+    ],
+    "Generate subtitles": [
+      "Genera sottotitoli",
+      "Generate subtitles",
+      "Tạo phụ đề",
+      "Générer les sous-titres",
+      "Untertitel erstellen",
+      "자막 생성",
+      "生成字幕",
+      "字幕を作成"
+    ],
+    "Save a subtitle file beside the recording.": [
+      "Salva i sottotitoli nella stessa cartella della registrazione.",
+      "Save a subtitle file beside the recording.",
+      "Lưu tệp phụ đề vào cùng thư mục với bản ghi.",
+      "Enregistrez les sous-titres dans le même dossier que l’enregistrement.",
+      "Speichern Sie die Untertitel im selben Ordner wie die Aufnahme.",
+      "녹화 파일과 같은 폴더에 자막 파일을 저장합니다.",
+      "在录制文件所在的文件夹中保存字幕。",
+      "録画と同じフォルダーに字幕ファイルを保存します。"
+    ],
+    "Cancel transcription": [
+      "Annulla trascrizione",
+      "Cancel transcription",
+      "Hủy chuyển lời nói thành văn bản",
+      "Annuler la transcription",
+      "Transkription abbrechen",
+      "변환 취소",
+      "取消转写",
+      "文字起こしをキャンセル"
+    ],
+    "Stop the current subtitle job.": [
+      "Interrompi la trascrizione in corso.",
+      "Stop the current subtitle job.",
+      "Dừng tác vụ tạo phụ đề hiện tại.",
+      "Interrompez la transcription en cours.",
+      "Brechen Sie die laufende Transkription ab.",
+      "진행 중인 음성 변환을 중지합니다.",
+      "停止当前的字幕转写任务。",
+      "実行中の文字起こしを中止します。"
+    ],
+    "Transcribing…": [
+      "Trascrizione in corso…",
+      "Transcribing…",
+      "Đang chuyển lời nói thành văn bản…",
+      "Transcription en cours…",
+      "Transkription läuft…",
+      "음성을 텍스트로 변환하는 중…",
+      "正在转写…",
+      "文字起こし中…"
+    ],
+    "Subtitles saved": [
+      "Sottotitoli salvati",
+      "Subtitles saved",
+      "Đã lưu phụ đề",
+      "Sous-titres enregistrés",
+      "Untertitel gespeichert",
+      "자막 저장됨",
+      "字幕已保存",
+      "字幕を保存しました"
+    ],
+    "Transcription cancelled.": [
+      "Trascrizione annullata.",
+      "Transcription cancelled.",
+      "Đã hủy chuyển lời nói thành văn bản.",
+      "Transcription annulée.",
+      "Transkription abgebrochen.",
+      "음성 변환을 취소했습니다.",
+      "已取消转写。",
+      "文字起こしをキャンセルしました。"
+    ],
+    "Could not generate subtitles.": [
+      "Impossibile generare i sottotitoli.",
+      "Could not generate subtitles.",
+      "Không thể tạo phụ đề.",
+      "Impossible de générer les sous-titres.",
+      "Untertitel konnten nicht erstellt werden.",
+      "자막을 생성하지 못했습니다.",
+      "无法生成字幕。",
+      "字幕を作成できませんでした。"
+    ],
+    "The last recording is unavailable here. Choose a local file.": [
+      "L’ultima registrazione non è disponibile su questo computer. Scegli un file locale.",
+      "The last recording is unavailable here. Choose a local file.",
+      "Bản ghi gần nhất không có trên máy này. Hãy chọn một tệp trên máy.",
+      "Le dernier enregistrement est indisponible sur cet ordinateur. Choisissez un fichier local.",
+      "Die letzte Aufnahme ist hier nicht verfügbar. Wählen Sie eine lokale Datei aus.",
+      "이 컴퓨터에서 마지막 녹화 파일을 찾을 수 없습니다. 로컬 파일을 선택하세요.",
+      "此计算机上找不到上次录制的文件。请选择本地文件。",
+      "最後の録画はこのコンピューターで利用できません。ローカルファイルを選んでください。"
+    ],
+    "Open output folder": [
+      "Apri cartella dei sottotitoli",
+      "Open output folder",
+      "Mở thư mục đầu ra",
+      "Ouvrir le dossier des sous-titres",
+      "Ausgabeordner öffnen",
+      "출력 폴더 열기",
+      "打开输出文件夹",
+      "出力フォルダーを開く"
+    ],
+    "Show the saved subtitle file in File Explorer.": [
+      "Mostra il file dei sottotitoli in Esplora file.",
+      "Show the saved subtitle file in File Explorer.",
+      "Hiển thị tệp phụ đề đã lưu trong File Explorer.",
+      "Affichez le fichier de sous-titres dans l’Explorateur de fichiers.",
+      "Zeigen Sie die gespeicherte Untertiteldatei im Datei-Explorer an.",
+      "저장한 자막 파일을 파일 탐색기에서 표시합니다.",
+      "在文件资源管理器中显示已保存的字幕文件。",
+      "保存した字幕ファイルをエクスプローラーに表示します。"
+    ],
+    "Choose an existing recording file.": [
+      "Scegli un file di registrazione esistente.",
+      "Choose an existing recording file.",
+      "Hãy chọn một tệp bản ghi có sẵn.",
+      "Choisissez un fichier d’enregistrement existant.",
+      "Wählen Sie eine vorhandene Aufnahmedatei aus.",
+      "기존 녹화 파일을 선택하세요.",
+      "请选择已有的录制文件。",
+      "既存の録画ファイルを選んでください。"
+    ],
+    "Install whisper.cpp or select whisper-cli.exe in the local tools settings.": [
+      "Installa whisper.cpp oppure seleziona whisper-cli.exe nelle impostazioni degli strumenti locali.",
+      "Install whisper.cpp or select whisper-cli.exe in the local tools settings.",
+      "Cài đặt whisper.cpp hoặc chọn whisper-cli.exe trong phần cài đặt công cụ cục bộ.",
+      "Installez whisper.cpp ou sélectionnez whisper-cli.exe dans les paramètres des outils locaux.",
+      "Installieren Sie whisper.cpp oder wählen Sie whisper-cli.exe in den Einstellungen für lokale Programme aus.",
+      "whisper.cpp를 설치하거나 로컬 도구 설정에서 whisper-cli.exe를 선택하세요.",
+      "请安装 whisper.cpp，或在本地工具设置中选择 whisper-cli.exe。",
+      "whisper.cpp をインストールするか、ローカルツールの設定で whisper-cli.exe を選んでください。"
+    ],
+    "Select a local whisper.cpp GGML model.": [
+      "Seleziona un modello GGML locale per whisper.cpp.",
+      "Select a local whisper.cpp GGML model.",
+      "Chọn một mô hình GGML cục bộ cho whisper.cpp.",
+      "Sélectionnez un modèle GGML local pour whisper.cpp.",
+      "Wählen Sie ein lokales GGML-Modell für whisper.cpp aus.",
+      "whisper.cpp용 로컬 GGML 모델을 선택하세요.",
+      "请选择适用于 whisper.cpp 的本地 GGML 模型。",
+      "whisper.cpp 用のローカル GGML モデルを選んでください。"
+    ],
+    "Install FFmpeg or select ffmpeg.exe in the local tools settings.": [
+      "Installa FFmpeg oppure seleziona ffmpeg.exe nelle impostazioni degli strumenti locali.",
+      "Install FFmpeg or select ffmpeg.exe in the local tools settings.",
+      "Cài đặt FFmpeg hoặc chọn ffmpeg.exe trong phần cài đặt công cụ cục bộ.",
+      "Installez FFmpeg ou sélectionnez ffmpeg.exe dans les paramètres des outils locaux.",
+      "Installieren Sie FFmpeg oder wählen Sie ffmpeg.exe in den Einstellungen für lokale Programme aus.",
+      "FFmpeg를 설치하거나 로컬 도구 설정에서 ffmpeg.exe를 선택하세요.",
+      "请安装 FFmpeg，或在本地工具设置中选择 ffmpeg.exe。",
+      "FFmpeg をインストールするか、ローカルツールの設定で ffmpeg.exe を選んでください。"
+    ],
+    "FFmpeg could not read the selected audio track. Check the recording and track number.": [
+      "FFmpeg non riesce a leggere la traccia audio selezionata. Verifica la registrazione e il numero della traccia.",
+      "FFmpeg could not read the selected audio track. Check the recording and track number.",
+      "FFmpeg không thể đọc rãnh âm thanh đã chọn. Hãy kiểm tra bản ghi và số rãnh.",
+      "FFmpeg ne peut pas lire la piste audio sélectionnée. Vérifiez l’enregistrement et le numéro de piste.",
+      "FFmpeg konnte die gewählte Audiospur nicht lesen. Prüfen Sie die Aufnahme und die Spurnummer.",
+      "FFmpeg가 선택한 오디오 트랙을 읽지 못했습니다. 녹화 파일과 트랙 번호를 확인하세요.",
+      "FFmpeg 无法读取所选音轨。请检查录制文件和音轨编号。",
+      "FFmpeg で選択した音声トラックを読み取れませんでした。録画とトラック番号を確認してください。"
+    ],
+    "Speech recognition failed. Check the model and spoken language.": [
+      "Riconoscimento vocale non riuscito. Verifica il modello e la lingua parlata.",
+      "Speech recognition failed. Check the model and spoken language.",
+      "Nhận dạng giọng nói không thành công. Hãy kiểm tra mô hình và ngôn ngữ nói.",
+      "La reconnaissance vocale a échoué. Vérifiez le modèle et la langue parlée.",
+      "Spracherkennung fehlgeschlagen. Prüfen Sie das Modell und die gesprochene Sprache.",
+      "음성 인식에 실패했습니다. 모델과 음성 언어를 확인하세요.",
+      "语音识别失败。请检查模型和所选的语音语言。",
+      "音声認識に失敗しました。モデルと音声の言語を確認してください。"
+    ],
+    "No timed speech was found. Check the recording and spoken language.": [
+      "Non sono stati rilevati segmenti di parlato. Verifica la registrazione e la lingua parlata.",
+      "No timed speech was found. Check the recording and spoken language.",
+      "Không tìm thấy đoạn giọng nói nào. Hãy kiểm tra bản ghi và ngôn ngữ nói.",
+      "Aucun segment de parole détecté. Vérifiez l’enregistrement et la langue parlée.",
+      "Keine Sprachsegmente gefunden. Prüfen Sie die Aufnahme und die gewählte Sprache.",
+      "인식된 음성 구간이 없습니다. 녹화 파일과 음성 언어를 확인하세요.",
+      "未检测到语音片段。请检查录制文件和语音语言。",
+      "発話区間が見つかりませんでした。録画と音声の言語を確認してください。"
+    ],
+    "Could not save the subtitles. Check free space and write access to the recording folder.": [
+      "Impossibile salvare i sottotitoli. Verifica lo spazio libero e i permessi di scrittura nella cartella della registrazione.",
+      "Could not save the subtitles. Check free space and write access to the recording folder.",
+      "Không thể lưu phụ đề. Hãy kiểm tra dung lượng trống và quyền ghi vào thư mục bản ghi.",
+      "Impossible d’enregistrer les sous-titres. Vérifiez l’espace disponible et les droits d’écriture dans le dossier de l’enregistrement.",
+      "Untertitel konnten nicht gespeichert werden. Prüfen Sie den freien Speicherplatz und die Schreibrechte im Aufnahmeordner.",
+      "자막을 저장하지 못했습니다. 녹화 폴더의 여유 공간과 쓰기 권한을 확인하세요.",
+      "无法保存字幕。请检查可用空间及录制文件夹的写入权限。",
+      "字幕を保存できませんでした。録画フォルダーの空き容量と書き込み権限を確認してください。"
+    ],
+    "FFmpeg (integrated Whisper)": [
+      "FFmpeg (Whisper integrato)",
+      "FFmpeg (integrated Whisper)",
+      "FFmpeg (tích hợp Whisper)",
+      "FFmpeg (Whisper intégré)",
+      "FFmpeg (Whisper integriert)",
+      "FFmpeg(Whisper 내장)",
+      "FFmpeg（集成 Whisper）",
+      "FFmpeg（Whisper 内蔵）"
+    ],
+    "Select FFmpeg with the Whisper filter or a separate whisper.cpp executable.": [
+      "Scegli FFmpeg con il filtro Whisper oppure un eseguibile separato di whisper.cpp.",
+      "Select FFmpeg with the Whisper filter or a separate whisper.cpp executable.",
+      "Chọn FFmpeg có bộ lọc Whisper hoặc tệp thực thi whisper.cpp riêng.",
+      "Sélectionnez FFmpeg avec le filtre Whisper ou un exécutable distinct de whisper.cpp.",
+      "Wählen Sie FFmpeg mit dem Whisper-Filter oder eine separate whisper.cpp-Programmdatei.",
+      "Whisper 필터가 포함된 FFmpeg 또는 별도의 whisper.cpp 실행 파일을 선택하세요.",
+      "选择带 Whisper 滤镜的 FFmpeg，或单独的 whisper.cpp 可执行文件。",
+      "Whisper フィルターを含む FFmpeg または単体の whisper.cpp 実行ファイルを選んでください。"
+    ],
+    "Download a model": [
+      "Scarica un modello",
+      "Download a model",
+      "Tải mô hình",
+      "Télécharger un modèle",
+      "Modell herunterladen",
+      "모델 다운로드",
+      "下载模型",
+      "モデルをダウンロード"
+    ],
+    "Open the whisper.cpp model library to choose a GGML model.": [
+      "Apri il catalogo dei modelli whisper.cpp per scegliere un modello GGML.",
+      "Open the whisper.cpp model library to choose a GGML model.",
+      "Mở thư viện mô hình whisper.cpp để chọn mô hình GGML.",
+      "Ouvrez la bibliothèque de modèles whisper.cpp pour choisir un modèle GGML.",
+      "Öffnen Sie die Modellsammlung von whisper.cpp, um ein GGML-Modell auszuwählen.",
+      "whisper.cpp 모델 라이브러리를 열어 GGML 모델을 선택합니다.",
+      "打开 whisper.cpp 模型库，选择 GGML 模型。",
+      "whisper.cpp のモデルライブラリを開いて GGML モデルを選びます。"
+    ],
+    "Could not open the selected location.": [
+      "Impossibile aprire il percorso selezionato.",
+      "Could not open the selected location.",
+      "Không thể mở vị trí đã chọn.",
+      "Impossible d’ouvrir l’emplacement sélectionné.",
+      "Der ausgewählte Speicherort konnte nicht geöffnet werden.",
+      "선택한 위치를 열지 못했습니다.",
+      "无法打开所选位置。",
+      "選択した場所を開けませんでした。"
+    ],
+    "Missing workflow image source:": [
+      "Sorgente immagine mancante nella scaletta:",
+      "Missing workflow image source:",
+      "Thiếu nguồn ảnh trong quy trình:",
+      "Source d’image manquante dans le déroulé :",
+      "Bildquelle im Ablauf fehlt:",
+      "워크플로에 없는 이미지 소스:",
+      "工作流缺少图像源：",
+      "進行表に必要な画像ソースがありません："
+    ],
+    "Expected an OBS image source:": [
+      "È necessaria una sorgente immagine OBS:",
+      "Expected an OBS image source:",
+      "Cần một nguồn ảnh OBS:",
+      "Une source d’image OBS est requise :",
+      "Eine OBS-Bildquelle wird benötigt:",
+      "OBS 이미지 소스가 필요합니다:",
+      "需要 OBS 图像源：",
+      "OBS の画像ソースが必要です："
+    ],
+    "Check the workflow artwork before playback.": [
+      "Controlla i cartelli della scaletta prima di avviarla.",
+      "Check the workflow artwork before playback.",
+      "Hãy kiểm tra hình của quy trình trước khi chạy.",
+      "Vérifiez les visuels du déroulé avant de le lancer.",
+      "Prüfe die Ablaufgrafiken vor dem Start.",
+      "재생하기 전에 워크플로 이미지를 확인하세요.",
+      "请在播放前检查工作流图像。",
+      "再生前に進行表の画像を確認してください。"
+    ],
+    "The OBS artwork changed. Check the workflow again.": [
+      "I cartelli in OBS sono cambiati. Controlla di nuovo la scaletta.",
+      "The OBS artwork changed. Check the workflow again.",
+      "Hình trong OBS đã thay đổi. Hãy kiểm tra lại quy trình.",
+      "Les visuels dans OBS ont changé. Vérifiez de nouveau le déroulé.",
+      "Die Grafiken in OBS wurden geändert. Prüfe den Ablauf erneut.",
+      "OBS 이미지가 변경되었습니다. 워크플로를 다시 확인하세요.",
+      "OBS 图像已更改。请重新检查工作流。",
+      "OBS の画像が変更されました。進行表をもう一度確認してください。"
+    ],
+    "OBS did not confirm the workflow artwork.": [
+      "OBS non ha confermato i cartelli della scaletta.",
+      "OBS did not confirm the workflow artwork.",
+      "OBS chưa xác nhận hình của quy trình.",
+      "OBS n’a pas confirmé les visuels du déroulé.",
+      "OBS hat die Ablaufgrafiken nicht bestätigt.",
+      "OBS가 워크플로 이미지를 확인하지 못했습니다.",
+      "OBS 未确认工作流图像。",
+      "OBS から進行表の画像を確認できませんでした。"
+    ],
+    "Export demo": [
+      "Esporta demo",
+      "Export demo",
+      "Xuất bản demo",
+      "Exporter la démo",
+      "Demo exportieren",
+      "데모 내보내기",
+      "导出演示",
+      "デモをエクスポート"
+    ],
+    "Import and apply": [
+      "Importa e applica",
+      "Import and apply",
+      "Nhập và áp dụng",
+      "Importer et appliquer",
+      "Importieren und anwenden",
+      "가져와서 적용",
+      "导入并应用",
+      "インポートして適用"
+    ],
+    "Save the project, its logo and the selected workflow together in one JSON file.": [
+      "Salva il progetto, il logo e la scaletta selezionata in un unico file JSON.",
+      "Save the project, its logo and the selected workflow together in one JSON file.",
+      "Lưu dự án, logo và quy trình đã chọn vào cùng một tệp JSON.",
+      "Enregistre le projet, son logo et le déroulé sélectionné dans un seul fichier JSON.",
+      "Speichert das Projekt, sein Logo und den gewählten Ablauf in einer JSON-Datei.",
+      "프로젝트, 로고, 선택한 워크플로를 하나의 JSON 파일로 저장합니다.",
+      "将项目、徽标和所选工作流一起保存到一个 JSON 文件。",
+      "プロジェクト、ロゴ、選択した進行表を 1 つの JSON ファイルに保存します。"
+    ],
+    "Open a demo JSON, select its workflow and update the project cards in connected OBS.": [
+      "Apri il JSON di una demo, carica la sua scaletta e aggiorna i cartelli del progetto in OBS quando è connesso.",
+      "Open a demo JSON, select its workflow and update the project cards in connected OBS.",
+      "Mở tệp JSON của bản demo, chọn quy trình trong đó và cập nhật các thẻ dự án trong OBS khi đã kết nối.",
+      "Ouvre le fichier JSON d’une démo, sélectionne son déroulé et met à jour les cartons du projet dans OBS si la connexion est établie.",
+      "Öffnet die JSON-Datei einer Demo, lädt ihren Ablauf und aktualisiert bei bestehender OBS-Verbindung die Projekttafeln.",
+      "데모 JSON 파일을 열고 워크플로를 선택합니다. OBS가 연결되어 있으면 프로젝트 카드를 업데이트합니다.",
+      "打开演示 JSON 文件，选中其中的工作流，并在 OBS 已连接时更新项目卡片。",
+      "デモの JSON を開き、その進行表を選択します。OBS に接続している場合はプロジェクトカードも更新します。"
+    ],
+    "Edit this step’s duration, transition, presenter note and card text. Drag to change its position.": [
+      "Modifica durata, transizione, nota per il relatore e testo dei cartelli di questo passo. Trascinalo per spostarlo.",
+      "Edit this step’s duration, transition, presenter note and card text. Drag to change its position.",
+      "Chỉnh thời lượng, chuyển cảnh, ghi chú cho người trình bày và nội dung thẻ của bước này. Kéo để đổi vị trí.",
+      "Modifie la durée, la transition, la note du présentateur et le texte des cartons de cette étape. Faites-la glisser pour la déplacer.",
+      "Dauer, Übergang, Moderationsnotiz und Tafeltexte für diesen Schritt bearbeiten. Zum Verschieben ziehen.",
+      "이 단계의 길이, 전환, 발표자 메모와 카드 문구를 편집합니다. 드래그해서 순서를 바꿀 수 있습니다.",
+      "编辑此步骤的时长、转场、演讲者备注和卡片文字。拖动可调整顺序。",
+      "このステップの長さ、トランジション、発表者用メモ、カードの文面を編集します。ドラッグで順番を変更できます。"
+    ],
+    "These captions belong to this step. OBS shows the chapter text in Chapter and the comparison labels in Comparison A/B.": [
+      "Questi testi valgono per questo passo. OBS mostra titolo e descrizione nella scena Capitolo, le etichette sinistra e destra nella scena Confronto A/B.",
+      "These captions belong to this step. OBS shows the chapter text in Chapter and the comparison labels in Comparison A/B.",
+      "Các nội dung này thuộc bước hiện tại. OBS hiển thị văn bản chương trong cảnh Chương và nhãn so sánh trong cảnh So sánh A/B.",
+      "Ces textes sont propres à cette étape. OBS affiche le texte du chapitre dans la scène Chapitre et les légendes dans la scène Comparaison A/B.",
+      "Diese Texte gehören zu diesem Schritt. OBS zeigt den Kapiteltext in der Kapitelszene und die Beschriftungen in der Szene für den A/B-Vergleich.",
+      "이 문구는 현재 단계에만 적용됩니다. OBS의 챕터 장면에는 챕터 문구가, A/B 비교 장면에는 비교 레이블이 표시됩니다.",
+      "这些文字仅属于当前步骤。OBS 在章节场景中显示章节文字，在 A/B 对比场景中显示左右标签。",
+      "この文面はこのステップ専用です。OBS のチャプターシーンでは章の文面、A/B 比較シーンでは左右のラベルを表示します。"
+    ],
+    "Finish the current operation before transferring a demo.": [
+      "Completa l’operazione in corso prima di trasferire una demo.",
+      "Finish the current operation before transferring a demo.",
+      "Hoàn tất thao tác hiện tại trước khi chuyển bản demo.",
+      "Terminez l’opération en cours avant de transférer une démo.",
+      "Schließe den aktuellen Vorgang ab, bevor du eine Demo überträgst.",
+      "진행 중인 작업을 마친 후 데모를 전송하세요.",
+      "请先完成当前操作，再传输演示。",
+      "現在の操作を完了してからデモを転送してください。"
+    ],
+    "Finish the current operation or recording before importing a demo.": [
+      "Completa l’operazione o la registrazione in corso prima di importare una demo.",
+      "Finish the current operation or recording before importing a demo.",
+      "Hoàn tất thao tác hoặc dừng ghi trước khi nhập bản demo.",
+      "Terminez l’opération ou l’enregistrement en cours avant d’importer une démo.",
+      "Beende den aktuellen Vorgang oder die Aufnahme, bevor du eine Demo importierst.",
+      "진행 중인 작업이나 녹화를 마친 후 데모를 가져오세요.",
+      "请先完成当前操作或录制，再导入演示。",
+      "現在の操作または録画を終了してからデモをインポートしてください。"
+    ],
+    "Save your project changes before importing from the command line.": [
+      "Salva le modifiche al progetto prima di importare dalla riga di comando.",
+      "Save your project changes before importing from the command line.",
+      "Lưu các thay đổi của dự án trước khi nhập từ dòng lệnh.",
+      "Enregistrez les modifications du projet avant d’importer depuis la ligne de commande.",
+      "Speichere deine Projektänderungen vor dem Import über die Befehlszeile.",
+      "명령줄에서 가져오기 전에 프로젝트 변경 사항을 저장하세요.",
+      "请先保存项目更改，再从命令行导入。",
+      "コマンドラインからインポートする前にプロジェクトの変更を保存してください。"
+    ],
+    "Demo exported.": [
+      "Demo esportata.",
+      "Demo exported.",
+      "Đã xuất bản demo.",
+      "Démo exportée.",
+      "Demo exportiert.",
+      "데모를 내보냈습니다.",
+      "演示已导出。",
+      "デモをエクスポートしました。"
+    ],
+    "Demo imported locally.": [
+      "Demo importata sul computer.",
+      "Demo imported locally.",
+      "Đã nhập bản demo vào máy.",
+      "Démo importée sur cet ordinateur.",
+      "Demo auf diesem Computer importiert.",
+      "이 컴퓨터에 데모를 가져왔습니다.",
+      "演示已导入本机。",
+      "このコンピューターにデモをインポートしました。"
+    ],
+    "Demo imported. Connect to OBS and choose Save project & apply to OBS to update its cards.": [
+      "Demo importata. Connettiti a OBS e scegli «Salva progetto e applica a OBS» per aggiornare i cartelli.",
+      "Demo imported. Connect to OBS and choose Save project & apply to OBS to update its cards.",
+      "Đã nhập bản demo. Kết nối với OBS rồi chọn Lưu dự án và áp dụng vào OBS để cập nhật các thẻ.",
+      "Démo importée. Connectez-vous à OBS puis choisissez Enregistrer le projet et appliquer à OBS pour mettre à jour les cartons.",
+      "Demo importiert. Verbinde dich mit OBS und wähle „Projekt speichern und auf OBS anwenden“, um die Tafeln zu aktualisieren.",
+      "데모를 가져왔습니다. OBS에 연결한 뒤 ‘프로젝트 저장 및 OBS에 적용’을 선택하면 카드가 업데이트됩니다.",
+      "演示已导入。请连接 OBS，然后选择“保存项目并应用到 OBS”以更新卡片。",
+      "デモをインポートしました。OBS に接続し、「プロジェクトを保存して OBS に適用」を選択するとカードが更新されます。"
+    ],
+    "Demo imported. Check the OBS warnings before continuing.": [
+      "Demo importata. Controlla gli avvisi di OBS prima di continuare.",
+      "Demo imported. Check the OBS warnings before continuing.",
+      "Đã nhập bản demo. Kiểm tra cảnh báo của OBS trước khi tiếp tục.",
+      "Démo importée. Consultez les avertissements d’OBS avant de poursuivre.",
+      "Demo importiert. Prüfe die OBS-Warnungen, bevor du fortfährst.",
+      "데모를 가져왔습니다. 계속하기 전에 OBS 경고를 확인하세요.",
+      "演示已导入。请先检查 OBS 警告，再继续。",
+      "デモをインポートしました。続ける前に OBS の警告を確認してください。"
+    ],
+    "Demo imported and applied to OBS.": [
+      "Demo importata e applicata a OBS.",
+      "Demo imported and applied to OBS.",
+      "Đã nhập bản demo và áp dụng vào OBS.",
+      "Démo importée et appliquée à OBS.",
+      "Demo importiert und auf OBS angewendet.",
+      "데모를 가져와 OBS에 적용했습니다.",
+      "演示已导入并应用到 OBS。",
+      "デモをインポートして OBS に適用しました。"
+    ],
+    "Demo imported locally. OBS update incomplete.": [
+      "Demo importata sul computer. Aggiornamento di OBS incompleto.",
+      "Demo imported locally. OBS update incomplete.",
+      "Đã nhập bản demo vào máy. Chưa cập nhật xong OBS.",
+      "Démo importée sur cet ordinateur. La mise à jour d’OBS est incomplète.",
+      "Demo auf diesem Computer importiert. OBS wurde nur teilweise aktualisiert.",
+      "이 컴퓨터에 데모를 가져왔습니다. OBS 업데이트를 완료하지 못했습니다.",
+      "演示已导入本机。OBS 尚未完成更新。",
+      "このコンピューターにデモをインポートしました。OBS の更新は未完了です。"
+    ],
     "OBS link lost": [
       "Connessione OBS persa",
       "OBS link lost",
@@ -5829,6 +7169,296 @@
       "OBS에 연결할 수 없습니다",
       "无法连接 OBS",
       "OBS に接続できませんでした"
+    ],
+    "Privacy: video and audio": [
+      "Privacy audio e video",
+      "Privacy: video and audio",
+      "Riêng tư cả hình và tiếng",
+      "Confidentialité audio et vidéo",
+      "Audio- und Video-Privatsphäre",
+      "영상 및 오디오 가리기",
+      "音视频隐私模式",
+      "映像と音声を非公開"
+    ],
+    "Restore scene and audio": [
+      "Ripristina scena e audio",
+      "Restore scene and audio",
+      "Khôi phục cảnh và âm thanh",
+      "Rétablir la scène et le son",
+      "Szene und Ton wiederherstellen",
+      "장면과 오디오 복원",
+      "恢复场景和音频",
+      "シーンと音声を復元"
+    ],
+    "Switch to the privacy scene and mute the microphone and desktop audio. Press again to restore the previous scene and audio.": [
+      "Passa alla scena privacy e silenzia microfono e audio del desktop. Premi di nuovo per ripristinare la scena e l’audio precedenti.",
+      "Switch to the privacy scene and mute the microphone and desktop audio. Press again to restore the previous scene and audio.",
+      "Chuyển sang cảnh riêng tư và tắt tiếng micrô cùng âm thanh máy tính. Nhấn lại để khôi phục cảnh và âm thanh trước đó.",
+      "Affiche la scène privée et coupe le micro et le son du bureau. Appuyez à nouveau pour rétablir la scène et le son précédents.",
+      "Wechselt zur Privatsphäre-Szene und schaltet Mikrofon und Desktop-Audio stumm. Erneut drücken, um die vorherige Szene und den Ton wiederherzustellen.",
+      "비공개 장면으로 전환하고 마이크와 데스크톱 오디오를 음소거합니다. 다시 누르면 이전 장면과 오디오 상태를 복원합니다.",
+      "切换到隐私场景并将麦克风和桌面音频静音。再次按下可恢复之前的场景和音频状态。",
+      "プライバシーシーンに切り替え、マイクとデスクトップ音声をミュートします。もう一度押すと元のシーンと音声の状態に戻ります。"
+    ],
+    "Recording state changed. Check OBS.": [
+      "Lo stato della registrazione è cambiato. Controlla OBS.",
+      "Recording state changed. Check OBS.",
+      "Trạng thái ghi đã thay đổi. Hãy kiểm tra OBS.",
+      "L’état de l’enregistrement a changé. Vérifiez OBS.",
+      "Der Aufnahmestatus hat sich geändert. Bitte OBS prüfen.",
+      "녹화 상태가 바뀌었습니다. OBS를 확인하세요.",
+      "录制状态已更改。请检查 OBS。",
+      "録画状態が変わりました。OBS を確認してください。"
+    ],
+    "Restore the previous scene and audio first.": [
+      "Ripristina prima la scena e l’audio precedenti.",
+      "Restore the previous scene and audio first.",
+      "Hãy khôi phục cảnh và âm thanh trước đó.",
+      "Rétablissez d’abord la scène et le son précédents.",
+      "Zuerst die vorherige Szene und den Ton wiederherstellen.",
+      "먼저 이전 장면과 오디오를 복원하세요.",
+      "请先恢复之前的场景和音频。",
+      "先に元のシーンと音声を復元してください。"
+    ],
+    "No privacy state to restore.": [
+      "Nessuno stato privacy da ripristinare.",
+      "No privacy state to restore.",
+      "Không có trạng thái riêng tư để khôi phục.",
+      "Aucun état de confidentialité à rétablir.",
+      "Keine gespeicherten Privatsphäre-Einstellungen zum Wiederherstellen.",
+      "복원할 비공개 모드 상태가 없습니다.",
+      "没有可恢复的隐私状态。",
+      "復元するプライバシー設定はありません。"
+    ],
+    "OBS changed. Check the current scene and audio in OBS.": [
+      "Lo stato di OBS è cambiato. Controlla la scena e l’audio in OBS.",
+      "OBS changed. Check the current scene and audio in OBS.",
+      "OBS đã thay đổi. Hãy kiểm tra cảnh và âm thanh hiện tại trong OBS.",
+      "OBS a changé. Vérifiez la scène et le son dans OBS.",
+      "OBS hat sich geändert. Die aktuelle Szene und den Ton in OBS prüfen.",
+      "OBS 상태가 바뀌었습니다. OBS에서 현재 장면과 오디오를 확인하세요.",
+      "OBS 状态已变更。请在 OBS 中检查当前场景和音频。",
+      "OBS の状態が変わりました。現在のシーンと音声を OBS で確認してください。"
+    ],
+    "The scene changed. Check the current scene and audio in OBS.": [
+      "La scena è cambiata. Controlla la scena e l’audio in OBS.",
+      "The scene changed. Check the current scene and audio in OBS.",
+      "Cảnh đã thay đổi. Hãy kiểm tra cảnh và âm thanh hiện tại trong OBS.",
+      "La scène a changé. Vérifiez la scène et le son dans OBS.",
+      "Die Szene hat sich geändert. Die aktuelle Szene und den Ton in OBS prüfen.",
+      "장면이 바뀌었습니다. OBS에서 현재 장면과 오디오를 확인하세요.",
+      "场景已更改。请在 OBS 中检查当前场景和音频。",
+      "シーンが変わりました。現在のシーンと音声を OBS で確認してください。"
+    ],
+    "Choose the scene to return to before enabling privacy.": [
+      "Prima di attivare la privacy, scegli la scena a cui tornare.",
+      "Choose the scene to return to before enabling privacy.",
+      "Chọn cảnh để quay lại trước khi bật chế độ riêng tư.",
+      "Choisissez la scène de retour avant d’activer le mode privé.",
+      "Vor dem Aktivieren des Privatsphäre-Modus die Rückkehrszene wählen.",
+      "비공개 모드를 켜기 전에 돌아갈 장면을 선택하세요.",
+      "启用隐私模式前，请选择要返回的场景。",
+      "非公開にする前に、戻り先のシーンを選んでください。"
+    ],
+    "The privacy scene is missing in OBS.": [
+      "La scena Privacy manca in OBS.",
+      "The privacy scene is missing in OBS.",
+      "OBS thiếu cảnh riêng tư.",
+      "La scène privée est absente dans OBS.",
+      "Die Privatsphäre-Szene fehlt in OBS.",
+      "OBS에 비공개 장면이 없습니다.",
+      "OBS 中缺少隐私场景。",
+      "OBS にプライバシーシーンがありません。"
+    ],
+    "OBS did not confirm the scene. Check the current scene and audio in OBS.": [
+      "OBS non ha confermato il cambio scena. Controlla la scena e l’audio in OBS.",
+      "OBS did not confirm the scene. Check the current scene and audio in OBS.",
+      "OBS chưa xác nhận cảnh. Hãy kiểm tra cảnh và âm thanh trong OBS.",
+      "OBS n’a pas confirmé la scène. Vérifiez la scène et le son dans OBS.",
+      "OBS hat die Szene nicht bestätigt. Die aktuelle Szene und den Ton in OBS prüfen.",
+      "OBS에서 장면을 확인하지 못했습니다. 현재 장면과 오디오를 확인하세요.",
+      "OBS 未确认场景。请检查 OBS 中的当前场景和音频。",
+      "シーンの切り替えを確認できませんでした。OBS で現在のシーンと音声を確認してください。"
+    ],
+    "Pause recording and workflow": [
+      "Sospendi registrazione e scaletta",
+      "Pause recording and workflow",
+      "Tạm dừng ghi và kịch bản",
+      "Suspendre l’enregistrement et le déroulé",
+      "Aufnahme und Ablauf pausieren",
+      "녹화 및 진행 순서 일시 정지",
+      "暂停录制和流程",
+      "録画と進行を一時停止"
+    ],
+    "Resume recording and workflow": [
+      "Riprendi registrazione e scaletta",
+      "Resume recording and workflow",
+      "Tiếp tục ghi và kịch bản",
+      "Reprendre l’enregistrement et le déroulé",
+      "Aufnahme und Ablauf fortsetzen",
+      "녹화 및 진행 순서 재개",
+      "继续录制和流程",
+      "録画と進行を再開"
+    ],
+    "Pause the recording in the current file.": [
+      "Sospendi la registrazione nel file corrente.",
+      "Pause the recording in the current file.",
+      "Tạm dừng ghi vào tệp hiện tại.",
+      "Suspend l’enregistrement dans le fichier en cours.",
+      "Pausiert die Aufnahme in der aktuellen Datei.",
+      "현재 파일의 녹화를 일시 정지합니다.",
+      "暂停向当前文件录制。",
+      "現在のファイルへの録画を一時停止します。"
+    ],
+    "Microphone level OK": [
+      "Livello microfono OK",
+      "Microphone level OK",
+      "Mức micrô tốt",
+      "Niveau du micro correct",
+      "Mikrofonpegel in Ordnung",
+      "마이크 음량 정상",
+      "麦克风电平正常",
+      "マイク音量は正常"
+    ],
+    "Microphone level low": [
+      "Microfono troppo basso",
+      "Microphone level low",
+      "Mức micrô thấp",
+      "Niveau du micro faible",
+      "Mikrofonpegel zu niedrig",
+      "마이크 음량 낮음",
+      "麦克风电平过低",
+      "マイク音量が小さい"
+    ],
+    "Microphone clipping": [
+      "Microfono in saturazione",
+      "Microphone clipping",
+      "Micrô bị vỡ tiếng",
+      "Saturation du micro",
+      "Mikrofon übersteuert",
+      "마이크 소리 잘림",
+      "麦克风削波",
+      "マイク音声がクリップ"
+    ],
+    "Microphone level unavailable": [
+      "Livello microfono non disponibile",
+      "Microphone level unavailable",
+      "Không có mức micrô",
+      "Niveau du micro indisponible",
+      "Mikrofonpegel nicht verfügbar",
+      "마이크 음량 확인 불가",
+      "麦克风电平不可用",
+      "マイク音量を取得できません"
+    ],
+    "Forecast vs 5:00": [
+      "Scostamento da 5:00",
+      "Forecast vs 5:00",
+      "Chênh lệch so với 5:00",
+      "Écart prévu par rapport à 5:00",
+      "Abweichung von 5:00",
+      "5분 기준 예상 차이",
+      "相对 5:00 的预计偏差",
+      "5:00 に対する予測差"
+    ],
+    "Use D200H as a secondary monitor": [
+      "Usa il D200H come secondo monitor",
+      "Use D200H as a secondary monitor",
+      "Dùng D200H làm màn hình phụ",
+      "Utiliser le D200H comme second écran",
+      "D200H als Zweitmonitor verwenden",
+      "D200H를 보조 모니터로 사용",
+      "将 D200H 用作副显示器",
+      "D200H をサブモニターとして使用"
+    ],
+    "A running recording with an OBS timecode is required.": [
+      "Serve una registrazione in corso con un tempo di registrazione fornito da OBS.",
+      "A running recording with an OBS timecode is required.",
+      "Cần đang ghi và có mã thời gian từ OBS.",
+      "Un enregistrement en cours avec un code temporel OBS est requis.",
+      "Eine laufende Aufnahme mit OBS-Zeitcode ist erforderlich.",
+      "OBS 타임코드가 있는 녹화가 진행 중이어야 합니다.",
+      "需要正在录制且 OBS 可提供时间码。",
+      "OBS のタイムコードを取得できる録画中に使用してください。"
+    ],
+    "The OBS recording folder is unavailable.": [
+      "La cartella delle registrazioni OBS non è disponibile.",
+      "The OBS recording folder is unavailable.",
+      "Thư mục bản ghi OBS không khả dụng.",
+      "Le dossier des enregistrements OBS est indisponible.",
+      "Der OBS-Aufnahmeordner ist nicht verfügbar.",
+      "OBS 녹화 폴더를 사용할 수 없습니다.",
+      "OBS 录制文件夹不可用。",
+      "OBS の録画フォルダーを利用できません。"
+    ],
+    "Could not save the retake marker.": [
+      "Impossibile salvare il segnalibro «Da rifare».",
+      "Could not save the retake marker.",
+      "Không thể lưu dấu cần quay lại.",
+      "Impossible d’enregistrer le repère de reprise.",
+      "Die Markierung für eine neue Aufnahme konnte nicht gespeichert werden.",
+      "다시 녹화할 구간의 표시를 저장하지 못했습니다.",
+      "无法保存重录标记。",
+      "撮り直しマーカーを保存できませんでした。"
+    ],
+    "Retake markers": [
+      "Segnalibri «Da rifare»",
+      "Retake markers",
+      "Dấu cần quay lại",
+      "Repères de reprise",
+      "Markierungen für neue Takes",
+      "재촬영 표시",
+      "重录标记",
+      "撮り直しマーカー"
+    ],
+    "Mark for retake": [
+      "Da rifare",
+      "Mark for retake",
+      "Đánh dấu để quay lại",
+      "Marquer à reprendre",
+      "Zum Wiederholen markieren",
+      "재촬영 표시 추가",
+      "标记重录",
+      "撮り直しをマーク"
+    ],
+    "Could not save deck settings.": [
+      "Impossibile salvare le impostazioni del deck.",
+      "Could not save deck settings.",
+      "Không thể lưu cài đặt bộ điều khiển.",
+      "Impossible d’enregistrer les réglages du contrôleur.",
+      "Die Deck-Einstellungen konnten nicht gespeichert werden.",
+      "덱 설정을 저장하지 못했습니다.",
+      "无法保存控制台设置。",
+      "デッキ設定を保存できませんでした。"
+    ],
+    "Use +10 s or +20 s to extend the scene. The wide key shows the difference from five minutes.": [
+      "Premi +10 s o +20 s per prolungare la scena. Il tasto largo mostra lo scostamento rispetto ai cinque minuti.",
+      "Use +10 s or +20 s to extend the scene. The wide key shows the difference from five minutes.",
+      "Nhấn +10 s hoặc +20 s để kéo dài cảnh. Phím rộng hiển thị chênh lệch so với năm phút.",
+      "Appuyez sur +10 s ou +20 s pour prolonger la scène. La touche large indique l’écart par rapport aux cinq minutes.",
+      "Mit +10 s oder +20 s die Szene verlängern. Die breite Taste zeigt die Abweichung von fünf Minuten.",
+      "+10초 또는 +20초로 장면을 늘립니다. 넓은 키에 5분 기준 시간 차이가 표시됩니다.",
+      "按 +10 秒或 +20 秒延长场景。宽键显示相对五分钟目标的时间差。",
+      "+10 秒または +20 秒でシーンを延長します。横長のキーには目標の 5 分との差が表示されます。"
+    ],
+    "During a take, Pause holds OBS and the workflow. Press the colon to mark a retake.": [
+      "Durante la ripresa, Pausa sospende OBS e la scaletta. Premi i due punti del timer per segnare un passaggio da rifare.",
+      "During a take, Pause holds OBS and the workflow. Press the colon to mark a retake.",
+      "Khi đang quay, nút Tạm dừng sẽ dừng cả OBS và kịch bản. Nhấn dấu hai chấm để đánh dấu đoạn cần quay lại.",
+      "Pendant la prise, Pause suspend OBS et le déroulé. Appuyez sur les deux-points pour marquer un passage à reprendre.",
+      "Während einer Aufnahme pausiert die Pausentaste OBS und den Ablauf. Den Doppelpunkt drücken, um einen Abschnitt zur Wiederholung zu markieren.",
+      "촬영 중 일시 정지를 누르면 OBS와 진행 순서가 함께 멈춥니다. 콜론 키를 눌러 재촬영 구간을 표시하세요.",
+      "录制时，暂停键会同时暂停 OBS 和流程。按冒号键可标记需要重录的位置。",
+      "撮影中に一時停止を押すと OBS と進行が止まります。コロンを押して撮り直し箇所をマークできます。"
+    ],
+    "Save a marker at the current recording time. Keep speaking and review it after the take.": [
+      "Salva un segnalibro nel punto corrente della registrazione. Continua a parlare e ritrova il passaggio a fine ripresa.",
+      "Save a marker at the current recording time. Keep speaking and review it after the take.",
+      "Lưu dấu tại thời điểm hiện tại của bản ghi. Cứ tiếp tục nói rồi xem lại sau khi quay.",
+      "Ajoutez un repère au temps actuel de l’enregistrement. Continuez à parler et retrouvez le passage après la prise.",
+      "Markiert die aktuelle Stelle der Aufnahme. Einfach weitersprechen und die Stelle nach der Aufnahme prüfen.",
+      "현재 녹화 시간에 표시를 저장합니다. 계속 말하고 촬영이 끝나면 확인하세요.",
+      "在当前录制时间保存标记。可继续讲话，录完后再查看。",
+      "現在の録画位置にマーカーを付けます。そのまま話し続け、撮影後に確認できます。"
     ]
   }
 }

@@ -23,10 +23,12 @@ public sealed partial class AboutView : UserControl
         VersionLabel.Text = T("Version") + " " + WindowsPublication.Version();
         Purpose.Text = T("I built MarkVibe to read local Markdown, explore links between documents, and make the workspace my own.");
         Responsibility.Text = T("I created this software with AI assistance. I define its purpose, guide the implementation, and take responsibility for checking functionality, performance, and security.");
-        ProjectLinks.Children.Add(WindowsPublication.Link("MarkVibe on GitHub", WindowsPublication.Repository));
-        ProjectLinks.Children.Add(WindowsPublication.Link("VibeWare on GitHub", WindowsPublication.Initiative));
-        ProjectLinks.Children.Add(WindowsPublication.Link("umbertogiacobbi.biz", WindowsPublication.Author));
-        DiagnosticsHeading.Text = T("Diagnostics");
+        AuthorLink.Content = WindowsPublication.Link("umbertogiacobbi.biz", WindowsPublication.Author);
+        var projects = new NativeWrapPanel { Spacing = 8 };
+        projects.Children.Add(WindowsPublication.Link("MarkVibe", WindowsPublication.Repository));
+        projects.Children.Add(WindowsPublication.Link("VibeKit", WindowsPublication.SuiteRepository));
+        ProjectLinks.Content = projects;
+        DiagnosticsPanel.Visibility = email == null ? Visibility.Collapsed : Visibility.Visible;
         EmailLabel.Text = T("Email diagnostics…");
         AutomationProperties.SetName(EmailButton, EmailLabel.Text);
         DiagnosticsPanel.Visibility = email == null ? Visibility.Collapsed : Visibility.Visible;
@@ -40,18 +42,8 @@ public sealed partial class AboutView : UserControl
         links.Children.Add(WindowsPublication.Link("MIT license", WindowsPublication.License));
         links.Children.Add(WindowsPublication.Link("Terms", WindowsPublication.Terms));
         links.Children.Add(WindowsPublication.Link("Privacy", WindowsPublication.Privacy));
+        links.Children.Add(WindowsPublication.Link("VibeWare", WindowsPublication.Initiative));
         LegalLinks.Content = links;
-    }
-
-    /// <summary>Keeps the reading order while moving the links below the credits on narrow viewports.</summary>
-    private void ArrangeDetails(object sender, SizeChangedEventArgs args)
-    {
-        var wide = args.NewSize.Width >= 540;
-        Details.ColumnDefinitions[1].Width = wide ? new GridLength(0.8, GridUnitType.Star) : new GridLength(0);
-        Details.ColumnSpacing = wide ? 24 : 0;
-        Details.RowSpacing = wide ? 0 : 12;
-        Grid.SetColumn(ProjectPanel, wide ? 1 : 0);
-        Grid.SetRow(ProjectPanel, wide ? 0 : 1);
     }
 
     /// <summary>Prepares diagnostics only on activation and announces progress and completion.</summary>

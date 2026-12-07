@@ -19,6 +19,7 @@
 
 using HelpMe.Models;
 using HelpMe.Services;
+using HelpMe.Services.Sqlite;
 
 namespace HelpMe.Tests;
 
@@ -57,7 +58,7 @@ public sealed class ThemeSettingsTests
 
         Assert.Equal(original with { Theme = "cyan" }, migrated);
         Assert.Equal("Keep this note after upgrading.", await fixture.ScalarAsync("SELECT body FROM persistent_memories;"));
-        Assert.Equal(9L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Persists a selected theme through reinitialization without changing any unrelated setting.</summary>

@@ -76,33 +76,33 @@ internal static partial class UiTextCatalog
             Spanish: "Si te gusta HelpMe, dale una estrella en GitHub.",
             Vietnamese: "Nếu bạn thích HelpMe, hãy tặng dự án một ngôi sao trên GitHub."));
         entries.Add("Home.Hint", new(
-            English: "Press a number. No Enter needed. Esc or 0 exits.",
-            Italian: "Premi un numero, senza Invio. Esc oppure 0 per uscire.",
-            French: "Appuyez sur un chiffre, sans Entrée. Échap ou 0 pour quitter.",
-            German: "Drücke eine Zahl, ohne Eingabetaste. Esc oder 0 beendet das Menü.",
-            Spanish: "Pulsa un número, sin Intro. Esc o 0 para salir.",
-            Vietnamese: "Nhấn một số, không cần Enter. Esc hoặc 0 để thoát."));
+            English: "↑/↓ choose · Enter opens · 1–7 shortcuts · 0/Esc exits",
+            Italian: "↑/↓ scegli · Invio apre · 1–7 scorciatoie · 0/Esc esce",
+            French: "↑/↓ choisir · Entrée ouvrir · 1–7 raccourcis · 0/Échap quitter",
+            German: "↑/↓ auswählen · Eingabe öffnen · 1–7 Direktwahl · 0/Esc beenden",
+            Spanish: "↑/↓ elegir · Intro abrir · 1–7 accesos directos · 0/Esc salir",
+            Vietnamese: "↑/↓ chọn · Enter mở · 1–7 phím tắt · 0/Esc thoát"));
         entries.Add("Home.Chat", new(
-            English: "Talk about a command",
-            Italian: "Chattare riguardo a un comando",
-            French: "Parler d’une commande",
-            German: "Über einen Befehl sprechen",
-            Spanish: "Hablar sobre un comando",
-            Vietnamese: "Trao đổi về một lệnh"));
+            English: "Start a chat",
+            Italian: "Apri la chat",
+            French: "Ouvrir le chat",
+            German: "Chat öffnen",
+            Spanish: "Abrir el chat",
+            Vietnamese: "Mở trò chuyện"));
         entries.Add("Home.ChatHint", new(
-            English: "Ask a question or work through a task together.",
-            Italian: "Fai una domanda o affrontiamo insieme un’attività.",
-            French: "Posez une question ou avançons ensemble sur une tâche.",
-            German: "Stelle eine Frage oder löse eine Aufgabe gemeinsam.",
-            Spanish: "Haz una pregunta o resolvamos una tarea juntos.",
-            Vietnamese: "Đặt câu hỏi hoặc cùng xử lý một tác vụ."));
+            English: "Describe your goal. Try a command and continue from its output.",
+            Italian: "Descrivi il tuo obiettivo. Prova un comando e prosegui dal risultato.",
+            French: "Décrivez votre objectif. Essayez une commande et poursuivez à partir du résultat.",
+            German: "Beschreibe dein Ziel. Probiere einen Befehl aus und arbeite mit der Ausgabe weiter.",
+            Spanish: "Describe tu objetivo. Prueba un comando y continúa a partir del resultado.",
+            Vietnamese: "Mô tả mục tiêu, thử một lệnh rồi tiếp tục từ kết quả."));
         entries.Add("Home.Script", new(
             English: "Write a script",
-            Italian: "Scrivere uno script",
+            Italian: "Scrivi uno script",
             French: "Écrire un script",
-            German: "Ein Skript schreiben",
+            German: "Skript schreiben",
             Spanish: "Escribir un script",
-            Vietnamese: "Viết một script"));
+            Vietnamese: "Viết tập lệnh"));
         entries.Add("Home.ScriptHint", new(
             English: "Describe what you want to automate.",
             Italian: "Descrivi cosa vuoi automatizzare.",
@@ -111,12 +111,12 @@ internal static partial class UiTextCatalog
             Spanish: "Describe qué quieres automatizar.",
             Vietnamese: "Mô tả điều bạn muốn tự động hóa."));
         entries.Add("Home.Diagnose", new(
-            English: "Understand an error",
-            Italian: "Capire e risolvere un errore",
-            French: "Comprendre une erreur",
-            German: "Einen Fehler verstehen",
-            Spanish: "Entender y resolver un error",
-            Vietnamese: "Hiểu và xử lý lỗi"));
+            English: "Diagnose an error",
+            Italian: "Analizza un errore",
+            French: "Analyser une erreur",
+            German: "Fehler analysieren",
+            Spanish: "Analizar un error",
+            Vietnamese: "Phân tích lỗi"));
         entries.Add("Home.DiagnoseHint", new(
             English: "Paste the error and get help finding the cause.",
             Italian: "Incolla l’errore e troviamo la causa.",
@@ -125,12 +125,12 @@ internal static partial class UiTextCatalog
             Spanish: "Pega el error y busquemos la causa.",
             Vietnamese: "Dán thông báo lỗi để tìm nguyên nhân."));
         entries.Add("Home.Memories", new(
-            English: "View your memories",
-            Italian: "Guardare le memorie",
-            French: "Consulter les mémoires",
+            English: "Browse saved memories",
+            Italian: "Consulta le memorie",
+            French: "Consulter les souvenirs",
             German: "Erinnerungen ansehen",
-            Spanish: "Ver las memorias",
-            Vietnamese: "Xem bộ nhớ"));
+            Spanish: "Consultar los recuerdos",
+            Vietnamese: "Xem ghi nhớ đã lưu"));
         entries.Add("Home.MemoriesHint", new(
             English: "Review and manage what HelpMe remembers.",
             Italian: "Rivedi e gestisci cosa ricorda HelpMe.",
@@ -139,12 +139,12 @@ internal static partial class UiTextCatalog
             Spanish: "Revisa y gestiona lo que recuerda HelpMe.",
             Vietnamese: "Xem lại và quản lý điều HelpMe ghi nhớ."));
         entries.Add("Home.Skills", new(
-            English: "Work with skills",
-            Italian: "Lavorare sulle skills",
-            French: "Gérer les skills",
+            English: "Manage skills",
+            Italian: "Gestisci le skill",
+            French: "Gérer les compétences",
             German: "Skills verwalten",
-            Spanish: "Trabajar con skills",
-            Vietnamese: "Làm việc với skills"));
+            Spanish: "Gestionar las skills",
+            Vietnamese: "Quản lý kỹ năng"));
         entries.Add("Home.SkillsHint", new(
             English: "Discover and enable instructions for specific tasks.",
             Italian: "Scopri e abilita istruzioni per attività specifiche.",
@@ -153,12 +153,12 @@ internal static partial class UiTextCatalog
             Spanish: "Descubre y activa instrucciones para tareas concretas.",
             Vietnamese: "Khám phá và bật hướng dẫn cho tác vụ cụ thể."));
         entries.Add("Home.Settings", new(
-            English: "Change preferences",
-            Italian: "Cambiare le preferenze",
-            French: "Modifier les préférences",
-            German: "Einstellungen ändern",
-            Spanish: "Cambiar preferencias",
-            Vietnamese: "Đổi tùy chọn"));
+            English: "Open settings",
+            Italian: "Apri le impostazioni",
+            French: "Ouvrir les réglages",
+            German: "Einstellungen öffnen",
+            Spanish: "Abrir los ajustes",
+            Vietnamese: "Mở cài đặt"));
         entries.Add("Home.SettingsHint", new(
             English: "Language, appearance, AI and privacy choices.",
             Italian: "Lingua, aspetto, AI e scelte sulla privacy.",
@@ -167,12 +167,12 @@ internal static partial class UiTextCatalog
             Spanish: "Idioma, aspecto, IA y privacidad.",
             Vietnamese: "Ngôn ngữ, giao diện, AI và quyền riêng tư."));
         entries.Add("Home.Help", new(
-            English: "Get help",
-            Italian: "Consultare la guida",
-            French: "Consulter l’aide",
-            German: "Hilfe öffnen",
-            Spanish: "Consultar la ayuda",
-            Vietnamese: "Xem trợ giúp"));
+            English: "Open the guide",
+            Italian: "Apri la guida",
+            French: "Ouvrir le guide",
+            German: "Anleitung öffnen",
+            Spanish: "Abrir la guía",
+            Vietnamese: "Mở hướng dẫn"));
         entries.Add("Home.HelpHint", new(
             English: "Find commands and practical examples.",
             Italian: "Trova comandi ed esempi pratici.",

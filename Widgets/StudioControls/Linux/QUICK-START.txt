@@ -125,6 +125,16 @@ Export diagnostic logs in the panel saves a local ZIP to your chosen destination
 Missing optional audio/camera effects do not disable scene and recording controls.
 After an uncertain connection error, check the recording state in OBS; Start/Resume are never replayed.
 
+SUBTITLES AFTER A RECORDING
+After OBS finishes saving, open Subtitles and select the recording and microphone
+track. For an English demo, use English and Original SRT for Codex. Choose your
+speech hardware, then Download and install. Managed speech packages target x86-64.
+GPU acceleration requires a compatible driver. Local recordings must be on a file
+system supporting Linux read leases so the app can detect an active writer.
+For local translations, select Argos Translate or Ollama, tick your languages,
+and use Download and install to prepare the selected models. Generate subtitles
+writes the original and one timed SRT per target beside the recording.
+
 APPEARANCE
 Use Light / Dark / System in the native title bar. Light is the initial theme.
 The selected theme is remembered in ~/.config/umbertogiacobbi/panel-settings.json.

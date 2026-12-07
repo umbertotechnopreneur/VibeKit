@@ -1,4 +1,8 @@
-# Thermalright VibeWare - Quick Start
+> **File name** `quick-start.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\docs\quick-start.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/docs/quick-start.md`
+
+# TermalRight VibeWare Quick Start
 
 Music, artwork and PC readings on your USB display.
 
@@ -7,14 +11,19 @@ By Umberto Giacobbi
 ## 1. Get the app
 
 Follow the [build and packaging guide](build.md). Binary downloads are not yet published in VibeKit.
-For a locally built Windows installer, choose **x64** or **ARM64** to match your PC.
-Using a portable ZIP? Extract the whole folder and keep its files together.
+Windows uses the WinUI 3 studio. Choose the MSI or portable ZIP for your PC's
+architecture, **x64** or **ARM64**. Extract the full portable ZIP before opening it.
+Linux uses the GTK 4 studio in an **amd64** Debian package. Both studios use the
+shared Microsoft .NET Runtime 10. The Linux package also requires system GTK 4.
 
 ## 2. Open it
 
-Connect your compatible USB screen. Open **Thermalright VibeWare** from Start,
-or open `ThermalrightVibeWare.exe` in the extracted folder.
-**Run as administrator on Windows.** Approve the Windows permission prompt.
+On Windows, connect your compatible USB screen. Open **TermalRight VibeWare**
+from Start, or open `ThermalrightVibeWare.exe` in the extracted ZIP. Approve the
+Windows permission prompt for administrator access.
+
+On Linux, open **TermalRight VibeWare** from the applications menu for local
+previews and sensor readings. USB output, audio and media sessions are unavailable.
 
 ## 3. Pick something to show
 
@@ -22,15 +31,15 @@ Choose **Music**, **System** or **Codex**, then pick a theme and look at the pre
 For Music, start playback in a player that shares a Windows media session.
 No music login is needed in this app. Codex needs its optional plugin setup.
 
-## 4. Send it to the screen
+## 4. Send it to the screen on Windows
 
-Choose your screen in **USB DISPLAY**, then press **Show on display**.
-Press **Stop** to stop output. Changing the preview alone does not start output.
+Open **Display**, choose the connected panel and press **Show on display**.
+Press **Stop** to stop output.
 After disconnecting and reconnecting an active screen, press **Show on display** again.
 
 ![Real studio capture](screenshots/studio-music.png)
 
-Real app capture supplied by the maintainer, taken before the rename. Not AI-generated.
+Real app capture supplied by the maintainer, showing an earlier Windows interface.
 
 ## Make it yours
 
@@ -56,8 +65,8 @@ turn off future startup.
 
 ## A couple of useful things to know
 
-Missing sensor readings stay unavailable. Open **Sensor access** or the
-[sensor guide](sensors.md) for setup details.
+Missing sensor readings stay unavailable. Open **Sensor Debug** to check actual
+values. See [Windows sensor setup](sensors.md) or [Linux sensors](linux-sensors.md).
 
 **Themes run Python code on your PC. For now, only download themes from the
 [official repository](https://github.com/umbertotechnopreneur/VibeKit/tree/main/Apps/ThermalRight%20Panel).**
@@ -72,3 +81,7 @@ Missing sensor readings stay unavailable. Open **Sensor access** or the
 This is an independent, unofficial hobby project by Umberto Giacobbi, provided
 as is without warranty. I do not work for Thermalright and am not affiliated
 with or sponsored by Thermalright. All trademarks belong to their respective owners.
+
+> **File name** `quick-start.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\docs\quick-start.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/ThermalRight Panel/docs/quick-start.md`

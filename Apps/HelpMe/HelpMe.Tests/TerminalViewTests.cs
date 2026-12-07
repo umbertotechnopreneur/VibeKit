@@ -67,6 +67,65 @@ public sealed class TerminalViewTests
         Assert.Empty(keys);
     }
 
+    /// <summary>Renders a quiet build at 80 columns using simulated elapsed time and an in-memory output stream.</summary>
+    [Fact]
+    public void OfflineScenario_QuietBuild_ShowsElapsedAndIdleTimes()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 80;
+        console.Profile.Capabilities.Interactive = false;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+        var clock = new ManualExecutionClock();
+        using var live = new TerminalCommandOutput(console, text, TimeSpan.FromSeconds(30), clock);
+
+        clock.Advance(34);
+        live.ReportSilence();
+        live.Write(new CommandOutputUpdate([new("Compiling", -1, false)], false, true));
+        clock.Advance(38);
+        live.ReportSilence();
+        live.ReportSilence();
+        live.Complete(new CommandExecutionResult("build", 0, "Compiled", "", false, false, 72_000));
+        clock.Advance(90);
+        live.ReportSilence();
+
+        var lines = output.ToString().Split(Environment.NewLine);
+        Assert.Contains(text.Text("Command.NoOutputYet", "00:00:34"), lines);
+        Assert.Single(lines, line => line == text.Text("Command.Quiet", "00:01:12", "00:00:38"));
+        Assert.All(lines, line => Assert.True(line.Length <= 80));
+    }
+
+    /// <summary>Shows one selected command result without interpreting stdout as Spectre markup.</summary>
+    [Fact]
+    public void OfflineScenario_CommandHistory_RendersLiteralOutput()
+    {
+        var (console, writer) = CreateConsole();
+        console.Profile.Width = 80;
+        var text = new LocalizationService();
+        var shell = new ConsoleShellView(console, text, new AlwaysShowProjectBannerSchedule());
+        var view = new ChatView(console, text, new PoorMarkdownRenderer(console), shell);
+        view.RenderCommandHistory([new("git status -sb", 1, "[red] literal output", "fatal: sample", false, false, 15)], 1);
+        var rendered = writer.ToString();
+        Assert.Contains(text.Text("Chat.ResultsTitle"), rendered);
+        Assert.Contains("git status -sb", rendered);
+        Assert.Contains("[red] literal output", rendered);
+        Assert.Contains("fatal: sample", rendered);
+        Assert.Contains("STDERR", rendered);
+    }
+
+    /// <summary>Provides a manually advanced monotonic clock for a command's status monitor.</summary>
+    private sealed class ManualExecutionClock : TimeProvider
+    {
+        private long _seconds;
+        public override long TimestampFrequency => 1;
+
+        /// <summary>Returns the injected elapsed time without changing it.</summary>
+        public override long GetTimestamp() => Interlocked.Read(ref _seconds);
+
+        /// <summary>Advances the simulated process without waiting on a real timer.</summary>
+        public void Advance(int seconds) => Interlocked.Add(ref _seconds, seconds);
+    }
+
     /// <summary>Keeps the supplied branding and URL readable without requiring terminal image support.</summary>
     /// <param name="width">Terminal width covering narrow fallback and full color artwork.</param>
     /// <param name="color">Whether ANSI color output is supported.</param>
@@ -153,6 +212,8 @@ public sealed class TerminalViewTests
         Assert.Contains("/memories", rendered, StringComparison.Ordinal);
         Assert.Contains("/forget <id>", rendered, StringComparison.Ordinal);
         Assert.Contains("Memorie in chat:", rendered, StringComparison.Ordinal);
+        foreach (var action in new[] { "/goal", "/done", "/skills", "/learning", "/proposals", "/dream", "/heartbeat" })
+            Assert.Contains(action, rendered, StringComparison.Ordinal);
         Assert.Contains("/exit", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("╭", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("╮", rendered, StringComparison.Ordinal);
@@ -360,7 +421,7 @@ public sealed class TerminalViewTests
 
         var authorized = await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None);
 
-        Assert.False(authorized);
+        Assert.Equal(CommandReviewAction.Cancel, authorized.Action);
         Assert.Equal(command, copied);
     }
 
@@ -393,7 +454,7 @@ public sealed class TerminalViewTests
         }
         else
         {
-            Assert.False(await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None));
+            Assert.Equal(CommandReviewAction.Cancel, (await view.AuthorizeAsync(CommandExecutionMode.Confirm, CancellationToken.None)).Action);
             Assert.Contains(text.Text("Command.CopyFailed"), output.ToString(), StringComparison.Ordinal);
         }
         Assert.Equal(command, copied);
@@ -490,6 +551,50 @@ public sealed class TerminalViewTests
     #endregion
 
     #region Implementation
+
+    /// <summary>Checks the preview shares one separator column and gives the review symbol its own space.</summary>
+    [Fact]
+    public void CommandPreview_AlignsShellAndDirectoryAndSpacesReviewIcon()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 104;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+        var shell = new ConsoleShellView(console, text, new AlwaysShowProjectBannerSchedule());
+        shell.Configure(new ConsoleRenderOptions(NoAnimation: true, NoEmoji: false));
+        var clipboard = TestProxy.Create<ICommandClipboard>((method, _) => throw new NotSupportedException(method.Name));
+        var view = new CommandAuthorizationView(console, text, new PoorMarkdownRenderer(console), shell, clipboard);
+        view.RenderPreview("Get-ChildItem -Name -File", new CommandRiskAssessment(15, CommandRiskLevel.Low, "Read-only.", false, null)
+        {
+            WorkingDirectory = @"E:\demo\HelpMe"
+        });
+
+        var lines = output.ToString().Split('\n');
+        var shellLine = Assert.Single(lines, line => line.Contains("Shell del comando:", StringComparison.Ordinal));
+        var directoryLine = Assert.Single(lines, line => line.Contains("Cartella di lavoro:", StringComparison.Ordinal));
+        Assert.Equal(shellLine.IndexOf(':'), directoryLine.IndexOf(':'));
+        Assert.Contains(@"E:\demo\HelpMe", directoryLine);
+        Assert.Contains("  🔎 Revisione locale", output.ToString());
+    }
+
+    /// <summary>Separates speaker identity from response titles and draws a rule for both speakers.</summary>
+    [Fact]
+    public void ChatTurn_RendersSpeakerAndContentHeadingOnSeparateLines()
+    {
+        var (console, output) = CreateConsole();
+        console.Profile.Width = 80;
+        console.Profile.Capabilities.Unicode = true;
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+
+        TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
+        TerminalTurnHeader.Write(console, text, TerminalTurnKind.Assistant, "File nella cartella", speaker: "Jack Smith");
+
+        var lines = output.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith("Tu ─", lines[0]);
+        Assert.StartsWith("Jack Smith ─", lines[1]);
+        Assert.Equal("File nella cartella", lines[2]);
+    }
 
     /// <summary>Creates a deterministic colorless Spectre console backed by an in-memory writer.</summary>
     private static (IAnsiConsole Console, StringWriter Output) CreateConsole()

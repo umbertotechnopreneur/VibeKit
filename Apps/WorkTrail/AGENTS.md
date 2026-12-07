@@ -4,6 +4,12 @@
 
 # WorkTrail repository instructions
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 These instructions apply to every change in this repository.
 
 ## Product and documentation
@@ -41,7 +47,7 @@ These instructions apply to every change in this repository.
 
 ## Scope, validation, and tooling
 
-- Read no more than five files per task without explicit approval. Warn before broad reads, unbounded searches, or large output; start with scoped `rg`, reuse context, bound output, and expand only when required.
+- Keep searches scoped and output bounded. Reuse context and expand only when the task requires it.
 - Make the smallest complete change. Avoid unrelated refactors, cleanup, documentation churn, and speculative abstractions. Use subagents only when explicitly requested.
 - Do not run tests or test suites without explicit approval; a code-change request is not approval. Ask again before rerunning tests. Keep required CI checks intact and ask before a push that triggers them.
 - For C# work, enable the hook once per clone with `pwsh -NoProfile -File ./scripts/Install-GitHooks.ps1`. Before handoff, run `pwsh -NoProfile -File ./scripts/Format-Code.ps1` and its `-Verify` mode; do not bypass the hook.
@@ -79,7 +85,7 @@ dotnet build .\WorkTrail\WorkTrail.csproj -c Debug-Unpackaged -p:Platform=x64 -p
 - Do not create `story`, `history`, `validation.md` or completed-task archives. Keep only the latest delivery's minimal verification metadata under ignored `artifacts/`; replace it on the next delivery. Do not repeat PR numbers, CI run transcripts or past test results in product documentation. Keep `.github/tasks/lessons.md` limited to reusable failure mechanisms that add to these rules. Preserve dependency provenance and first-import scan evidence while the unchanged dependency is in use.
 - When preparing or updating a PR, record notable implemented user or contributor changes in `CHANGELOG.md` under `Unreleased`, in the same PR. Use the final diff and completed task records as evidence; do not copy open tasks, private plans, or claim unverified fixes. Internal-only changes may omit an entry when the PR explains why.
 - Keep changelog entries concise and group them under Added, Changed, Fixed, Removed, or Security as applicable. Put detailed validation evidence in the PR, not in the backlog or milestone index. Update entries if the PR scope changes. Move `Unreleased` entries to a dated version only during an explicitly authorized release; never infer a release from a merge or local build.
-- Keep repository-wide rules here. Copilot support has been removed; do not recreate Copilot instructions, prompt files, or agent configuration.
+- Keep repository-wide rules here.
 
 ## Licensing
 

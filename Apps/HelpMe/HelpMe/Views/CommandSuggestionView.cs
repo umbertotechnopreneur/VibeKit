@@ -26,11 +26,14 @@ namespace HelpMe.Views;
 /// <summary>Lets the user choose what to do with suggested commands.</summary>
 public interface ICommandSuggestionView
 {
+    /// <summary>Indicates whether this terminal can present a continuation or command choice.</summary>
+    bool IsInteractive { get; }
 
     #region Methods
 
     /// <summary>Offers shared inline next-step choices while keeping command selection separate from authorization.</summary>
-    CommandSuggestionDecision Select(IReadOnlyList<SuggestedCommand> suggestions, bool offerChatContinuation);
+    CommandSuggestionDecision Select(IReadOnlyList<SuggestedCommand> suggestions,
+        bool copyOnly = false);
 
     #endregion
 }
@@ -49,50 +52,60 @@ public sealed class CommandSuggestionView(
 
     #endregion
 
+    /// <summary>Checks both terminal streams before offering interactive choices.</summary>
+    public bool IsInteractive => !Console.IsInputRedirected && !Console.IsOutputRedirected;
+
     #region Methods
 
     /// <summary>Offers shared inline next-step choices while keeping command selection separate from authorization.</summary>
     /// <param name="suggestions">The commands available for preview and authorization.</param>
-    /// <param name="offerChatContinuation">Whether to offer continuing the conversation.</param>
     /// <exception cref="ArgumentNullException">Thrown when suggestions is null.</exception>
-    public CommandSuggestionDecision Select(IReadOnlyList<SuggestedCommand> suggestions, bool offerChatContinuation)
+    /// <param name="copyOnly">Whether suggested commands may only be copied.</param>
+    public CommandSuggestionDecision Select(IReadOnlyList<SuggestedCommand> suggestions,
+        bool copyOnly = false)
     {
         ArgumentNullException.ThrowIfNull(suggestions);
-        var hasSuggestions = suggestions.Count > 0;
 
-        if (Console.IsInputRedirected || Console.IsOutputRedirected || (!hasSuggestions && !offerChatContinuation))
+        if (!IsInteractive || suggestions.Count == 0)
             return new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null);
 
-        var choices = CreateChoices(suggestions, offerChatContinuation);
+        var choices = CreateChoices(suggestions, copyOnly);
 
         // Give the safety reminder a one-in-five chance, with a gap after each appearance.
-        var showHint = !hasSuggestions || (!_commandHintShownOnPreviousMenu && Random.Shared.Next(5) == 0);
+        var showHint = !copyOnly && !_commandHintShownOnPreviousMenu && Random.Shared.Next(5) == 0;
 
-        _commandHintShownOnPreviousMenu = hasSuggestions && showHint;
+        _commandHintShownOnPreviousMenu = showHint;
 
         if (showHint)
         {
-            var prefix = hasSuggestions ? "    " + TerminalTheme.IconPrefix(shell.Options, "ℹ️", "i") : string.Empty;
-            var hint = prefix + text.Text(hasSuggestions ? "CommandMenu.Hint" : "CommandMenu.ContinueHint");
+            var prefix = "    " + TerminalTheme.IconPrefix(shell.Options, "ℹ️", "i");
+            var hint = prefix + text.Text("CommandMenu.Hint");
 
             console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(hint)}[/]");
         }
 
         while (true)
         {
-            var selection = TerminalConversationPrompt.Select(console, text, choices,
-                text.Text(hasSuggestions ? "CommandMenu.Title" : "CommandMenu.ContinueTitle"), numbered: true);
+            CommandSuggestionDecision selection;
+            try
+            {
+                selection = TerminalConversationPrompt.Select(console, text, choices,
+                    text.Text(copyOnly ? "Shell.CopyOnly" : "CommandMenu.Title"), numbered: true);
+            }
+            catch (InteractiveFlowCanceledException)
+            {
+                return new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null);
+            }
 
-            if (selection.Action != CommandSuggestionAction.CopyAndExit) return selection;
+            if (selection.Action is not (CommandSuggestionAction.CopyAndExit or CommandSuggestionAction.Copy)) return selection;
 
             // A grouped copy choice has no command until the user picks one in its submenu.
             var command = selection.SuggestedCommand ?? SelectCommandToCopy(suggestions);
 
             if (command is null) continue;
 
-            CommandCopyView.Copy(console, text, clipboard, command.Command, exitAfterCopy: true);
-
-            return new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null);
+            if (CommandCopyView.Copy(console, text, clipboard, command.Command, exitAfterCopy: selection.Action == CommandSuggestionAction.CopyAndExit))
+                return new CommandSuggestionDecision(CommandSuggestionAction.Copy, command);
         }
     }
 
@@ -102,28 +115,22 @@ public sealed class CommandSuggestionView(
 
     /// <summary>Keeps direct copying for one command and groups copying before the final stop choice for multiple commands.</summary>
     /// <param name="suggestions">Commands available for selection or copying.</param>
-    /// <param name="offerChatContinuation">Whether to include the chat continuation choice.</param>
+    /// <param name="copyOnly">Whether to offer copies instead of execution.</param>
     private IReadOnlyList<TerminalMenuChoice<CommandSuggestionDecision>> CreateChoices(
-        IReadOnlyList<SuggestedCommand> suggestions, bool offerChatContinuation)
+        IReadOnlyList<SuggestedCommand> suggestions, bool copyOnly)
     {
         var groupedCopy = suggestions.Count > 1;
         var stop = new TerminalMenuChoice<CommandSuggestionDecision>(new(CommandSuggestionAction.DoNotExecute, null),
-            TerminalTheme.IconPrefix(shell.Options, "🛑", "x") + text.Text(suggestions.Count > 0 ? "CommandMenu.None" : "CommandMenu.Finish"),
+            TerminalTheme.IconPrefix(shell.Options, "🛑", "x") + text.Text("CommandMenu.None"),
             Tone: TerminalMenuTone.Caution);
         var choices = new List<TerminalMenuChoice<CommandSuggestionDecision>>();
 
         if (!groupedCopy) choices.Add(stop);
 
-        if (offerChatContinuation)
-        {
-            choices.Add(new(new(CommandSuggestionAction.StartChat, null),
-                TerminalTheme.IconPrefix(shell.Options, "💬", ">") + text.Text("CommandMenu.StartChat")));
-        }
-
         foreach (var command in suggestions)
         {
-            choices.Add(new(new(CommandSuggestionAction.SelectCommand, command),
-                TerminalTheme.IconPrefix(shell.Options, "⌘", ">") + command.Label, command.Command));
+            choices.Add(new(new(copyOnly ? CommandSuggestionAction.Copy : CommandSuggestionAction.SelectCommand, command),
+                TerminalTheme.IconPrefix(shell.Options, "⌘", ">") + (copyOnly ? text.Text("Shell.CopyLabel", command.Label) : command.Label), command.Command));
 
             if (!groupedCopy)
             {

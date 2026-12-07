@@ -32,12 +32,39 @@ internal static partial class UiTextCatalog
             English: "Appearance", Italian: "Aspetto", French: "Apparence", German: "Darstellung", Spanish: "Apariencia", Vietnamese: "Giao diện"));
         entries.Add("Settings.ProfileName", new(
             English: "Name", Italian: "Nome", French: "Nom", German: "Name", Spanish: "Nombre", Vietnamese: "Tên"));
+        entries.Add("Settings.AssistantName", new(
+            English: "Assistant name", Italian: "Nome dell’assistente", French: "Nom de l’assistant",
+            German: "Name des Assistenten", Spanish: "Nombre del asistente", Vietnamese: "Tên trợ lý"));
+        entries.Add("Settings.AssistantNameHelp", new(
+            English: "Shows this name above the assistant’s replies in chat.",
+            Italian: "Mostra questo nome sopra le risposte dell’assistente in chat.",
+            French: "Affiche ce nom au-dessus des réponses de l’assistant dans la conversation.",
+            German: "Zeigt diesen Namen über den Antworten des Assistenten im Chat.",
+            Spanish: "Muestra este nombre encima de las respuestas del asistente en el chat.",
+            Vietnamese: "Hiển thị tên này phía trên câu trả lời của trợ lý trong cuộc trò chuyện."));
+        entries.Add("Settings.AssistantNameInvalid", new(
+            English: "Enter a name of up to 80 characters without secrets.",
+            Italian: "Inserisci un nome di massimo 80 caratteri senza credenziali.",
+            French: "Saisissez un nom de 80 caractères maximum, sans identifiants.",
+            German: "Gib einen Namen mit höchstens 80 Zeichen und ohne Zugangsdaten ein.",
+            Spanish: "Escribe un nombre de hasta 80 caracteres sin credenciales.",
+            Vietnamese: "Nhập tên tối đa 80 ký tự và không chứa thông tin xác thực."));
         entries.Add("Settings.PersonalInstructions", new(
             English: "Personal instructions", Italian: "Istruzioni personali", French: "Instructions personnelles",
             German: "Persönliche Anweisungen", Spanish: "Instrucciones personales", Vietnamese: "Hướng dẫn cá nhân"));
         entries.Add("Settings.ShareLocation", new(
             English: "Share location", Italian: "Condividi posizione", French: "Partager la position",
             German: "Standort teilen", Spanish: "Compartir ubicación", Vietnamese: "Chia sẻ vị trí"));
+        entries.Add("Settings.NerdFont", new(
+            English: "Nerd Font icons", Italian: "Icone Nerd Font", French: "Icônes Nerd Font",
+            German: "Nerd-Font-Symbole", Spanish: "Iconos Nerd Font", Vietnamese: "Biểu tượng Nerd Font"));
+        entries.Add("Settings.NerdFontHelp", new(
+            English: "Show the platform and shell icons. Select a Nerd Font in your terminal first.",
+            Italian: "Mostra le icone del sistema e della shell. Seleziona prima un Nerd Font nel terminale.",
+            French: "Affiche les icônes du système et du shell. Choisissez d’abord une Nerd Font dans votre terminal.",
+            German: "Zeigt die Symbole für System und Shell. Wähle zuerst einen Nerd Font im Terminal.",
+            Spanish: "Muestra los iconos del sistema y de la shell. Selecciona primero una Nerd Font en tu terminal.",
+            Vietnamese: "Hiển thị biểu tượng hệ điều hành và shell. Trước tiên, hãy chọn Nerd Font trong terminal."));
         entries.Add("Settings.ThemeDetails", new(
             English: "Theme details", Italian: "Dettagli del tema", French: "Détails du thème",
             German: "Theme-Details", Spanish: "Detalles del tema", Vietnamese: "Chi tiết giao diện"));
@@ -123,12 +150,12 @@ internal static partial class UiTextCatalog
             Spanish: "Ctrl+↑/↓: contenido",
             Vietnamese: "Ctrl+↑/↓: nội dung"));
         entries.Add("Settings.AiHelp", new(
-            English: "Enable AI and choose its model, responses, advisory command review, and caching.",
-            Italian: "Abilita l'AI e scegli modello, risposte, revisione consultiva dei comandi e cache.",
-            French: "Activez l'IA et choisissez le modèle, les réponses, l'analyse consultative des commandes et le cache.",
-            German: "Aktivieren Sie KI und wählen Sie Modell, Antworten, beratende Befehlsprüfung und Zwischenspeicherung.",
-            Spanish: "Activa la IA y elige modelo, respuestas, revisión orientativa de comandos y caché.",
-            Vietnamese: "Bật AI và chọn mô hình, cách trả lời, đánh giá lệnh tham khảo và bộ nhớ đệm."));
+            English: "Choose the model, response detail, and prompt caching.",
+            Italian: "Scegli modello, dettaglio delle risposte e cache dei prompt.",
+            French: "Choisissez le modèle, le niveau de détail et le cache des invites.",
+            German: "Modell, Antwortdetail und Prompt-Cache auswählen.",
+            Spanish: "Elige el modelo, el detalle de las respuestas y la caché de instrucciones.",
+            Vietnamese: "Chọn mô hình, độ chi tiết của câu trả lời và bộ nhớ đệm lời nhắc."));
         entries.Add("Settings.CredentialsHelp", new(
             English: "Manage keys and the optional connection check. Leave replacements blank to keep existing keys.",
             Italian: "Gestisci chiavi e verifica facoltativa della connessione. Lascia vuote le sostituzioni per mantenere le chiavi esistenti.",
@@ -157,13 +184,27 @@ internal static partial class UiTextCatalog
             German: "Wenn ausgeschaltet, erscheint die Übersicht nur am Ende eines Ablaufs. /status, /context und eine Kontextwarnung bei 80 % zeigen sie immer.",
             Spanish: "Al desactivarlo, el resumen aparece solo al terminar un flujo. /status, /context y un aviso al 80 % del contexto siempre lo muestran.",
             Vietnamese: "Khi tắt, bảng tóm tắt chỉ hiện khi quy trình kết thúc. /status, /context và cảnh báo ngữ cảnh 80% luôn hiển thị nó."));
+        entries.Add("Settings.DetailKeys", new(
+            English: "↑/↓: field · Enter: edit · Tab: actions · Esc: sections",
+            Italian: "↑/↓: campo · Invio: modifica · Tab: azioni · Esc: sezioni",
+            French: "↑/↓ : champ · Entrée : modifier · Tab : actions · Échap : sections",
+            German: "↑/↓: Feld · Enter: ändern · Tab: Aktionen · Esc: Bereiche",
+            Spanish: "↑/↓: campo · Intro: editar · Tab: acciones · Esc: secciones",
+            Vietnamese: "↑/↓: trường · Enter: sửa · Tab: thao tác · Esc: danh mục"));
+        entries.Add("Settings.CommandReviewHelp", new(
+            English: "Add an AI review in manual mode. Automatic execution always requires a successful AI review.",
+            Italian: "In modalità manuale aggiunge un parere AI. Per l’esecuzione automatica la revisione AI deve sempre riuscire.",
+            French: "Ajoute un avis de l’IA en mode manuel. Le contrôle par l’IA doit toujours réussir pour une exécution automatique.",
+            German: "Im manuellen Modus zusätzlich die KI fragen. Automatisch läuft ein Befehl nur nach erfolgreicher KI-Prüfung.",
+            Spanish: "Añade una revisión de IA en modo manual. La ejecución automática siempre requiere una revisión de IA satisfactoria.",
+            Vietnamese: "Thêm đánh giá AI khi xác nhận thủ công. Chỉ tự động chạy sau khi AI kiểm tra thành công."));
         entries.Add("Settings.CommandsHelp", new(
-            English: "Set the silence reminder and how much output to retain for AI analysis. Foreground commands continue until completion or interruption.",
-            Italian: "Imposta l'avviso senza nuovo output e quanto testo conservare per l'AI. I comandi continuano fino al completamento o all'interruzione.",
-            French: "Réglez le rappel sans nouvelle sortie et le texte conservé pour l'IA. Les commandes continuent jusqu'à la fin ou l'interruption.",
-            German: "Legen Sie den Hinweis ohne neue Ausgabe und die Textmenge für die KI fest. Befehle laufen bis zum Abschluss oder Abbruch.",
-            Spanish: "Configura el aviso sin nueva salida y el texto conservado para la IA. Los comandos siguen hasta terminar o interrumpirse.",
-            Vietnamese: "Đặt lời nhắc khi không có đầu ra mới và lượng văn bản giữ cho AI. Lệnh chạy đến khi hoàn tất hoặc bị dừng."));
+            English: "Choose the shell, command confirmation, and output limits.",
+            Italian: "Scegli la shell, come confermare i comandi e quanto output conservare.",
+            French: "Choisissez le shell, la confirmation des commandes et les limites de sortie.",
+            German: "Shell, Befehlsfreigabe und Ausgabelimits wählen.",
+            Spanish: "Elige el intérprete, la confirmación de comandos y los límites de salida.",
+            Vietnamese: "Chọn trình lệnh, cách xác nhận lệnh và giới hạn đầu ra."));
         entries.Add("Settings.PersonalizationHelp", new(
             English: "Choose your name, personal instructions, location context, and color theme.",
             Italian: "Scegli come chiamarti, aggiungi istruzioni personali e regola posizione e tema colori.",
@@ -185,7 +226,7 @@ internal static partial class UiTextCatalog
             German: "Palettenvorschau",
             Spanish: "Vista previa de la paleta",
             Vietnamese: "Xem trước bảng màu"));
-        entries.Add("Settings.Skills", new("Skills", "Skills", "Compétences", "Skills", "Skills", "Kỹ năng"));
+        entries.Add("Settings.Skills", new("Skills", "Skill", "Compétences", "Skills", "Skills", "Kỹ năng"));
         entries.Add("Settings.Learning", new(
             "Memory",
             "Memoria",
@@ -210,7 +251,7 @@ internal static partial class UiTextCatalog
             "Tính năng toàn cục"));
         entries.Add("Settings.FeaturesGate", new(
             "These options work when global Skills and memory is on.",
-            "Queste opzioni funzionano quando Skills e memoria globale è attivo.",
+            "Attiva «Skill e memoria» per usare queste opzioni.",
             "Ces options fonctionnent lorsque Compétences et mémoire globales sont activées.",
             "Diese Optionen gelten, wenn globale Skills und Gedächtnis aktiv sind.",
             "Estas opciones funcionan cuando Skills y memoria globales están activos.",
@@ -224,7 +265,7 @@ internal static partial class UiTextCatalog
             "Không đọc được kỹ năng. Hãy kiểm tra kỹ năng đã nhập; bạn vẫn có thể đổi cài đặt khác."));
         entries.Add("Settings.FeatureSkillsAndMemory", new(
             "Skills and memory",
-            "Skills e memoria",
+            "Skill e memoria",
             "Compétences et mémoire",
             "Skills und Gedächtnis",
             "Skills y memoria",

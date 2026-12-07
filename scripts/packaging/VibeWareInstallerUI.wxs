@@ -23,9 +23,7 @@ VBWR E -->
     <UI Id="VibeWareInstallerUI">
       <TextStyle Id="VibeWareInstallerFont" FaceName="Segoe UI" Size="9" />
       <TextStyle Id="VibeWareInstallerHeading" FaceName="Segoe UI" Size="16" Bold="yes" />
-      <?ifndef VibeWareExistingInstallerFont ?>
       <Property Id="DefaultUIFont" Value="VibeWareInstallerFont" />
-      <?endif ?>
       <DialogRef Id="CancelDlg" />
       <DialogRef Id="ErrorDlg" />
       <DialogRef Id="FilesInUse" />
@@ -67,6 +65,7 @@ VBWR E -->
         </Control>
       </Dialog>
 
+      <?ifndef VibeWareCustomCompletion ?>
       <Dialog Id="VibeWareInstalled" Width="320" Height="148" Title="[ProductName] Setup">
         <Control Id="Logo" Type="Icon" X="18" Y="23" Width="44" Height="44" Text="VibeWareSetupIcon" />
         <Control Id="Heading" Type="Text" X="76" Y="21" Width="226" Height="24" NoPrefix="yes" Text="{\VibeWareInstallerHeading}Installation complete" />
@@ -77,9 +76,12 @@ VBWR E -->
           <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
+      <?endif ?>
 
       <InstallUISequence>
+        <?ifndef VibeWareCustomCompletion ?>
         <Show Dialog="VibeWareInstalled" OnExit="success" Condition='UILevel = 5 AND NOT (REMOVE = "ALL")' />
+        <?endif ?>
         <Show Dialog="VibeWareMissingRuntime" Before="CostInitialize"
               Condition='UILevel = 5 AND NOT Installed AND NOT (VibeWareDotNetResult = "0")' />
         <Show Dialog="VibeWareProgress" Before="ExecuteAction" Condition="UILevel = 5" />

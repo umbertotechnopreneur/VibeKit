@@ -7,6 +7,19 @@
 import { localize } from "./i18n.js";
 import { acquireAsset, releaseAssets } from "./workspaces.js";
 
+/** Creates a one-shot media button whose listener belongs to the current preview page. */
+function createDeferredMediaAction(signal, showMedia) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mv-viewport-glass mv-preview-media-action";
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    showMedia(button);
+  }, { once: true, signal });
+  return button;
+}
+
 /** Keeps media off the graph's loading path until the reader explicitly requests an image or diagram. */
 export class PreviewMedia {
   /** Names each page's resource owner independently of the full reader and earlier pages on this host. */
@@ -59,22 +72,8 @@ export class PreviewMedia {
       return;
     }
 
-    const button = document.createElement("button");
-    button.type = "button";
-    const compactLabel = label.length > 60 ? label.slice(0, 59) + "…" : label;
-    localize(button, "Show image · {0}", "textContent", compactLabel);
-    localize(button, "Show image · {0}", "aria-label", label);
-    if (link) {
-      // Interactive buttons must sit outside anchors, including links that wrap more than the image.
-      link.after(button);
-    } else {
-      placeholder.replaceChildren(button);
-    }
-
     const signal = page.lifecycle.signal;
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
+    const button = createDeferredMediaAction(signal, async action => {
       try {
         const lease = await acquireAsset(page.workspaceId, path, page.owner, signal);
         if (signal.aborted) {
@@ -87,46 +86,52 @@ export class PreviewMedia {
         }, { once: true, signal });
         signal.addEventListener("abort", () => image.removeAttribute("src"), { once: true });
         image.src = lease.url;
-        button.remove();
+        action.remove();
         placeholder.replaceWith(image);
       } catch (error) {
         if (!signal.aborted) {
-          button.remove();
+          action.remove();
           localize(placeholder, error.message || "This image could not be displayed.");
         }
       }
-    }, { once: true, signal });
+    });
+    const compactLabel = label.length > 60 ? label.slice(0, 59) + "…" : label;
+    localize(button, "Show image · {0}", "textContent", compactLabel);
+    localize(button, "Show image · {0}", "aria-label", label);
+    if (link) {
+      // Interactive buttons must sit outside anchors, including links that wrap more than the image.
+      link.after(button);
+    } else {
+      placeholder.replaceChildren(button);
+    }
   }
 
   /** Imports the isolated renderer only after a click and discards a late completion after the page changes. */
   prepareDiagram(diagram, page) {
-    const button = localize(document.createElement("button"), "Show diagram");
-    button.type = "button";
-    if (diagram.dataset.elementId) {
-      button.dataset.elementId = diagram.dataset.elementId;
-    }
-    diagram.replaceWith(button);
-
     const signal = page.lifecycle.signal;
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
+    const button = createDeferredMediaAction(signal, async action => {
       try {
-        const { renderDiagrams } = await import("./diagrams.js");
+        const { mountDiagramZoom, renderDiagrams } = await import("./diagrams.js");
         if (signal.aborted) {
           return;
         }
         await renderDiagrams([diagram], () => !signal.aborted, undefined, signal);
         if (!signal.aborted) {
-          button.replaceWith(diagram);
+          action.replaceWith(diagram);
+          mountDiagramZoom(diagram, signal);
         }
       } catch {
         if (!signal.aborted) {
           const message = localize(document.createElement("span"), "Diagram unavailable");
-          button.replaceWith(message);
+          action.replaceWith(message);
         }
       }
-    }, { once: true, signal });
+    });
+    localize(button, "Show diagram");
+    if (diagram.dataset.elementId) {
+      button.dataset.elementId = diagram.dataset.elementId;
+    }
+    diagram.replaceWith(button);
   }
 
   /** Aborts pending work, detaches media listeners and revokes this page's object URLs synchronously. */

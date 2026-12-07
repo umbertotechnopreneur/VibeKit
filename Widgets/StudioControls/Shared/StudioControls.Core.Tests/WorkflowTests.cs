@@ -179,6 +179,42 @@ internal static class WorkflowTests
         Assert(fake.Requests.All(request => !request.Type.StartsWith("Start") && !request.Type.StartsWith("Resume")));
     }
 
+    public static async Task StepArtwork()
+    {
+        var fake = new FakeObs { Scene = "Intro" };
+        string file = "preview.png";
+        fake.Handle = (type, data) =>
+        {
+            switch (type)
+            {
+                case "GetSceneCollectionList": return JsonSerializer.SerializeToElement(new { currentSceneCollectionName = "Studio" });
+                case "GetSceneList": return JsonSerializer.SerializeToElement(new { currentProgramSceneName = fake.Scene,
+                    scenes = new[] { new { sceneName = "Chapter" }, new { sceneName = "Intro" } } });
+                case "GetSceneItemList": return JsonSerializer.SerializeToElement(new { sceneItems = new[] { new { sourceName = "Chapter artwork" } } });
+                case "GetInputSettings": return JsonSerializer.SerializeToElement(new { inputKind = "image_source", inputSettings = new { file } });
+                case "SetInputSettings":
+                    Assert(data.GetProperty("inputName").GetString() == "Chapter artwork" && data.GetProperty("overlay").GetBoolean());
+                    file = data.GetProperty("inputSettings").GetProperty("file").GetString()!;
+                    break;
+                case "SetCurrentProgramScene":
+                    Assert(file == "first.png");
+                    fake.Scene = data.GetProperty("sceneName").GetString()!;
+                    break;
+            }
+            return null;
+        };
+        var service = new StudioService(fake);
+        await service.GetWorkflowScenesAsync(default, ["Chapter", "Chapter"], checkStepArtwork: true);
+        Assert(service.CheckedWorkflowArtwork["Chapter"] == file && fake.Requests.All(x => !x.Type.StartsWith("Set")));
+        await service.SetWorkflowSceneAsync("Chapter", "Intro", artworkPath: "first.png");
+        await service.SetWorkflowSceneAsync("Chapter", "Chapter", artworkPath: "second.png");
+        Assert(file == "second.png" && fake.Requests.Count(x => x.Type == "SetCurrentProgramScene") == 1);
+        file = "chosen-by-operator.png";
+        try { await service.SetWorkflowSceneAsync("Chapter", "Chapter", artworkPath: "third.png"); throw new Exception("Manual artwork change overwritten."); }
+        catch (InvalidOperationException error) when (error.Message.Contains("artwork changed")) { }
+        Assert(file == "chosen-by-operator.png" && fake.Requests.Count(x => x.Type == "SetInputSettings") == 2);
+    }
+
     public static async Task Transitions()
     {
         foreach (string scenario in new[] { "restore", "existing", "cancel", "reject", "manual", "disconnect", "unavailable" })

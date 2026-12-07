@@ -51,7 +51,8 @@ public enum AppCommand
     InstallFont,
     Path,
     Reset,
-    About
+    About,
+    Lenna
 }
 
 /// <summary>Contains parsed command arguments and explicit invocation flags.</summary>

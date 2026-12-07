@@ -31,7 +31,7 @@ internal sealed class WindowsMapModel(NativeFiles files, WorkspaceInfo workspace
     public string RouteStart => _routeStart;
     public string Message { get; private set; } = "";
     public bool Dirty => _session.Dirty;
-    public bool Depth { get; private set; } = true;
+    public bool Depth { get; private set; }
     public bool Advanced { get; private set; }
     public bool CanWrite => _canWrite;
     public MapLayout Layout => _session.Value;

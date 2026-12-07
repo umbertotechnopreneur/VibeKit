@@ -78,7 +78,7 @@ cargo build --locked --release --bins --target x86_64-pc-windows-msvc
 pwsh -NoProfile -File scripts/ulanzi.ps1 -Command package -Target x86_64-pc-windows-msvc -Label windows-x64 -Tag v0.4.0
 ```
 
-Use the version in `Cargo.toml` for the tag. The package command writes the ZIP, MSI and their checksums to `dist/`. Pass `-WixPath` if WiX is outside PATH.
+Use the version in `Cargo.toml` for the tag. The package command writes the ZIP, MSI and their checksums to `artifacts/`. Pass `-WixPath` if WiX is outside PATH.
 
 Use `aarch64-pc-windows-msvc` and `windows-arm64` for a native ARM64 package. Install the matching Rust target, Visual C++ tools and SDK libraries first.
 

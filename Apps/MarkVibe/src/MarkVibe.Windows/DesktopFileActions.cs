@@ -43,9 +43,7 @@ internal static class DesktopFileActions
 
         if (Directory.Exists(fullPath))
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false };
-            start.ArgumentList.Add(fullPath);
-            Process.Start(start);
+            OpenDirectoryInExplorer(fullPath);
             return;
         }
 
@@ -59,6 +57,15 @@ internal static class DesktopFileActions
         {
             Marshal.FreeCoTaskMem(item);
         }
+    }
+
+    /// <summary>Opens a caller-validated local directory as a single Explorer argument.</summary>
+    internal static void OpenDirectoryInExplorer(string directory)
+    {
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        var start = new ProcessStartInfo(explorer) { UseShellExecute = false };
+        start.ArgumentList.Add(directory);
+        Process.Start(start);
     }
 
     /// <summary>Converts an absolute filesystem item into a Shell-owned identifier.</summary>

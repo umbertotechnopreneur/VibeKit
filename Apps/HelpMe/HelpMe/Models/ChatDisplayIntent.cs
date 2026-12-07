@@ -18,11 +18,14 @@
 
 namespace HelpMe.Models;
 
-/// <summary>Describes explicit chat preferences; summary and execution confirmation are global while command suggestions stay in the current chat.</summary>
+/// <summary>Specifies a command mode and whether future conversations should inherit it.</summary>
+public sealed record ChatExecutionPreference(CommandExecutionMode Mode, bool SaveAsDefault);
+
+/// <summary>Describes explicit preferences in the user's latest chat message.</summary>
 public sealed record ChatDisplayIntent(
     bool? ShowSessionSummary,
     bool? ShowCommandSuggestions,
-    bool? RequireExecutionConfirmation,
+    ChatExecutionPreference? Execution,
     bool ContinueChat)
 {
 
@@ -30,7 +33,7 @@ public sealed record ChatDisplayIntent(
 
     public bool HasChanges => ShowSessionSummary.HasValue
         || ShowCommandSuggestions.HasValue
-        || RequireExecutionConfirmation.HasValue;
+        || Execution is not null;
 
     #endregion
 

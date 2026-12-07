@@ -14,6 +14,7 @@ public sealed partial class MainWindow
         if (timerEditor is not null || workflowDialogOpen || closed || recordingCue is not null) return;
         var editor = new TimerSettingsEditor(this);
         timerEditor = editor;
+        UpdateWorkflowControls();
         try
         {
             // Put configuration on the control monitor. The detached timer remains readable.
@@ -26,7 +27,11 @@ public sealed partial class MainWindow
             }
         }
         catch (Exception error) { if (!closed) Fail("timer.settings", error); }
-        finally { timerEditor = null; }
+        finally
+        {
+            timerEditor = null;
+            if (!closed) UpdateWorkflowControls();
+        }
     }
 
     private sealed class TimerSettingsEditor

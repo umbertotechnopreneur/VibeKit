@@ -40,6 +40,8 @@ class WorkflowPanel:
         self.selected = None
         self.manager = None
         self.checking = False
+        self.take_hold_ticket = None
+        self.take_command = None
         self.ticker = None
         self.cancel = Event()
         self.session = None
@@ -551,7 +553,9 @@ class WorkflowPanel:
                 or type(result.get("outputPaused")) is not bool
             ):
                 self.stop("OBS status is unconfirmed.")
-            elif result.get("outputPaused") or (self.recording_seen and not result["outputActive"]):
+            elif ((result["outputPaused"] and self.take_hold_ticket != self.player.ticket)
+                  or (self.take_hold_ticket == self.player.ticket and not result["outputPaused"] and not self.take_command)
+                  or (self.recording_seen and not result["outputActive"])):
                 self.stop("Recording was paused or stopped.")
             else:
                 self.recording_seen |= result["outputActive"]
@@ -565,7 +569,49 @@ class WorkflowPanel:
         if self.checking or (self.player.mode == "live" and self.active):
             self.stop("Manual control.")
 
+    @property
+    def can_toggle_take_pause(self):
+        if self.checking or self.take_command or self.player.state not in ("paused", "running"):
+            return False
+        return (self.player.mode != "live" or
+                (self.panel.obs_connected and (not self.panel.recording or self.panel.commands.get("canPause", False))))
+
+    def recording_pause(self, hold):
+        if not self.can_toggle_take_pause or (not hold and self.take_hold_ticket != self.player.ticket):
+            return
+        scene = self.confirmed_scene
+        if not scene:
+            return
+        command = (self.player.ticket, hold)
+        if hold:
+            self.player.pause()
+            self.take_hold_ticket = self.player.ticket
+        self.take_command = command
+        if not self.panel.perform(self.panel.obs.take_pause, hold, scene, self.cancel, operation="take_pause"):
+            self.stop("Recording state changed. Check OBS.")
+        self.display()
+
+    def settle_take(self, result):
+        command = self.take_command
+        self.take_command = None
+        if not command or self.player.ticket != command[0]:
+            return
+        hold = command[1]
+        if (not result.get("statusFresh") or not result.get("connectionAvailable") or not result.get("outputActive")
+                or result.get("outputPaused") != hold or result.get("currentProgramSceneName") != self.confirmed_scene):
+            self.stop("Recording state changed. Check OBS.")
+        elif not hold:
+            self.take_hold_ticket = None
+            self.player.resume()
+            self.schedule()
+        self.display()
+
     def toggle_pause(self):
+        if not self.can_toggle_take_pause:
+            return
+        if self.player.mode == "live" and self.panel.recording:
+            self.panel.manual_pause()
+            return
         if self.player.state == "running":
             self.player.pause()
         elif self.player.state == "paused":
@@ -582,6 +628,7 @@ class WorkflowPanel:
         self.panel.cancel_record_cue()
         self.cancel.set()
         self.checking = False
+        self.take_hold_ticket = self.take_command = None
         self.player.stop(reason)
         self.display()
 
@@ -634,8 +681,11 @@ class WorkflowPanel:
             and bool(self.flow["steps"])
         )
         for pause, advance, stop in self.control_rows:
-            pause.set_label(tr("Resume" if player.state == "paused" else "Pause"))
-            pause.set_sensitive(not self.checking and player.state in ("running", "paused"))
+            label = "Resume" if player.state == "paused" else "Pause"
+            if player.mode == "live" and self.panel.recording:
+                label = "Resume recording and workflow" if player.state == "paused" else "Pause recording and workflow"
+            pause.set_label(tr(label))
+            pause.set_sensitive(self.can_toggle_take_pause)
             advance.set_sensitive(
                 not self.checking and player.mode != "timer" and player.state == "running"
             )
@@ -684,22 +734,30 @@ class LiveDesk:
         self.air = self.metric(page, "On air")
         self.up_next = self.metric(page, "Next scene")
         self.clock = self.metric(page, "Scene remaining")
+        self.forecast = text()
+        page.append(self.forecast)
         self.recording = text(style="heading")
         self.microphone = text(style="heading")
+        self.mic_signal = text()
         self.outcome = text()
         self.outcome.set_wrap(True)
         self.preflight = text()
         self.preflight.set_wrap(True)
         self.advance = button("Next", lambda: panel.workflow.next_step())
         self.pause = button("Pause", panel.manual_pause)
-        self.hide = button("Hide video", lambda: panel.manual_scene("Privacy"))
+        self.hide = button("Privacy: video and audio", panel.toggle_privacy)
         self.stop = button("Stop and save", panel.request_stop)
+        self.mark = button("Mark for retake", panel.mark_retake)
+        self.mark.set_tooltip_text(panel.localizer.text("Save a marker at the current recording time. Keep speaking and review it after the take."))
+        self.marker_note = Gtk.Label(xalign=0, wrap=True, selectable=True, visible=False)
         self.check = button("Check workflow", lambda: panel.workflow.check())
         actions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                               row_spacing=8, column_spacing=8, min_children_per_line=1)
-        for item in (self.advance, self.pause, self.hide, self.stop):
+        for item in (self.advance, self.pause, self.hide, self.stop, self.mark):
             actions.insert(item, -1)
-        add(page, self.recording, self.microphone, actions, self.outcome, self.check, self.preflight)
+        self.page = page
+        page.append(self.marker_note)
+        add(page, self.recording, self.microphone, self.mic_signal, actions, self.outcome, self.check, self.preflight)
         self.render()
 
     @staticmethod
@@ -709,8 +767,20 @@ class LiveDesk:
         add(parent, text(label, "dim-label"), value)
         return value
 
+    def show_marker(self, path, timecode=""):
+        label = self.panel.localizer.text("Retake markers")
+        self.marker_note.set_label(" · ".join(part for part in [label, timecode, path] if part))
+        self.marker_note.set_visible(True)
+
+    def add_deck(self, deck):
+        self.deck_option = Gtk.CheckButton(label="Use D200H as a secondary monitor")
+        self.deck_option.set_active(deck.enabled)
+        self.deck_option.connect("toggled", lambda button: deck.set_enabled(button.get_active()))
+        self.page.append(self.deck_option)
+
     def render(self):
         panel = self.panel
+        self.mark.set_sensitive(panel.can_mark_retake)
         flow = panel.workflow
         player = flow.player if flow else None
         commands = panel.commands
@@ -727,11 +797,33 @@ class LiveDesk:
         self.recording.set_label(panel.obs_status.get_label())
         mic = snapshot.get("microphoneMessage") if panel.obs_connected else None
         self.microphone.set_label(tr(mic) if mic else tr("Microphone") + " · " + tr("Unknown"))
+        status = snapshot.get("status") or {}
+        level = status.get("microphoneLevel")
+        if flow and flow.active and player.state == "running":
+            level = player.microphone_level
+        signal = {"low": "Microphone level low", "clip": "Microphone clipping",
+                  "ok": "Microphone level OK", "unknown": "Microphone level unavailable"}.get(level)
+        self.mic_signal.set_visible(bool(signal and panel.obs_connected and status.get("isFresh") and
+                                         status.get("isRecording") and not status.get("isPaused")))
+        self.mic_signal.set_label(tr(signal) if signal else "")
+        for css, state in (("error", "clip"), ("warning", "low")):
+            if level == state:
+                self.mic_signal.add_css_class(css)
+            else:
+                self.mic_signal.remove_css_class(css)
+        offset = (player.five_minute_offset if player and player.state == "running"
+                  else snapshot.get("fiveMinuteOffsetSeconds"))
+        self.forecast.set_visible(bool(flow and flow.active and offset is not None))
+        if offset is not None:
+            sign = "-" if offset < 0 else "+"
+            self.forecast.set_label(f"{tr('Forecast vs 5:00')}  {sign}{timecode(abs(offset))}")
         self.advance.set_sensitive(bool(ready and flow and not flow.checking and player.mode != "timer"
                                         and player.state == "running"))
-        self.pause.set_label(tr("Resume recording" if panel.paused else "Pause recording"))
-        self.pause.set_sensitive(commands.get("canPause", False) and not panel.stop_in_flight)
-        self.hide.set_sensitive(ready and not panel.action_busy)
+        self.pause.set_label(tr(panel.recording_pause_label))
+        self.pause.set_sensitive(panel.can_pause_recording)
+        self.hide.set_label(tr("Restore scene and audio" if panel.privacy_active else "Privacy: video and audio"))
+        self.hide.set_tooltip_text(tr("Switch to the privacy scene and mute the microphone and desktop audio. Press again to restore the previous scene and audio."))
+        self.hide.set_sensitive(panel.can_toggle_privacy)
         self.stop.set_sensitive(commands.get("canStop", False) and not panel.stop_in_flight)
         self.check.set_sensitive(bool(ready and flow and not flow.active and flow.flow["steps"]))
         self.outcome.set_label(panel.stop_display_text())

@@ -25,7 +25,8 @@ using Spectre.Console.Rendering;
 namespace HelpMe.Views;
 
 /// <summary>Draws a responsive theme separator using the same three color stops on every surface.</summary>
-internal sealed class ThemeSeparator(string? title = null, string? titleColor = null, int? width = null) : IRenderable
+internal sealed class ThemeSeparator(string? title = null, string? titleColor = null, int? width = null,
+    bool fadeToBackground = false) : IRenderable
 {
 
     #region Methods
@@ -63,7 +64,9 @@ internal sealed class ThemeSeparator(string? title = null, string? titleColor = 
         }
 
         var character = options.Capabilities.Unicode ? "─" : "-";
-        var stops = GradientStops();
+        var stops = fadeToBackground
+            ? new[] { ParseColor(titleColor ?? TerminalTheme.Accent), ParseColor(TerminalTheme.Info), ParseColor(TerminalTheme.Background) }
+            : GradientStops();
 
         for (var index = 0; index < available; index++)
         {

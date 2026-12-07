@@ -114,7 +114,7 @@ public sealed class HelpView(
                     Arguments = [new($"\"{text.Text("Help.ExamplePrompt")}\"", text.Text("Help.Argument.Question"))]
                 },
                 new("hm --chat", text.Text("Help.Chat")),
-                new("hm --help", text.Text("Help.Usage"))
+                new("--help, -h, /?", text.Text("Help.Browse.CommandList"))
             ]),
         new("💬", text.Text("Help.Group.Ai"), text.Text("Help.Browse.Ai"),
             [
@@ -123,7 +123,7 @@ public sealed class HelpView(
                     Example = $"hm --query \"{text.Text("Help.ExamplePrompt")}\"",
                     Arguments = [new($"\"{text.Text("Help.ExamplePrompt")}\"", text.Text("Help.Argument.Question"))]
                 },
-                new("--shell auto|pwsh|bash", text.Text("Shell.Help"))
+                new("--shell auto|pwsh|bash|cmd", text.Text("Shell.Help"))
                 {
                     Example = "hm --shell bash \"git status\""
                 },
@@ -132,7 +132,7 @@ public sealed class HelpView(
                     Example = "hm --direct \"git status\"",
                     Arguments = [new("\"git status\"", text.Text("Help.Argument.Question"))]
                 },
-                new("--diagnose [--file <path>]", text.Text("Diagnose.Help"))
+                new("--diagnose [<text> | --file <path>]", text.Text("Diagnose.Help"))
                 {
                     Example = $"hm --diagnose \"{text.Text("Help.Browse.DiagnoseExample")}\"",
                     Arguments = [new($"\"{text.Text("Help.Browse.DiagnoseExample")}\"", text.Text("Help.Argument.Error"))]
@@ -147,7 +147,9 @@ public sealed class HelpView(
                     Example = $"hm --plan \"{text.Text("Help.Browse.PlanExample")}\"",
                     Arguments = [new($"\"{text.Text("Help.Browse.PlanExample")}\"", text.Text("Help.Argument.Goal"))]
                 },
-                new("--preview <copy|move|rename|delete> --file <path>", text.Text("Preview.Help"))
+                new("--preview copy|move --file <path> --output <path> [--pattern <glob>]", text.Text("Help.Browse.PreviewDestination")),
+                new("--preview delete --file <path> [--pattern <glob>]", text.Text("Help.Browse.PreviewDelete")),
+                new("--preview rename --file <path> --prefix <text> [--pattern <glob>]", text.Text("Preview.Help"))
                 {
                     Example = "hm --preview rename --file . --pattern '*.txt' --prefix reviewed-",
                     Arguments =
@@ -166,6 +168,7 @@ public sealed class HelpView(
         new("📊", text.Text("Help.Group.Insight"), text.Text("Help.Browse.Insight"),
             [
                 new("--version, -v", text.Text("Help.Version")) { Example = "hm --version" },
+                new("--lenna", text.Text("Help.Lenna")) { Example = "hm --lenna" },
                 new("--status", text.Text("Help.Status")),
                 new("--costs", text.Text("Help.Costs")),
                 new("--prepare-logs", text.Text("Help.PrepareLogs")) { Example = "hm --prepare-logs" },
@@ -175,6 +178,7 @@ public sealed class HelpView(
         new("⚙", text.Text("Help.Group.Setup"), text.Text("Help.Browse.Setup"),
             [
                 new("--setup", text.Text("Help.Setup")),
+                new("--reset [all]", text.Text("Help.Browse.Reset")),
                 new("--ai-setup, --ai-settings", text.Text("AiSettings.Help")) { Example = "hm --ai-setup" },
                 new("--theme", text.Text("Theme.Help")),
                 new("--path [install|remove|status]", text.Text("Help.Path"))
@@ -191,7 +195,7 @@ public sealed class HelpView(
             ]),
         new("🛡", text.Text("Help.Group.Safety"), text.Text("Help.Browse.Safety"),
             [
-                new("--no-animation | --no-emoji", text.Text("Help.Rendering"))
+                new("[--no-animation] [--no-emoji]", text.Text("Help.Rendering"))
                 {
                     Example = "hm --status --no-animation --no-emoji",
                     Arguments =

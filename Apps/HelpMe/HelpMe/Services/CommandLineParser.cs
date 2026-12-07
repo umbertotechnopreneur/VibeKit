@@ -188,6 +188,12 @@ public sealed class CommandLineParser : ICommandLineParser
                         return FailureMessage(aboutError);
                     }
                     break;
+                case "--lenna":
+                    if (!TrySelect(AppCommand.Lenna, ref command, ref commandWasSelected, out var lennaError))
+                    {
+                        return FailureMessage(lennaError);
+                    }
+                    break;
                 case "--setup":
                     if (!TrySelect(AppCommand.Setup, ref command, ref commandWasSelected, out var setupError))
                     {

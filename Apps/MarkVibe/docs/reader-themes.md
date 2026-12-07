@@ -24,13 +24,13 @@ Code parsing remains highlight.js. Presentation aliases map its token classes to
 
 ## XAML resource organization
 
-Right-click a document in Read or Source to change the same four theme choices
-available in Settings. Context choices save for the opened folder and stay
+In Read or Split view, choose **Reading appearance** from the reader toolbar
+to change the four theme choices available in Settings. These choices stay
 independent for light and dark appearance. Settings supplies global defaults;
 “Use global reading defaults” removes a folder's override. “Underline hyperlinks”
 can suppress link underlines across document themes and exports.
 
-The context menu also offers the theme's original font or an installed monospace
+The same dialog also offers the theme's original font or an installed monospace
 family, with font previews. The override covers document text, headings, tables
 and code; Mermaid retains its diagram typography. No fonts are downloaded.
 On Windows, folder choices use the stable identity of the opened root, so another

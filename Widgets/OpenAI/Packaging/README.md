@@ -4,11 +4,11 @@
 
 # OpenAI Usage packages
 
-OpenAI Usage **0.4.34** ships as a Windows x64 MSI, a Windows x64 portable ZIP, and a Linux amd64 Debian package. [Download the release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.34)
+OpenAI Usage **0.4.35** ships as a Windows x64 MSI, a Windows x64 portable ZIP, and a Linux amd64 Debian package. [Download the release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.35)
 
 ## Windows
 
-Open `OpenAIUsage-0.4.34-windows-x64-<build timestamp>.msi` to install for the current user, then launch **OpenAI Usage** from Start. The CI build appends its UTC timestamp to the MSI filename. For portable use, extract `OpenAIUsage-0.4.34-windows-x64-portable.zip` and run `OpenAIUsage.Windows.exe` from the extracted folder. Keep the other files alongside the executable.
+Open `OpenAIUsage-0.4.35-windows-x64-<build timestamp>.msi` to install for the current user, then launch **OpenAI Usage** from Start. The CI build appends its UTC timestamp to the MSI filename. For portable use, extract `OpenAIUsage-0.4.35-windows-x64-portable.zip` and run `OpenAIUsage.Windows.exe` from the extracted folder. Keep the other files alongside the executable.
 
 Both formats include Windows App SDK components and require the shared **Microsoft .NET Runtime 10.0 (x64)**. If a compatible runtime is already installed, either package is ready to use. Otherwise, install the runtime separately. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
@@ -24,7 +24,7 @@ Both formats include Windows App SDK components and require the shared **Microso
 On Ubuntu 24.04 or a compatible Debian-based distribution, run this command from the download directory.
 
 ```sh
-sudo apt install ./openai-usage_0.4.34-1_amd64.deb
+sudo apt install ./openai-usage_0.4.35-1_amd64.deb
 ```
 
 Launch **OpenAI Usage** from the application menu or run `openai-usage`.

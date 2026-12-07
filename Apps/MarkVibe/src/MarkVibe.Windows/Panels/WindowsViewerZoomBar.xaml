@@ -1,0 +1,44 @@
+<!-- VBWR B
+  Project: MarkVibe | Creator: Umberto Giacobbi
+  Created with AI: OpenAI Codex; shared native viewer zoom commands
+  Human guidance: a floating frosted-glass control for each viewer
+  Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
+VBWR E -->
+<UserControl
+    x:Class="MarkVibe.Windows.WindowsViewerZoomBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12"
+    Loaded="BarLoaded" Unloaded="BarUnloaded">
+    <Border x:Name="ZoomSurface" Padding="4">
+        <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" IsTabStop="False">
+            <Grid ColumnDefinitions="42,Auto,42,11,42,42">
+                <Button x:Name="ZoomOutButton" Click="RequestZoomOut" Style="{StaticResource ViewerZoomButtonStyle}">
+                    <FontIcon Glyph="&#xE738;" FontSize="{StaticResource UiIconSize14}" />
+                </Button>
+                <TextBlock x:Name="ZoomPercentage" Grid.Column="1" Text="100%" MinWidth="53" Padding="3,0"
+                           VerticalAlignment="Center" TextAlignment="Center" FontSize="{StaticResource UiTextSize15}"
+                           FontWeight="SemiBold" IsHitTestVisible="False" />
+                <Button x:Name="ZoomInButton" Grid.Column="2" Click="RequestZoomIn"
+                        Style="{StaticResource ViewerZoomButtonStyle}">
+                    <FontIcon Glyph="&#xE710;" FontSize="{StaticResource UiIconSize14}" />
+                </Button>
+                <Border Grid.Column="3" Width="1" Margin="0,5"
+                        Background="{ThemeResource ViewerGlassOutlineBrush}" IsHitTestVisible="False" />
+                <Button x:Name="FitHorizontalButton" Grid.Column="4" Click="RequestFitHorizontal"
+                        Style="{StaticResource ViewerZoomButtonStyle}">
+                    <PathIcon Data="M1,2 H2.4 V14 H1 Z M13.6,2 H15 V14 H13.6 Z M3.2,8 L6.7,4.9 V7.25 H9.3 V4.9 L12.8,8 L9.3,11.1 V8.75 H6.7 V11.1 Z" Width="16" Height="16" />
+                </Button>
+                <Button x:Name="FitVerticalButton" Grid.Column="5" Click="RequestFitVertical"
+                        Style="{StaticResource ViewerZoomButtonStyle}">
+                    <PathIcon Data="M1,2 H2.4 V14 H1 Z M13.6,2 H15 V14 H13.6 Z M3.2,8 L6.7,4.9 V7.25 H9.3 V4.9 L12.8,8 L9.3,11.1 V8.75 H6.7 V11.1 Z" Width="16" Height="16" RenderTransformOrigin="0.5,0.5">
+                        <PathIcon.RenderTransform>
+                            <RotateTransform Angle="90" />
+                        </PathIcon.RenderTransform>
+                    </PathIcon>
+                </Button>
+            </Grid>
+        </ScrollViewer>
+    </Border>
+</UserControl>

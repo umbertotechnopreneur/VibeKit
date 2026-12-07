@@ -201,7 +201,7 @@ public sealed class AppGuideWorkflowTests
         Assert.Equal(0, snapshots[2].GuideTokens);
         Assert.Equal(0, snapshots[3].GuideTokens);
         Assert.Equal(0.000230m, snapshots[^1].RunningCostUsd);
-        Assert.All(snapshots, snapshot =>
+        Assert.All(snapshots.Where(snapshot => snapshot.FinalCommands is null), snapshot =>
         {
             Assert.True(snapshot.HasContextBreakdown);
             Assert.Equal(snapshot.ActiveContextTokens,
@@ -286,7 +286,8 @@ public sealed class AppGuideWorkflowTests
                 if (method.Name == "RenderAssistant") { answers.Add((string)args[0]!); }
                 return null;
             }),
-            TestProxy.Create<ICommandSuggestionView>((_, _) => new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null)),
+            TestProxy.Create<ICommandSuggestionView>((method, _) => method.Name == "get_IsInteractive"
+                ? false : new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null)),
             TestProxy.Create<ICostsView>((method, _) => throw new NotSupportedException(method.Name)),
             TestProxy.Create<IConsoleShellView>((method, args) =>
             {

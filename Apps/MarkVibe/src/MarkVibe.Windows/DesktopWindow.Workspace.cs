@@ -5,7 +5,6 @@
  * Human guidance: keep files, catalog state and history outside the shell
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
-using System.IO;
 using MarkVibe.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -13,6 +12,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using WinRT.Interop;
 using static MarkVibe.Core.UiStrings;
 
 namespace MarkVibe.Windows;
@@ -28,6 +28,9 @@ public sealed partial class DesktopWindow
     private TreeViewNode[] _outlineNodes = [];
     private bool _navigationRefreshPending = true;
 
+    /// <summary>Identifies the native window that owns the current picker interaction.</summary>
+    private IntPtr PickerOwner => WindowNative.GetWindowHandle(this);
+
     /// <summary>Opens the native picker for one Markdown file.</summary>
     private async void OpenFile(object sender, RoutedEventArgs args) => await RunAsync(PickFileAsync);
 
@@ -37,7 +40,7 @@ public sealed partial class DesktopWindow
     /// <summary>Opens the selected file and grants only its containing folder.</summary>
     private async Task PickFileAsync(CancellationToken token)
     {
-        if (!_changingWorkspace && await _documentFiles.PickDocumentAsync() is { } path)
+        if (!_changingWorkspace && await _documentFiles.PickDocumentAsync(PickerOwner, token) is { } path)
         {
             await OpenLocationAsync(path, "files", true, token);
         }
@@ -46,7 +49,7 @@ public sealed partial class DesktopWindow
     /// <summary>Opens a folder selected by the user.</summary>
     private async Task PickFolderAsync(CancellationToken token)
     {
-        if (!_changingWorkspace && await _documentFiles.PickFolderAsync() is { } path)
+        if (!_changingWorkspace && await _documentFiles.PickFolderAsync(PickerOwner, token) is { } path)
         {
             await OpenLocationAsync(path, "folder", true, token);
         }
@@ -55,22 +58,33 @@ public sealed partial class DesktopWindow
     /// <summary>Resolves an explicit selection and records it only after it opens successfully.</summary>
     private async Task OpenLocationAsync(string path, string kind, bool rememberRecent, CancellationToken token)
     {
-        var file = kind == "files";
-        if (file && !WorkspacePath.IsMarkdown(path))
-        {
-            throw new WorkspaceException("unsupported-file", "Choose a Markdown document.");
-        }
-        var directory = file ? Path.GetDirectoryName(path)! : path;
-        var opened = await SwitchWorkspaceAsync(directory, file ? Path.GetFileName(path) : null, null, token);
+        var (directory, document) = _documentFiles.ResolveOpenLocation(path, kind);
+        var opened = await SwitchWorkspaceAsync(directory, document, null, token);
         if (opened && rememberRecent)
         {
-            try { await _model.Recent.RememberAsync(path, kind, token); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                DesktopLog.Write("warning", "recent-locations.save-failed");
-            }
+            await _documentFiles.RememberOpenedLocationAsync(path, kind, token);
         }
     }
+
+    /// <summary>Projects the active document folder or workspace root into the footer.</summary>
+    private void UpdateBreadcrumb() => _breadcrumbs.SetFolders(_documentFiles.GetBreadcrumbFolders());
+
+    /// <summary>Opens a selected ancestor through the usual workspace transition and draft confirmation.</summary>
+    private void NavigateFromBreadcrumb(DesktopFolderBreadcrumbItem folder) => _ = RunAsync(async token =>
+    {
+        if (_documentFiles.ResolveBreadcrumbFolder(folder) is { } path && !_documentFiles.IsCurrentRoot(path))
+        {
+            await OpenLocationAsync(path, "folder", true, token);
+        }
+    });
+
+    /// <summary>Passes an explicit request to reveal a breadcrumb folder to the native file service.</summary>
+    private void RevealFromBreadcrumb(DesktopFolderBreadcrumbItem folder) => _ = RunAsync(token =>
+    {
+        token.ThrowIfCancellationRequested();
+        _documentFiles.RevealBreadcrumbFolder(folder);
+        return Task.CompletedTask;
+    });
 
     /// <summary>Replaces the active model only after pending local drafts and map saves are addressed.</summary>
     private async Task<bool> SwitchWorkspaceAsync(string directory, string? requested, HistoryEntry? visit, CancellationToken token)
@@ -82,9 +96,7 @@ public sealed partial class DesktopWindow
         _changingWorkspace = true;
         try
         {
-            var previous = _model.Workspace;
-            if (previous != null && requested != null && Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))
-                .Equals(_model.Files.Root(previous.Info.Id), StringComparison.OrdinalIgnoreCase))
+            if (requested != null && _documentFiles.IsCurrentRoot(directory))
             {
                 await NavigateAsync(requested, visit?.Anchor ?? "", visit, true, token, inWorkspaceSwitch: true);
                 return true;
@@ -93,42 +105,38 @@ public sealed partial class DesktopWindow
             {
                 return false;
             }
-            _navigation?.Cancel();
+            _navigation.Cancel();
             await CapturePositionAsync(token);
-            SetStatus("Opening folder…");
-            if (_documentEnvironment == null && requested != null && WorkspacePath.IsMarkdown(requested))
+            if (requested != null && WorkspacePath.IsMarkdown(requested))
             {
-                _ = PrepareDocumentEnvironmentAsync();
+                _ = _documentEnvironment.PrewarmAsync();
             }
-            var presented = false;
             Exception? renderingError = null;
             await _model.OpenAsync(directory, requested, visit, PresentAsync, token);
-            if (!presented)
-            {
-                await PresentAsync();
-            }
             CatalogChanged();
             await _model.RememberAsync(token);
             if (renderingError != null)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(renderingError).Throw();
             }
-            SetStatus(_model.Document == null ? T("No Markdown files in this folder.") : _model.Document.Path);
+            if (_model.Document == null)
+            {
+                SetStatus("No Markdown files in this folder.");
+            }
             return true;
 
             async Task PresentAsync()
             {
-                presented = true;
                 if (_model.Document != null)
                 {
-                    CloseCompactSidebar();
+                    CloseNavigator(restoreFocus: true);
                 }
                 DismissPreview();
                 await CloseFindAsync();
                 _model.SetView("read");
                 _map?.Clear();
                 _mapWorkspace = null;
-                UpdateCurrentDocument();
+                CatalogChanged();
                 try { await RenderCurrentAsync(visit != null, token); }
                 catch (Exception error) when (!token.IsCancellationRequested) { renderingError = error; }
             }
@@ -157,54 +165,26 @@ public sealed partial class DesktopWindow
         {
             return;
         }
-        _navigation?.Cancel();
-        using var navigation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        _navigation = navigation;
-        var operation = navigation.Token;
-        try
+        await _navigation.RunLatestAsync(async operation =>
         {
             await CapturePositionAsync(operation);
             await _model.NavigateAsync(path, anchor, visit, operation);
-            CloseCompactSidebar();
+            CloseNavigator(restoreFocus: true);
             if (previewPosition != null && _model.Workspace is { Document: { } document } workspace)
             {
                 _model.CapturePosition(workspace.Info.Id, document.Path, previewPosition);
             }
             DismissPreview();
             await CloseFindAsync();
+            operation.ThrowIfCancellationRequested();
             if (forceReader || _model.View == "map")
             {
                 _model.SetView("read");
             }
-            UpdateCurrentDocument();
+            CatalogChanged();
             await RenderCurrentAsync(visit != null || previewPosition != null, operation);
             await _model.RememberAsync(operation);
-            SetStatus(_model.Document?.Path ?? "");
-        }
-        finally
-        {
-            if (ReferenceEquals(_navigation, navigation))
-            {
-                _navigation = null;
-            }
-        }
-    }
-
-    /// <summary>Reflects the active document in native controls and attaches a contained on-disk watcher.</summary>
-    private void UpdateCurrentDocument()
-    {
-        _watcher.Stop();
-        var workspace = _model.Workspace;
-        if (workspace?.Document is { } document)
-        {
-            try { _watcher.Start(workspace.Info.Id, document.Path, Guid.NewGuid().ToString("N"), workspace.DiskFingerprint); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceException)
-            {
-                DesktopLog.Write("warning", "document.watch-unavailable");
-            }
-        }
-        UpdateAiTarget();
-        CatalogChanged();
+        }, token);
     }
 
     /// <summary>Rescans files through the model and refreshes the retained map and editor projections.</summary>
@@ -220,14 +200,9 @@ public sealed partial class DesktopWindow
         _changingWorkspace = true;
         try
         {
-            _navigation?.Cancel();
-            SetStatus("Refreshing folder…");
+            _navigation.Cancel();
             await _model.RefreshAsync(token);
-            if (_model.Workspace is { } workspace && _model.Document == null && workspace.Catalog.Cards.FirstOrDefault() is { } first)
-            {
-                await _model.NavigateAsync(first.Path, "", null, token);
-            }
-            UpdateCurrentDocument();
+            CatalogChanged();
             await RenderCurrentAsync(true, token);
             await _model.RememberAsync(token);
             SetStatus("Folder refreshed.");
@@ -238,10 +213,9 @@ public sealed partial class DesktopWindow
     /// <summary>Opens a workspace's containing folder after the user selects that navigation command.</summary>
     private async void OpenParent(object sender, RoutedEventArgs args) => await RunAsync(async token =>
     {
-        if (_model.Workspace is { Info.Capabilities.CanOpenParent: true } workspace &&
-            Directory.GetParent(_model.Files.Root(workspace.Info.Id)) is { } parent)
+        if (_documentFiles.ParentDirectory is { } parent)
         {
-            await OpenLocationAsync(parent.FullName, "folder", true, token);
+            await OpenLocationAsync(parent, "folder", true, token);
         }
     });
 
@@ -254,11 +228,10 @@ public sealed partial class DesktopWindow
         }
     });
 
-    /// <summary>Displays native recent file and folder menus using remembered model entries.</summary>
-    private void ShowRecent(object sender, RoutedEventArgs args)
+    /// <summary>Populates the native recent locations submenu from remembered model entries.</summary>
+    private void PopulateRecentMenu()
     {
-        var menu = new MenuFlyout();
-        WindowsPaperSurface.AttachFlyout(menu);
+        RecentButton.Items.Clear();
         foreach (var (group, kind) in new[] { ("Recent files", "files"), ("Recent folders", "folder") })
         {
             var submenu = new MenuFlyoutSubItem { Text = T(group), Icon = MenuIcon(kind == "folder" ? "reveal" : "copyFile") };
@@ -274,15 +247,13 @@ public sealed partial class DesktopWindow
             }
             if (submenu.Items.Count > 0)
             {
-                menu.Items.Add(submenu);
+                RecentButton.Items.Add(submenu);
             }
         }
-        if (menu.Items.Count == 0)
+        if (RecentButton.Items.Count == 0)
         {
-            menu.Items.Add(new MenuFlyoutItem { Text = T("No recent locations yet."), IsEnabled = false });
+            RecentButton.Items.Add(new MenuFlyoutItem { Text = T("No recent locations yet."), IsEnabled = false });
         }
-        WindowsUiFont.ApplyTo(menu);
-        menu.ShowAt(ShellMenuButton);
     }
 
     /// <summary>Selects the uncommitted previous history entry.</summary>
@@ -294,37 +265,41 @@ public sealed partial class DesktopWindow
     /// <summary>Restores a retained reading position in the current or an earlier granted workspace.</summary>
     private async Task GoHistoryAsync(int direction, CancellationToken token)
     {
-        var entry = _model.AdjacentVisit(direction);
-        if (entry == null && direction < 0 && _model.Document == null)
-        {
-            entry = _model.History.Current;
-        }
-        if (entry == null)
+        if (_model.VisitInDirection(direction) is not { } entry)
         {
             return;
         }
-        if (_model.Workspace?.Info.Id == entry.WorkspaceId)
+        if (_model.WorkspaceSwitchDirectory(entry) is { } directory)
         {
-            await NavigateAsync(entry.Path, entry.Anchor, entry, false, token);
+            await SwitchWorkspaceAsync(directory, entry.Path, entry, token);
         }
         else
         {
-            await SwitchWorkspaceAsync(_model.Files.Root(entry.WorkspaceId), entry.Path, entry, token);
+            await NavigateAsync(entry.Path, entry.Anchor, entry, false, token);
         }
     }
 
     /// <summary>Switches the shared tree between workspace paths and the current document's outline.</summary>
     private void SelectNavigationMode(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (sender.SelectedItem?.Tag is string mode && _outline != (mode == "outline"))
+        if (sender.SelectedItem?.Tag is string mode)
         {
-            _outline = mode == "outline";
-            if (!_outline && _outlineFindActive) { _ = RunAsync(_ => CloseFindAsync()); }
-            RefreshOutlineSearch();
-            if (_loaded)
-            {
-                UpdateTree();
-            }
+            SetNavigationMode(mode == "outline");
+        }
+    }
+
+    /// <summary>Projects the selected navigator mode into the model-backed tree and search.</summary>
+    private void SetNavigationMode(bool outline)
+    {
+        if (_outline == outline)
+        {
+            return;
+        }
+        _outline = outline;
+        SyncNavigatorToggles();
+        if (_loaded)
+        {
+            UpdateTree();
         }
     }
 
@@ -356,7 +331,8 @@ public sealed partial class DesktopWindow
 
         AutomationProperties.SetName(NavigationTree, T(_outline ? "Current document outline" : "Workspace documents"));
         var nodes = NavigationTree.RootNodes;
-        var pages = _pageSearch == null ? _pagesTree : _pageMatchesTree;
+        var search = _pageSearch.Current;
+        var pages = search == null ? _pagesTree : _pageMatchesTree;
         var visiblePages = _outline ? null : pages;
         if (!ReferenceEquals(_displayedPages, visiblePages))
         {
@@ -388,7 +364,7 @@ public sealed partial class DesktopWindow
         else
         {
             var cards = _navigationWorkspace?.Catalog.Cards ?? [];
-            RefreshPageNodes(nodes, pages, _pageSearch?.MatchingCards(cards) ?? cards, _pageSearch != null);
+            RefreshPageNodes(nodes, pages, search?.MatchingCards(cards) ?? cards, search != null);
         }
         var anchor = _outline ? _model.History.Current?.Anchor ?? "" : "";
         var selected = document == null ? null
@@ -427,7 +403,7 @@ public sealed partial class DesktopWindow
             var card = cards[index];
             if (card.Title != previous[index].Title && pages.ByPath.TryGetValue(card.Path, out var node))
             {
-                UpdatePageNavigationRow((Grid)node.Content, DesktopNavigation.Page(card));
+                UpdateNavigationRow((Grid)node.Content, DesktopNavigation.Page(card));
             }
         }
     }
@@ -495,7 +471,7 @@ public sealed partial class DesktopWindow
             var item = items[index];
             if (!kept.TryGetValue(item.Key, out var node))
             {
-                var row = item.Target == null ? CreatePageNavigationRow(item) : CreateNavigationRow(item);
+                var row = CreateNavigationRow(item);
                 node = new TreeViewNode { Content = row, IsExpanded = expandHeadings && item.Children.Count > 0 };
                 nodes.Insert(index, node);
             }
@@ -506,14 +482,7 @@ public sealed partial class DesktopWindow
                     nodes.Remove(node);
                     nodes.Insert(index, node);
                 }
-                if (item.Target == null)
-                {
-                    UpdatePageNavigationRow((Grid)node.Content, item);
-                }
-                else
-                {
-                    UpdateNavigationRow((Grid)node.Content, item);
-                }
+                UpdateNavigationRow((Grid)node.Content, item);
             }
             ReconcileNavigationNodes(node.Children, item.Children);
         }
@@ -547,65 +516,6 @@ public sealed partial class DesktopWindow
             }
         }
         return null;
-    }
-
-    /// <summary>Creates an outline row with a compact marker and room for two lines of heading text.</summary>
-    private static Grid CreateNavigationRow(DesktopNavigationItem item)
-    {
-        var row = new Grid { ColumnSpacing = NavigationRowSpacing, Padding = NavigationRowPadding };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(NavigationIconColumnWidth) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var headingLevel = item.Target?.HeadingLevel ?? 0;
-        var heading = headingLevel > 0;
-        if (heading)
-        {
-            var marker = new TextBlock
-            {
-                Text = $"H{headingLevel}", FontSize = 11, Margin = new Thickness(0, 2, 0, 0),
-                VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center
-            };
-            AutomationProperties.SetAccessibilityView(marker, AccessibilityView.Raw);
-            row.Children.Add(marker);
-        }
-        else
-        {
-            row.Children.Add(CreateNavigationGlyph(item.Icon switch
-            {
-                "image" => "\uE8B9",
-                "paragraph" => "\uE8E4",
-                "table" => "\uE8A9",
-                "code" => "\uE943",
-                _ => "\uE8A5"
-            }));
-        }
-        var label = new TextBlock
-        {
-            FontSize = heading ? 13 : 12,
-            MaxLines = heading ? 2 : 1,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = heading ? TextWrapping.Wrap : TextWrapping.NoWrap
-        };
-        if (heading)
-        {
-            label.FontWeight = new global::Windows.UI.Text.FontWeight { Weight = 600 };
-        }
-        Grid.SetColumn(label, 1);
-        row.Children.Add(label);
-        WindowsUiFont.ApplyTo(row);
-        UpdateNavigationRow(row, item);
-        return row;
-    }
-
-    /// <summary>Updates captions and tooltips in place while rebinding context actions to the current projection.</summary>
-    private static void UpdateNavigationRow(Grid row, DesktopNavigationItem item)
-    {
-        if (row.Tag is not DesktopNavigationItem previous || previous.Label != item.Label || previous.Tooltip != item.Tooltip)
-        {
-            ((TextBlock)row.Children[1]).Text = item.Label;
-            UpdateNavigationContainer(row, item);
-        }
-        row.Tag = item;
     }
 
     /// <summary>Gets the model associated with a tree node or its realized row.</summary>
@@ -679,8 +589,7 @@ public sealed partial class DesktopWindow
     /// <summary>Prompts for an externally changed current file without overwriting a local draft.</summary>
     private void HandleDiskChange(DocumentDiskChange change) => _ = RunAsync(async token =>
     {
-        if (_changingWorkspace || _showingDialog || _model.Workspace is not { Document: { } document } workspace ||
-            workspace.Info.Id != change.WorkspaceId || document.Path != change.Path)
+        if (_changingWorkspace || _dialogs.IsShowing)
         {
             return;
         }
@@ -689,12 +598,9 @@ public sealed partial class DesktopWindow
             SetStatus("This file is unavailable on disk. You can still read the open revision.");
             return;
         }
-        var draft = workspace.Catalog.TryGetSession(document.Path)?.NeedsSave == true;
-        var message = draft ? "This file changed on disk. Reloading will discard its local Markdown draft." : "This file changed on disk. Reload the document?";
-        if (await ConfirmAsync("Document changed", message, "Reload") && _model.Workspace == workspace && _model.Document == document)
+        var message = change.HasDraft ? "This file changed on disk. Reloading will discard its local Markdown draft." : "This file changed on disk. Reload the document?";
+        if (await ConfirmAsync("Document changed", message, "Reload", token) && await _watcher.ReloadAsync(change, token))
         {
-            await _model.ReloadAsync(token);
-            UpdateCurrentDocument();
             await RenderCurrentAsync(true, token);
             SetStatus("The document was reloaded.");
         }

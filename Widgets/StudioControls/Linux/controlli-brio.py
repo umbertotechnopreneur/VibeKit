@@ -34,7 +34,9 @@ from gi.repository import Gio, GLib, Gtk, Gdk, Pango  # noqa: E402 — select GI
 from window_placement import move_to_side_monitor  # noqa: E402 — imports selected GI types
 
 from workflow_panel import LiveDesk, WorkflowPanel  # noqa: E402
+from studio_deck import StudioDeck
 from gtk_localization import PanelLocalization  # noqa: E402 — GTK versions selected above
+from subtitle_panel import SubtitlePanel  # noqa: E402
 
 logger = get_logger(__name__)
 APP_ID = "biz.vibeware.StudioControls"
@@ -181,6 +183,7 @@ class BrioPanel(Gtk.Application):
         body.append(Gtk.Label(label="umbertogiacobbi.biz", xalign=0))
         columns = Gtk.Grid(column_spacing=24)
         tabs = Gtk.Notebook()
+        tabs.set_scrollable(True)
         tabs.set_hexpand(True)
         tabs.set_vexpand(True)
         self.tabs = tabs
@@ -224,12 +227,17 @@ class BrioPanel(Gtk.Application):
         else:
             self.workflow = WorkflowPanel(self, self.library, SCENES)
         self.live_desk = LiveDesk(self)
+        self.studio_deck = StudioDeck(self)
+        self.live_desk.add_deck(self.studio_deck)
+        self.subtitle_panel = SubtitlePanel(self)
+        self.add_tab(tabs, self.subtitle_panel.body, "Subtitles")
         tabs.set_current_page(0)
         self.localizer.attach(self.window)
         self.refresh()
         self.poll_obs()
         self.timers.append(GLib.timeout_add_seconds(3, self.refresh))
         self.timers.append(GLib.timeout_add_seconds(2, self.poll_obs))
+        self.timers.append(GLib.timeout_add(250, self.studio_deck.tick))
         self.window.present()
         self.timers.append(GLib.timeout_add(750, self.move))
 
@@ -240,6 +248,8 @@ class BrioPanel(Gtk.Application):
         self.localizer.select(code)
         if self.workflow:
             self.workflow.refresh()
+        if hasattr(self, "subtitle_panel"):
+            self.subtitle_panel.show_results()
         try:
             save_language(code)
         except OSError:
@@ -674,11 +684,41 @@ class BrioPanel(Gtk.Application):
             self.result_note.set_label("Recording countdown cancelled.")
         return True
 
+    @property
+    def can_pause_recording(self):
+        return (self.commands.get("canPause", False) and not self.stop_in_flight and
+                (not self.workflow or self.workflow.player.mode != "live" or not self.workflow.active or
+                 self.workflow.can_toggle_take_pause))
+
+    @property
+    def recording_pause_label(self):
+        if self.workflow and self.workflow.player.mode == "live" and self.workflow.active and self.recording:
+            return "Resume recording and workflow" if self.paused else "Pause recording and workflow"
+        return "Resume recording" if self.paused else "Pause recording"
+
     def manual_pause(self):
+        self.cancel_record_cue()
+        if self.workflow and self.workflow.player.mode == "live" and self.workflow.active:
+            self.workflow.recording_pause(not self.paused)
+        else:
+            self.perform(self.obs.pause, not self.paused)
+
+    @property
+    def privacy_active(self):
+        return self.observed.get("privacyRestoreAvailable", False)
+
+    @property
+    def can_toggle_privacy(self):
+        return (self.obs_connected and self.observed.get("isFresh", False) and self.commands.get("canCommand", False)
+                and (self.privacy_active or self.current_scene != "Privacy") and not self.stop_in_flight)
+
+    def toggle_privacy(self):
+        if not self.can_toggle_privacy:
+            return
         self.cancel_record_cue()
         if self.workflow:
             self.workflow.manual_override()
-        self.perform(self.obs.pause, not self.paused)
+        self.perform(self.obs.privacy, not self.privacy_active)
 
     def request_stop(self):
         if self.stop_in_flight or self.closing or not self.obs_connected or not self.recording:
@@ -711,6 +751,8 @@ class BrioPanel(Gtk.Application):
                         extra={"operation": "obs.stop.receipt_displayed", "elapsed_ms": elapsed_ms})
         if error or result:
             self.obs_result(result, error, "stop_feedback")
+        if result and self.live_snapshot.get("stopPhase") == "confirmed" and hasattr(self, "subtitle_panel"):
+            self.subtitle_panel.set_last_recording(self.live_snapshot.get("savedPath") or "")
         if error and getattr(error, "request_sent", False) and not getattr(error, "live_snapshot", None):
             # The bridge itself disappeared; its last cached snapshot predates this outcome.
             self.stop_notice = "Stop outcome unknown · check OBS"
@@ -727,6 +769,28 @@ class BrioPanel(Gtk.Application):
         self.set_obs_sensitive(False)
         self.submit_task(function, args, self.obs_result, operation=self.active_operation)
         return True
+
+    @property
+    def can_mark_retake(self):
+        return (not getattr(self, "marking_retake", False) and self.obs_connected and self.recording
+                and not self.paused and not self.stop_in_flight and self.commands.get("canCommand", False)
+                and self.observed.get("isFresh", False))
+
+    def mark_retake(self):
+        if not self.can_mark_retake:
+            return
+        self.marking_retake = True
+        self.live_desk.mark.set_sensitive(False)
+
+        def finished(result, error, _operation):
+            self.marking_retake = False
+            if error:
+                self.live_desk.marker_note.set_label(self.localizer.text("Could not save the retake marker."))
+            else:
+                self.live_desk.show_marker(result["path"], result["timecode"])
+            self.live_desk.render()
+
+        self.submit_task(lambda: self.obs.live("retake"), (), finished, operation="retake")
 
     def submit_task(self, function, args, callback, *, operation, executor=None):
         """Return every task to the GTK loop with its own operation identity."""
@@ -791,7 +855,7 @@ class BrioPanel(Gtk.Application):
             button.set_sensitive(enabled)
         self.record_button.set_sensitive(not self.stop_in_flight and (self.record_cue is not None
             or self.commands.get("canStart", False) or self.commands.get("canStop", False)))
-        self.pause_button.set_sensitive(not self.stop_in_flight and self.commands.get("canPause", False))
+        self.pause_button.set_sensitive(self.can_pause_recording)
         for name, button in self.audio_buttons.items():
             button.set_sensitive(enabled and self.commands.get("audioAvailable", {}).get(name, False))
         self.blur_button.set_sensitive(enabled and self.blur_available)
@@ -859,8 +923,14 @@ class BrioPanel(Gtk.Application):
         self.blur_available = result.get("blurAvailable", False)
         self.blur_enabled = result.get("blurEnabled", False)
         self.update_recording_status(result)
+        if result.get("statusFresh") and self.obs_connected:
+            self.deck_obs_seen = monotonic()
+        if result.get("retakeFile") and self.live_desk:
+            self.live_desk.show_marker(result["retakeFile"])
         if self.workflow:
             self.workflow.observe(result)
+            if operation == "take_pause":
+                self.workflow.settle_take(result)
         self.update_audio_status()
         for name, button in self.scene_buttons.items():
             if name == self.current_scene:
@@ -921,7 +991,7 @@ class BrioPanel(Gtk.Application):
         record_label = "■  Stop and save recording" if self.recording else "●  Start recording"
         self.record_button.set_label("Stop requested…" if self.stop_in_flight else
                                      "Cancel recording countdown" if self.record_cue else record_label)
-        self.pause_button.set_label("Resume recording" if self.paused else "Pause recording")
+        self.pause_button.set_label(self.recording_pause_label)
 
     def update_audio_status(self):
         for name, button in self.audio_buttons.items():
@@ -1450,6 +1520,10 @@ class BrioPanel(Gtk.Application):
     def do_shutdown(self):
         # Closing the panel never changes recording or resumes any device/action.
         self.closing = True
+        if getattr(self, "studio_deck", None):
+            self.studio_deck.clear()
+        if hasattr(self, "subtitle_panel"):
+            self.subtitle_panel.close()
         self.cancel_record_cue()
         if self.workflow:
             self.workflow.close()

@@ -1,6 +1,14 @@
 # MarkVibe working agreements
 
+## Virtual machines, test runs, and bulk reads
+
+- Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
+- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
+
 The [VibeKit agreements](../../AGENTS.md) also apply. The Windows app uses WinUI 3 for the shell and Win2D for the map. C# models own files, Markdown parsing, revisions, navigation, catalog and map state. WebView2 hosts the Markdown and Mermaid reader, Monaco source view and isolated PDF renderer. Edit maintained sources. Generated renderer bundles under `obj/`, `bin/` and other `obj/` contents are build products. See the [architecture](docs/architecture.md) and [map layout contract](docs/map-layout.md).
+
+Follow the [Focus UI reference](docs/design/focus/README.md) for MarkVibe's screens, dialogs, search placement and in-view controls.
 
 ## Windows delivery and verification
 
@@ -9,7 +17,7 @@ The [VibeKit agreements](../../AGENTS.md) also apply. The Windows app uses WinUI
 - A build request on this machine means **Release x64 MSIX**, built from current source, installed and launched. An explicit MSI request also requires a real Windows Installer artifact. Keep the installed distribution type unless the owner requests a change. Debug, ARM64 and x86 require explicit requests.
 - For that Release delivery, the owner authorizes closing MarkVibe, discarding unsaved in-app work, trusting the shared public development certificate in `LocalMachine/TrustedPeople`, replacing the previous MarkVibe package as needed and removing the retired Debug installation. Preserve source documents, application data and unrelated applications and certificates.
 - Use the latest installed stable .NET 10 SDK (minimum 10.0.402) and Node 22.12 or newer. Obtain authorization for SDK installation. Keep the Visual Studio `.sln` and CLI `.slnx` project lists aligned. Preserve design-time, IDE and CLI bundle behavior. See [Visual Studio](docs/visual-studio.md).
-- The packaging script records each distribution in its own directory under `artifacts/`. Preserve existing generated material unless the owner requests its removal. Keep packaging work and outputs under this application. See [Windows packaging](docs/windows-packaging.md).
+- The packaging script records each distribution in its own directory under `artifacts/`. Keep the latest validated distribution per architecture, package format and channel. Clean temporary builds after use and retain an older distribution only while it provides an architecture or format that the newer retained distributions do not cover. Keep packaging work and outputs under this application. See [Windows packaging](docs/windows-packaging.md).
 - Run tests only when explicitly requested for the current task. Use synthetic fixtures and the appropriate core, native, client or Windows checks. The owner performs GUI acceptance. Driving input, focusing or moving windows, desktop capture and interactive checks require an explicit request beyond installation and launch.
 - Store packaging requires the real Partner Center Name, Publisher and display name plus an explicitly requested configuration and version. Publication requires separate authorization. See [Store prerequisites](docs/windows-store.md).
 

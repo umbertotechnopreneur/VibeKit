@@ -64,7 +64,7 @@ public sealed class ApplicationErrorTests
             }
             return method.Name switch
             {
-                "Configure" or "RenderHeader" or "WriteLine" or "RenderMuted" => null,
+                "Configure" or "ApplyNerdFontPreference" or "RenderHeader" or "WriteLine" or "RenderMuted" => null,
                 "RunWithStatusAsync" => ((Func<Task<PricingRefreshResult>>)args[1]!)(),
                 _ => throw new NotSupportedException(method.Name)
             };

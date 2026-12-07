@@ -10,5 +10,3 @@ desktop.ini
 *.vpframe
 __pycache__/
 *.pyc
-/src/ThermalrightVibeWare.Photino/wwwroot/libs/
-/src/ThermalrightVibeWare.Photino/wwwroot/resources/

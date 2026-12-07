@@ -83,18 +83,22 @@ annotation files are not removed during frontend retirement or package upgrades.
 
 ## AI requests and credentials
 
-The API-key and Codex CLI providers are explicit choices, with no silent fallback.
-Settings validates a candidate key only through an explicit model-list check.
-The accepted key is stored in the user environment, readable by processes running
-as that user; it is not returned to the renderer. Provider status omits credentials.
-The assistant can query account model availability when opened. Reading, map
-navigation, local statistics and export do not send document contents.
+The user selects OpenAI, OpenRouter or Codex CLI. Settings masks API keys and
+verifies each candidate only when the user starts that provider's verification
+action. OpenAI tests a short generation. OpenRouter checks authorization for the
+key. Accepted keys are stored separately in the Windows user environment,
+readable by processes running as that user. The native connection service keeps
+credentials outside renderer messages and provider status. The assistant can
+query account model availability when opened. Reading, map navigation, local
+statistics and export operate on local document content.
 
-An explicit AI action sends the captured document or selection, prompt and chosen
-reference text, including token-count preflight. Collections retain at most 16
-canonical Markdown paths, excluding the current editing target; each reference
-is at most 1 MiB and combined reference source at most 4 MiB. References are
-untrusted read-only content and do not authorize changing those files.
+An explicit AI send includes the captured document or selection, the new message,
+the chosen reference text and up to 15 complete previous exchanges for the active
+document and provider. The conversation lives in application memory. OpenAI
+preflight can send this context for token counting. OpenRouter and Codex CLI use
+local estimates. Collections retain at most 16 canonical Markdown paths, with a
+limit of 1 MiB per reference and 4 MiB combined. References are untrusted,
+read-only input. The current document or selection is the sole editing target.
 
 Requests have bounded input/output, cancellation and deadlines. Late replies must
 match the captured workspace, document and revision before being accepted.

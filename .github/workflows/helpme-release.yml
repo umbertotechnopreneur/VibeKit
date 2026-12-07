@@ -168,7 +168,7 @@ jobs:
           $createArguments += '--verify-tag'
           New-Item -ItemType Directory -Path artifacts/release-notes -Force | Out-Null
           @"
-          Choose the Linux Debian package matching your machine: amd64 (x64) or arm64. Install with sudo apt install ./helpme_<version>_<architecture>.deb. The .NET runtime is included; native Debian dependencies are declared in the package. PowerShell 7 is optional for Bash conversation commands and required for generated script, file, and skill wrappers. For Windows, sign in to GitHub and open [the Actions run](https://github.com/$env:GH_REPO/actions/runs/$env:GITHUB_RUN_ID) to download the x64 or ARM64 portable ZIP or MSI. The commercial Windows edition is distributed through Microsoft Store.
+          Choose the Linux Debian package matching your machine: amd64 (x64) or arm64. Install with sudo apt install ./helpme_<version>_<architecture>.deb. The shared .NET 10 runtime and native Debian dependencies are declared in the package. PowerShell 7 is optional for Bash conversation commands and required for generated script, file, and skill wrappers. For Windows, sign in to GitHub and open [the Actions run](https://github.com/$env:GH_REPO/actions/runs/$env:GITHUB_RUN_ID) to download the x64 or ARM64 portable ZIP or MSI. The commercial Windows edition is distributed through Microsoft Store.
           "@ | Set-Content artifacts/release-notes/notes.md -Encoding utf8NoBOM
           $files = @(Get-ChildItem artifacts/release -File | ForEach-Object FullName)
           gh release create $env:RELEASE_TAG @files @createArguments

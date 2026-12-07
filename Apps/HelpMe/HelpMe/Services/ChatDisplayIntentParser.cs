@@ -92,12 +92,14 @@ public static class ChatDisplayIntentParser
         _ => throw new JsonException("The chat visibility operation is invalid.")
     };
 
-    /// <summary>Maps only the allowed global execution-preference operations to manual-confirmation state.</summary>
-    private static bool? ReadExecutionConfirmation(JsonElement value) => value.GetString() switch
+    /// <summary>Maps the selected execution mode and its requested lifetime.</summary>
+    private static ChatExecutionPreference? ReadExecutionConfirmation(JsonElement value) => value.GetString() switch
     {
         "unchanged" => null,
-        "require" => true,
-        "direct" => false,
+        "require" => new(CommandExecutionMode.Confirm, true),
+        "direct" => new(CommandExecutionMode.Direct, true),
+        "require_session" => new(CommandExecutionMode.Confirm, false),
+        "direct_session" => new(CommandExecutionMode.Direct, false),
         _ => throw new JsonException("The chat execution-confirmation operation is invalid.")
     };
 

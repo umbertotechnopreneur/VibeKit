@@ -66,9 +66,9 @@ See the [command reference](docs/CLI_REFERENCE.md), [skills and memory guide](do
 
 Direct execution is enabled by default for questions and chat. HelpMe shows the exact command, checks its risk locally and with AI, then starts a five-second countdown. Press Enter to run now, or Esc or Ctrl+C to cancel. High or critical risk and failed AI reviews block execution. Output goes back to the AI for analysis.
 
-For manual confirmation, turn off **Direct execution (5-second countdown)** in the **AI** section of `hm --setup`. `--direct` enables it for the current session. See the [direct-mode reference](docs/CLI_REFERENCE.md#use-direct-execution).
+For manual confirmation, enable command confirmation in the **Commands** section of `hm --setup`. `--direct` enables it for the current session. See the [direct-mode reference](docs/CLI_REFERENCE.md#use-direct-execution).
 
-Choose **Command shell** in `hm --setup` under **Commands**: Auto, PowerShell, or Bash. Auto detects the calling shell on Linux; Windows defaults to PowerShell. Override the saved choice for one invocation with `hm --shell bash "your question"` or `hm --shell pwsh "your question"`; explicit `--shell auto` requests detection for that invocation. Ambiguous Linux detection requires an explicit choice. Each command preview names the interpreter.
+Choose **Command shell** in `hm --setup` under **Commands**. Windows supports PowerShell 7, native Git Bash when Git for Windows is installed, and CMD for commands you can copy. Linux supports Bash and PowerShell 7. Auto uses PowerShell on Windows and detects the calling shell on Linux. If detection is ambiguous, choose a shell explicitly. Use `hm --shell bash "your question"` for one launch, or type `/shell` to see the choices for your current chat. Each command preview names the interpreter.
 
 Bash commands start without shell profiles or imported shell functions. Only a small set of literal inspection commands is eligible for direct execution; other Bash commands require manual confirmation. Script execution, syntax validation, file previews, and skill actions still use explicit PowerShell wrappers, so those workflows require PowerShell 7. Saved plans retain their original shell; older plans without shell metadata must be recreated.
 

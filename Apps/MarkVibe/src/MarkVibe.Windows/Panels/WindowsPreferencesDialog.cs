@@ -6,7 +6,6 @@
  * VBWR E */
 using MarkVibe.Core;
 using Microsoft.Graphics.Canvas.Text;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -27,14 +26,38 @@ public sealed partial class FontPreview(string label, FontFamily family)
     public override string ToString() => Label;
 }
 
+/// <summary>Projects the active Win2D graph colors into a native palette choice with a readable name.</summary>
+[WinRT.GeneratedBindableCustomProperty]
+public sealed partial class MapPalettePreview
+{
+    /// <summary>Uses the same palette colors that the current graph will use.</summary>
+    internal MapPalettePreview(string label, WindowsMapPalette palette)
+    {
+        Label = label;
+        Accent = new SolidColorBrush(palette.Accent);
+        Incoming = new SolidColorBrush(palette.IncomingColor);
+        Outgoing = new SolidColorBrush(palette.OutgoingColor);
+        Selection = new SolidColorBrush(palette.SelectedBackground);
+        Canvas = new SolidColorBrush(palette.Canvas);
+    }
+
+    public string Label { get; }
+    public Brush Accent { get; }
+    public Brush Incoming { get; }
+    public Brush Outgoing { get; }
+    public Brush Selection { get; }
+    public Brush Canvas { get; }
+
+    /// <summary>Exposes the semantic palette name to native selection and accessibility.</summary>
+    public override string ToString() => Label;
+}
+
 /// <summary>Presents global preferences and folder-specific reader appearance without owning persistence.</summary>
 internal static class WindowsPreferencesDialog
 {
     private const double SettingsWidth = 760;
-    private const double TwoColumnWidth = 600;
-    private const double ColumnGap = 28;
-    private const double DialogHorizontalPadding = 48;
-    private const double WindowGutter = 32;
+    private const double AiSettingsWidth = 640;
+    private const double SettingsBodyHeight = 440;
     private const double SettingsChromeHeight = 216;
 
     /// <summary>Represents one localized display choice with a fixed value from the managed preference contract.</summary>
@@ -49,92 +72,108 @@ internal static class WindowsPreferencesDialog
 
     /// <summary>Shows the native settings dialog and invokes only managed preference and connection callbacks.</summary>
     public static async Task ShowAsync(XamlRoot root, Preferences preferences, Func<Preferences, Task> apply,
-        Func<AiConnectionService> connections, DesktopOptions options, CancellationToken lifetime)
+        AiConnectionService connections, DesktopOptions options, MarkdownFileAssociations associations,
+        CancellationToken lifetime, bool openAiCategory = false)
     {
         using var dialogLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         var form = new Form(preferences, apply, dialogLifetime.Token);
-        var appearance = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top };
-        form.Choice(appearance, "Application appearance", [new("system", "System"), new("light", "Light"), new("dark", "Dark")],
+        var appearancePage = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        form.Choice(appearancePage, "Application appearance", [new("system", "System"), new("light", "Light"), new("dark", "Dark")],
             value => value.Appearance, (value, next) => value with { Appearance = next });
-        form.Choice(appearance, "Map colors", GraphThemeCatalog.Options.Select(theme => new Choice(theme.Id, theme.Label)),
-            value => value.GraphPalette, (value, next) => value with { GraphPalette = next });
-        form.Check(appearance, "Acrylic map surfaces", value => value.Acrylic, (value, next) => value with { Acrylic = next });
-        form.Choice(appearance, "Application language", Languages, value => value.Language, (value, next) => value with { Language = next });
+        form.Choice(appearancePage, "Map colors", GraphThemeCatalog.Options.Select(theme => new Choice(theme.Id, theme.Label)),
+            value => value.GraphPalette, (value, next) => value with { GraphPalette = next }, previewPalette: true);
+        form.Check(appearancePage, "Acrylic map surfaces", value => value.Acrylic, (value, next) => value with { Acrylic = next });
+        form.Choice(appearancePage, "Application language", Languages, value => value.Language, (value, next) => value with { Language = next });
 
         var fonts = InstalledFonts();
-        var typography = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top };
-        typography.Children.Add(Heading("Fonts"));
-        form.Choice(typography, "UI font", fonts, value => value.UiFont, (value, next) => value with { UiFont = next }, previewFont: true);
-        form.Choice(typography, "Graph font", fonts, value => value.GraphFont, (value, next) => value with { GraphFont = next }, previewFont: true);
-        AddDocumentFont(typography, form, fonts);
-        var appearancePage = SettingsColumns(appearance, typography);
+        form.Choice(appearancePage, "UI font", fonts, value => value.UiFont, (value, next) => value with { UiFont = next }, previewFont: true);
+        form.Choice(appearancePage, "Graph font", fonts, value => value.GraphFont, (value, next) => value with { GraphFont = next }, previewFont: true);
+        AddDocumentFont(appearancePage, form, fonts);
 
-        var workspaceDetails = new StackPanel { Spacing = 20, VerticalAlignment = VerticalAlignment.Top };
+        var workspaceDetails = new StackPanel { Spacing = 14, Margin = new Thickness(0, 14, 0, 0) };
         var workspace = Section(workspaceDetails, "Workspace");
         form.Check(workspace, "Show source as plain text", value => value.SimpleSource, (value, next) => value with { SimpleSource = next },
             "Read and copy Markdown without syntax highlighting. Turn this off to see headings and other Markdown elements in color.");
         form.Check(workspace, "Reopen the last document", value => value.RememberLastDocument, (value, next) => value with { RememberLastDocument = next },
             "When you start MarkVibe, it opens the last folder and document and returns to your reading position.");
-        AddFileAssociations(workspaceDetails, options);
+        AddFileAssociations(workspaceDetails, associations);
 
-        var document = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top };
-        form.Choice(document, "Document presentation", [new("technical", "Technical documentation"), new("editorial", "Editorial reading"), new("compact", "Compact reading")],
+        var documentPage = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        form.Choice(documentPage, "Document presentation", [new("technical", "Technical documentation"), new("editorial", "Editorial reading"), new("compact", "Compact reading")],
             value => value.DocumentStyle, (value, next) => value with { DocumentStyle = next });
-        form.Choice(document, "Reading zoom", Enumerable.Range(8, 8).Select(step => new Choice((step * 10).ToString(System.Globalization.CultureInfo.InvariantCulture), (step * 10) + "%"))
+        form.Check(documentPage, "Recognize Markdown paths", value => value.RecognizeMarkdownPaths,
+            (value, next) => value with { RecognizeMarkdownPaths = next },
+            "Use Ctrl+click to open a Markdown path written as inline code.");
+        form.Choice(documentPage, "Reading zoom", Enumerable.Range(8, 8).Select(step => new Choice((step * 10).ToString(System.Globalization.CultureInfo.InvariantCulture), (step * 10) + "%"))
             .Append(new Choice(preferences.Zoom.ToString(System.Globalization.CultureInfo.InvariantCulture), preferences.Zoom + "%")).DistinctBy(choice => choice.Id),
             value => value.Zoom.ToString(System.Globalization.CultureInfo.InvariantCulture),
             (value, next) => value with { Zoom = int.Parse(next, System.Globalization.CultureInfo.InvariantCulture) });
-        AddReaderChoices(document, form);
-        var documentPage = SettingsColumns(document, workspaceDetails);
-        var providers = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+        AddReaderChoices(documentPage, form);
+        documentPage.Children.Add(workspaceDetails);
+        var providers = new StackPanel { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Stretch };
 
         var appearanceTab = SettingsCategory("Appearance", "SettingsAppearanceTab");
         var documentTab = SettingsCategory("Document", "SettingsDocumentTab");
         var aiTab = SettingsCategory("AI", "SettingsAiTab");
-        var categories = new SelectorBar { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var categories = new SelectorBar();
         AutomationProperties.SetAutomationId(categories, "SettingsCategorySelector");
         AutomationProperties.SetName(categories, T("Settings"));
         categories.Items.Add(appearanceTab);
         categories.Items.Add(documentTab);
         categories.Items.Add(aiTab);
-        categories.SelectedItem = appearanceTab;
+        var previousCategory = openAiCategory ? aiTab : appearanceTab;
+        categories.SelectedItem = previousCategory;
 
         form.Status.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetLiveSetting(form.Status, AutomationLiveSetting.Polite);
 
-        var scroll = WindowsDialogs.Scroll(appearancePage);
+        var appearanceForm = WindowsSettingsFormRow.Center(appearancePage);
+        var documentForm = WindowsSettingsFormRow.Center(documentPage);
+        var providerForm = WindowsSettingsFormRow.Center(providers);
+        var scroll = WindowsDialogs.Scroll(openAiCategory ? providerForm : appearanceForm);
         scroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        scroll.Padding = new Thickness(0, 0, 12, 0);
+        scroll.Padding = new Thickness(6, 0, 6, 0);
         var body = new Grid();
-        categories.Margin = new Thickness(0, 0, 0, 12);
+        var categoryFrame = new WindowsSegmentedSelector
+        {
+            Selector = categories, EqualSegments = true,
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 10)
+        };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new RowDefinition());
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.Children.Add(categories);
+        body.Children.Add(categoryFrame);
         Grid.SetRow(scroll, 1);
         body.Children.Add(scroll);
         Grid.SetRow(form.Status, 2);
         body.Children.Add(form.Status);
         var dialog = Dialog(root, "Settings", body);
         dialog.Resources["ContentDialogMaxWidth"] = SettingsWidth;
+        WindowsDialogs.ApplyResourceOverrides(dialog, "SettingsDialogLayoutResources");
         dialog.PrimaryButtonText = T("Reset preferences");
+        WindowsDialogs.HighlightAction(dialog, ContentDialogButton.Close);
         dialog.PrimaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
             form.Reset();
         };
-        Func<Task>? openAiTest = null;
+        Func<Task<bool>>? openAiTest = null;
         double? reopenOffset = null;
-        var refreshProviderStatus = AddProviderChoices(providers, form, connections, options.SmokeTest, dialogLifetime.Token, candidate =>
+        var (refreshProviderStatus, recordOpenAiResult) = AddProviderChoices(providers, form, connections, options.SmokeTest, dialogLifetime.Token, candidate =>
         {
             reopenOffset = scroll.VerticalOffset;
-            openAiTest = () => WindowsOpenAiTestDialog.ShowAsync(root, candidate, lifetime);
+            openAiTest = () => WindowsOpenAiTestDialog.ShowAsync(root, candidate, connections, lifetime);
             dialog.Hide();
         });
         categories.SelectionChanged += async (_, _) =>
         {
-            var next = categories.SelectedItem;
-            FrameworkElement page = next == aiTab ? providers : next == documentTab ? documentPage : appearancePage;
+            if (categories.SelectedItem is not { } next)
+            {
+                return;
+            }
+            var previousFocus = previousCategory.FocusState;
+            previousCategory = next;
+            var page = next == aiTab ? providerForm : next == documentTab ? documentForm : appearanceForm;
             if (ReferenceEquals(scroll.Content, page))
             {
                 return;
@@ -142,31 +181,44 @@ internal static class WindowsPreferencesDialog
 
             scroll.ChangeView(null, 0, null, disableAnimation: true);
             scroll.Content = page;
+            Arrange(root);
+            if (previousFocus != FocusState.Unfocused && next.FocusState == FocusState.Unfocused)
+            {
+                next.Focus(previousFocus);
+            }
             WindowsUiFont.ApplyTo(page);
             if (next == aiTab)
             {
                 await refreshProviderStatus();
             }
         };
-        dialog.Opened += (_, _) =>
+        var refreshOnOpen = openAiCategory;
+        dialog.Opened += async (_, _) =>
         {
             if (reopenOffset is double offset)
             {
                 scroll.ChangeView(null, offset, null, disableAnimation: true);
                 reopenOffset = null;
             }
+            if (refreshOnOpen)
+            {
+                refreshOnOpen = false;
+                await refreshProviderStatus();
+            }
         };
 
         /// <summary>Sizes only the settings dialog content and preserves control instances when the layout changes.</summary>
-        void Arrange(XamlRoot sender, XamlRootChangedEventArgs? args)
+        void Arrange(XamlRoot sender)
         {
-            body.Width = Math.Clamp(sender.Size.Width - DialogHorizontalPadding - WindowGutter, 0, SettingsWidth - DialogHorizontalPadding);
-            // The middle row scrolls independently of the category strip, save status and dialog buttons.
-            body.Height = Math.Clamp(sender.Size.Height - SettingsChromeHeight, 0, 468);
-            providers.Width = Math.Clamp(body.Width - scroll.Padding.Right, 0, 500);
-            var wide = body.Width >= TwoColumnWidth;
-            ArrangeSettingsColumns(appearancePage, wide);
-            ArrangeSettingsColumns(documentPage, wide);
+            var aiSelected = categories.SelectedItem == aiTab;
+            var dialogWidth = aiSelected ? AiSettingsWidth : SettingsWidth;
+            var viewport = WindowsDialogs.MeasureViewport(sender, dialogWidth, chromeHeight: SettingsChromeHeight,
+                maximumHeight: SettingsBodyHeight);
+            body.Width = viewport.ContentWidth;
+            // Keep the dialog height steady across categories and leave the remaining space to the scrollable form.
+            body.Height = viewport.ContentHeight;
+            dialog.DefaultButton = aiSelected ? ContentDialogButton.None : ContentDialogButton.Close;
+            categoryFrame.Width = Math.Min(420, body.Width);
         }
 
         dialog.Closing += async (_, args) =>
@@ -175,10 +227,10 @@ internal static class WindowsPreferencesDialog
             await form.Saved;
             deferral.Complete();
         };
-        Arrange(root, null);
-        root.Changed += Arrange;
+        using var closing = WindowsDialogs.DismissOnCancellation(dialog, lifetime);
         try
         {
+            using var resize = WindowsDialogs.TrackResize(root, Arrange);
             while (!lifetime.IsCancellationRequested)
             {
                 await WindowsDialogs.ShowAsync(dialog);
@@ -189,47 +241,22 @@ internal static class WindowsPreferencesDialog
 
                 var test = openAiTest;
                 openAiTest = null;
-                await test();
+                recordOpenAiResult(await test());
                 await refreshProviderStatus();
             }
         }
         finally
         {
-            root.Changed -= Arrange;
             dialogLifetime.Cancel();
         }
     }
 
-    /// <summary>Creates a named native category item with a matching pointer hint.</summary>
+    /// <summary>Creates a named native category item with a centered label.</summary>
     private static SelectorBarItem SettingsCategory(string label, string automationId)
     {
-        var item = new SelectorBarItem { Text = T(label) };
+        var item = new SelectorBarItem { Text = T(label), FontSize = (double)Application.Current.Resources["UiTextSize15"] };
         AutomationProperties.SetAutomationId(item, automationId);
-        ToolTipService.SetToolTip(item, item.Text);
         return item;
-    }
-
-    /// <summary>Builds a settings page whose controls retain identity during vertical or side-by-side layout.</summary>
-    private static Grid SettingsColumns(FrameworkElement first, FrameworkElement second)
-    {
-        var columns = new Grid { RowSpacing = 20 };
-        columns.ColumnDefinitions.Add(new ColumnDefinition());
-        columns.ColumnDefinitions.Add(new ColumnDefinition());
-        columns.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        columns.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        columns.Children.Add(first);
-        columns.Children.Add(second);
-        return columns;
-    }
-
-    /// <summary>Moves the same controls between one column and two based on the dialog width.</summary>
-    private static void ArrangeSettingsColumns(Grid columns, bool wide)
-    {
-        columns.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        columns.ColumnSpacing = wide ? ColumnGap : 0;
-        var second = (FrameworkElement)columns.Children[1];
-        Grid.SetRow(second, wide ? 0 : 1);
-        Grid.SetColumn(second, wide ? 1 : 0);
     }
 
     /// <summary>Edits reader appearance for one folder and offers an explicit return to the global values.</summary>
@@ -238,13 +265,14 @@ internal static class WindowsPreferencesDialog
     {
         using var dialogLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         var form = new Form(preferences, value => apply(ReaderAppearance.From(value)), dialogLifetime.Token);
-        var panel = new StackPanel { Spacing = 10, Margin = new Thickness(4, 0, 12, 0) };
-        panel.Children.Add(Text("These reading settings apply only to this folder.", 14));
+        var panel = new StackPanel { Margin = new Thickness(6, 0, 6, 0) };
+        panel.Children.Add(Text("These reading settings apply only to this folder."));
         panel.Children.Add(form.Status);
         AutomationProperties.SetLiveSetting(form.Status, AutomationLiveSetting.Polite);
         AddReaderChoices(panel, form);
         AddDocumentFont(panel, form, InstalledFonts());
-        var scroll = WindowsDialogs.Scroll(panel);
+        var scroll = WindowsDialogs.Scroll(WindowsSettingsFormRow.Center(panel));
+        scroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var dialog = Dialog(root, "Folder appearance", scroll);
         dialog.SecondaryButtonText = T("Use global settings");
         dialog.IsSecondaryButtonEnabled = hasFolderAppearance;
@@ -274,6 +302,8 @@ internal static class WindowsPreferencesDialog
             dialogLifetime.Cancel();
             deferral.Complete();
         };
+        using var closing = WindowsDialogs.DismissOnCancellation(dialog, lifetime);
+        lifetime.ThrowIfCancellationRequested();
         await WindowsDialogs.ShowScrollableAsync(dialog, scroll, 548);
     }
 
@@ -299,22 +329,22 @@ internal static class WindowsPreferencesDialog
     }
 
     /// <summary>Shows native file-association status and opens Windows Default apps on explicit activation.</summary>
-    private static void AddFileAssociations(Panel panel, DesktopOptions options)
+    private static void AddFileAssociations(Panel panel, MarkdownFileAssociations associations)
     {
-        var initial = MarkdownFileAssociations.GetStatus(options);
+        var initial = associations.GetStatus();
         if (!initial.CanConfigure)
         {
             return;
         }
 
-        var status = Text(Associations(initial), 12);
+        var status = Text(Associations(initial), "FormWrappingNoteStyle");
         var action = new Button { Content = T("Use MarkVibe for Markdown files") };
-        WindowsDialogs.SetButtonDescription(action, T("Choose MarkVibe in Windows Default apps"));
+        WindowsControlHints.SetDescription(action, T("Choose MarkVibe in Windows Default apps"));
         action.Click += (_, _) =>
         {
             try
             {
-                MarkdownFileAssociations.OpenSettings(options);
+                associations.OpenSettings();
             }
             catch (Exception)
             {
@@ -322,78 +352,162 @@ internal static class WindowsPreferencesDialog
             }
         };
         var refresh = new Button { Content = T("Refresh") };
-        WindowsDialogs.SetButtonDescription(refresh, T("Refresh the Markdown file association status."));
-        refresh.Click += (_, _) => status.Text = T(Associations(MarkdownFileAssociations.GetStatus(options)));
-        var actions = new NativeWrapPanel();
+        WindowsControlHints.SetDescription(refresh, T("Refresh the Markdown file association status."));
+        refresh.Click += (_, _) => status.Text = T(Associations(associations.GetStatus()));
+        var actions = new NativeWrapPanel { HorizontalAlignment = HorizontalAlignment.Left };
         actions.Children.Add(action);
         actions.Children.Add(refresh);
         var section = Section(panel, "MARKDOWN FILES");
-        section.Children.Add(status);
-        section.Children.Add(actions);
+        section.Children.Add(WindowsSettingsFormRow.Create(status, actions));
     }
 
     /// <summary>Formats Windows-reported defaults for the two Markdown extensions.</summary>
     private static string Associations(FileAssociationStatus status) =>
-        $".md  {AssociationValue(status.MdDefault)}     .markdown  {AssociationValue(status.MarkdownDefault)}";
+        $"{WindowsSettingsFormRow.Caption(".md")} {AssociationValue(status.MdDefault)}     " +
+        $"{WindowsSettingsFormRow.Caption(".markdown")} {AssociationValue(status.MarkdownDefault)}";
 
     /// <summary>Distinguishes a different default app from an unavailable Windows query.</summary>
     private static string AssociationValue(bool? value) => value == true ? T("MarkVibe") : value == false ? T("Another app") : T("Unavailable");
 
-    /// <summary>Supports both native AI connections with local status and user-initiated tests.</summary>
-    private static Func<Task> AddProviderChoices(Panel panel, Form form, Func<AiConnectionService> connections, bool smoke,
+    /// <summary>Creates provider verification rows and activates a newly verified alternate key during onboarding.</summary>
+    private static (Func<Task> Refresh, Action<bool> RecordOpenAiResult) AddProviderChoices(
+        Panel panel, Form form, AiConnectionService connections, bool smoke,
         CancellationToken lifetime, Action<string?> openAiTest)
     {
-        var users = form.Choice(panel, "AI provider", [new(AiProviders.ApiKey, "OpenAI API key"), new(AiProviders.CodexCli, "Codex CLI")],
-            value => value.AiProvider, (value, next) => value with { AiProvider = next });
-        var key = new PasswordBox { Header = T("OpenAI API key"), MaxLength = 4096, PasswordRevealMode = PasswordRevealMode.Hidden };
-        var status = Text("", 12);
-        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var testOpenAi = new Button { Content = T("Test OpenAI key"), IsEnabled = !smoke };
-        AutomationProperties.SetAutomationId(testOpenAi, "OpenAiTestButton");
-        WindowsDialogs.SetButtonDescription(testOpenAi, T("Send a short test message to OpenAI."));
-        testOpenAi.Click += (_, _) =>
-        {
-            var candidate = key.Password;
-            key.Password = "";
-            openAiTest(string.IsNullOrWhiteSpace(candidate) ? null : candidate);
-        };
-        var testCodex = new Button { Content = T("Test connection"), IsEnabled = !smoke };
-        WindowsDialogs.SetButtonDescription(testCodex, T("Test the local Codex CLI connection."));
+        Choice[] providerChoices =
+        [
+            new(AiProviders.ApiKey, "OpenAI API key"),
+            new(AiProviders.OpenRouter, "OpenRouter"),
+            new(AiProviders.CodexCli, "Codex CLI")
+        ];
+        var users = form.Choice(panel, "AI provider", providerChoices,
+            value => value.AiProvider, (value, next) => value with { AiProvider = next }, connectionField: true);
+        AutomationProperties.SetAutomationId(users, "AiSettingsProviderSelector");
+        var key = new WindowsApiKeyEditor(T("OpenAI API key"), "AiSettingsOpenAiKey");
+        AddSettingRow(panel, "OpenAI API key", key, connectionField: true);
+
+        var openAiRow = new WindowsConnectionStatusRow(T("Test OpenAI key"), "OpenAiTestButton",
+            T("Send a short test message to OpenAI."), "OpenAiSettingsStatus", actionEnabled: !smoke);
+        var openAiStatus = openAiRow.Status;
+        var testOpenAi = openAiRow.ActionButton;
+        panel.Children.Add(openAiRow);
+        var refreshOpenRouter = AddOpenRouterChoices(panel, connections, smoke, lifetime, () => form.Value.AiProvider,
+            previous => ActivateVerifiedKeyProvider(AiProviders.OpenRouter, previous));
+
+        var codexRow = new WindowsConnectionStatusRow(T("Check connection"), "CodexTestButton",
+            T("Test the local Codex CLI connection."), "CodexSettingsStatus", actionEnabled: !smoke, caption: T("Codex CLI"));
+        var codexStatus = codexRow.Status;
+        var testCodex = codexRow.ActionButton;
+        panel.Children.Add(codexRow);
+
         var generation = 0;
         var activeProvider = form.Value.AiProvider;
         CancellationTokenSource? pending = null;
+        AiConnectionStatus? savedKey = null;
+        var openAiVerified = false;
+        string? selectionBeforeOpenAiVerification = null;
 
-        /// <summary>Refreshes provider status and discards a candidate only when changing providers.</summary>
+        /// <summary>Uses the verified provider if the selected API provider still has no saved key.</summary>
+        void ActivateVerifiedKeyProvider(string verifiedProvider, string selectedBeforeVerification)
+        {
+            if (lifetime.IsCancellationRequested || form.Value.AiProvider != selectedBeforeVerification ||
+                selectedBeforeVerification == verifiedProvider || selectedBeforeVerification == AiProviders.CodexCli ||
+                connections.ApiKeyStatus(selectedBeforeVerification).Configured)
+            {
+                return;
+            }
+            users.SelectedIndex = Array.FindIndex(providerChoices, choice => choice.Id == verifiedProvider);
+        }
+
+        /// <summary>Shows a success mark only for a completed test, never for a locally saved key.</summary>
+        void PresentOpenAiStatus()
+        {
+            if (smoke || savedKey is not { } status)
+            {
+                return;
+            }
+            var verified = openAiVerified && !key.HasInput;
+            openAiRow.ShowVerificationMark(verified);
+            var label = verified ? "Connection succeeded" : status.Configured ? "Key saved"
+                : status.Available ? "Not configured" : "Unavailable";
+            ShowOpenAiCaption(label, verified ? "Connection succeeded" : status.Message);
+            key.ShowSavedKey(status.Configured);
+        }
+
+        /// <summary>Updates the concise OpenAI caption without merging provider help into its accessible name.</summary>
+        void ShowOpenAiCaption(string label, string detail)
+        {
+            WindowsSettingsFormRow.SetCaption(openAiStatus, T(label));
+            var explanation = T(detail);
+            ToolTipService.SetToolTip(openAiStatus, explanation);
+            AutomationProperties.SetHelpText(openAiStatus, explanation);
+        }
+
+        /// <summary>Projects the verification modal's result without starting a second request.</summary>
+        void RecordOpenAiResult(bool verified)
+        {
+            openAiVerified = verified;
+            if (verified && selectionBeforeOpenAiVerification is { } previous)
+            {
+                ActivateVerifiedKeyProvider(AiProviders.ApiKey, previous);
+            }
+            selectionBeforeOpenAiVerification = null;
+            PresentOpenAiStatus();
+        }
+
+        key.CandidateChanged += () =>
+        {
+            if (key.HasInput)
+            {
+                openAiVerified = false;
+            }
+            PresentOpenAiStatus();
+        };
+        testOpenAi.Click += (_, _) =>
+        {
+            var candidate = key.ReadCandidate();
+            selectionBeforeOpenAiVerification = form.Value.AiProvider;
+            key.Clear();
+            openAiTest(candidate);
+        };
+
+        /// <summary>Refreshes local configuration when the page or selected provider changes.</summary>
         async Task RefreshAsync()
         {
             var id = ++generation;
             pending?.Cancel();
             var provider = form.Value.AiProvider;
-            var usingOpenAi = provider == AiProviders.ApiKey;
             if (provider != activeProvider)
             {
                 activeProvider = provider;
-                key.Password = "";
+                key.Clear();
             }
-            key.Visibility = testOpenAi.Visibility = usingOpenAi ? Visibility.Visible : Visibility.Collapsed;
-            testCodex.Visibility = usingOpenAi ? Visibility.Collapsed : Visibility.Visible;
             testCodex.IsEnabled = !smoke;
             if (smoke)
             {
-                status.Text = T("AI connections are unavailable in this application mode.");
+                key.IsEnabled = false;
+                ShowOpenAiCaption("Unavailable", "AI connections are unavailable in this application mode.");
                 return;
             }
             try
             {
                 lifetime.ThrowIfCancellationRequested();
-                var result = usingOpenAi
-                    ? AiConnectionService.OpenAiStatus()
-                    : await connections().StatusAsync(provider, lifetime);
+                savedKey = connections.ApiKeyStatus(AiProviders.ApiKey);
+                testOpenAi.IsEnabled = key.IsEnabled = savedKey.Available;
+                PresentOpenAiStatus();
+                refreshOpenRouter();
+                if (provider != AiProviders.CodexCli)
+                {
+                    codexStatus.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                codexStatus.Visibility = Visibility.Visible;
+                codexStatus.Text = T("Checking status…");
+                var result = await connections.StatusAsync(AiProviders.CodexCli, lifetime);
                 if (id == generation && !lifetime.IsCancellationRequested)
                 {
-                    status.Text = T(result.Message);
+                    codexStatus.Text = T(result.Message);
                     testCodex.IsEnabled = result.Available;
-                    key.IsEnabled = result.Available;
                 }
             }
             catch (OperationCanceledException)
@@ -404,7 +518,16 @@ internal static class WindowsPreferencesDialog
             {
                 if (id == generation && !lifetime.IsCancellationRequested)
                 {
-                    status.Text = T("AI connection status is unavailable.");
+                    if (provider == AiProviders.CodexCli)
+                    {
+                        codexStatus.Visibility = Visibility.Visible;
+                        codexStatus.Text = T("AI connection status is unavailable.");
+                    }
+                    else
+                    {
+                        openAiRow.ShowVerificationMark(false);
+                        ShowOpenAiCaption("Unavailable", "AI connection status is unavailable.");
+                    }
                 }
             }
         }
@@ -414,15 +537,17 @@ internal static class WindowsPreferencesDialog
         {
             var id = ++generation;
             testCodex.IsEnabled = false;
-            status.Text = T("Testing connection…");
+            testOpenAi.IsEnabled = false;
+            codexStatus.Visibility = Visibility.Visible;
+            codexStatus.Text = T("Testing connection…");
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             pending = cancellation;
             try
             {
-                var result = await connections().TestAsync(AiProviders.CodexCli, null, cancellation.Token);
+                var result = await connections.TestAsync(AiProviders.CodexCli, null, cancellation.Token);
                 if (id == generation && !cancellation.IsCancellationRequested)
                 {
-                    status.Text = T(result.Message);
+                    codexStatus.Text = T(result.Message);
                 }
             }
             catch (OperationCanceledException)
@@ -433,7 +558,7 @@ internal static class WindowsPreferencesDialog
             {
                 if (id == generation && !cancellation.IsCancellationRequested)
                 {
-                    status.Text = T("The connection test could not be completed.");
+                    codexStatus.Text = T("The connection test could not be completed.");
                 }
             }
             finally
@@ -445,14 +570,95 @@ internal static class WindowsPreferencesDialog
                 if (id == generation && !cancellation.IsCancellationRequested)
                 {
                     testCodex.IsEnabled = true;
+                    testOpenAi.IsEnabled = savedKey?.Available == true;
                 }
             }
         };
-        panel.Children.Add(key);
-        panel.Children.Add(testOpenAi);
-        panel.Children.Add(testCodex);
-        panel.Children.Add(status);
-        return RefreshAsync;
+        return (RefreshAsync, RecordOpenAiResult);
+    }
+
+    /// <summary>Collects a masked OpenRouter candidate and shows only locally scoped or verified status.</summary>
+    private static Action AddOpenRouterChoices(Panel panel, AiConnectionService connections, bool smoke,
+        CancellationToken lifetime, Func<string> selectedProvider, Action<string> activateVerifiedProvider)
+    {
+        var key = new WindowsApiKeyEditor(T("OpenRouter API key"), "AiSettingsOpenRouterKey") { IsEnabled = !smoke };
+        AddSettingRow(panel, "OpenRouter API key", key, connectionField: true);
+        var row = new WindowsConnectionStatusRow(T("Verify OpenRouter key"), "OpenRouterTestButton",
+            T("Verify the key with OpenRouter."), "OpenRouterSettingsStatus", actionEnabled: !smoke);
+        panel.Children.Add(row);
+        var verifying = false;
+        var verified = false;
+        string? error = null;
+
+        /// <summary>Displays the pending operation, latest verification outcome or current local key state.</summary>
+        void Refresh()
+        {
+            if (lifetime.IsCancellationRequested)
+            {
+                return;
+            }
+            var status = smoke ? null : connections.ApiKeyStatus(AiProviders.OpenRouter);
+            var available = status?.Available == true;
+            var configured = status?.Configured == true;
+            var label = verifying ? "Testing connection…" : error ?? (verified ? "Connection succeeded"
+                : configured ? "Key saved" : available ? "Not configured" : "Unavailable");
+            WindowsSettingsFormRow.SetCaption(row.Status, T(label));
+            var detail = T(verified || verifying || error != null ? label : status?.Message
+                ?? "AI connections are unavailable in this application mode.");
+            ToolTipService.SetToolTip(row.Status, detail);
+            AutomationProperties.SetHelpText(row.Status, detail);
+            row.ShowVerificationMark(verified);
+            key.ShowSavedKey(configured);
+            key.IsEnabled = row.ActionButton.IsEnabled = available && !verifying;
+        }
+
+        key.CandidateChanged += () =>
+        {
+            if (key.HasInput)
+            {
+                verified = false;
+                error = null;
+                Refresh();
+            }
+        };
+        row.ActionButton.Click += async (_, _) =>
+        {
+            if (verifying || lifetime.IsCancellationRequested)
+            {
+                return;
+            }
+            var candidate = key.ReadCandidate();
+            var previousProvider = selectedProvider();
+            key.Clear();
+            verified = false;
+            error = null;
+            verifying = true;
+            Refresh();
+            try
+            {
+                var result = await connections.TestAsync(AiProviders.OpenRouter, candidate, lifetime);
+                verified = result.Passed;
+                error = result.Passed ? null : result.Message;
+                if (result.Passed)
+                {
+                    activateVerifiedProvider(previousProvider);
+                }
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                // Closing Settings ends this explicit verification.
+            }
+            catch (Exception)
+            {
+                error = "The connection test could not be completed.";
+            }
+            finally
+            {
+                verifying = false;
+                Refresh();
+            }
+        };
+        return Refresh;
     }
 
     /// <summary>Creates the native dialog with its standard close action.</summary>
@@ -472,8 +678,10 @@ internal static class WindowsPreferencesDialog
     /// <summary>Adds a flat settings section without a nested scroll surface.</summary>
     private static StackPanel Section(Panel parent, string title)
     {
-        var section = new StackPanel { Spacing = 10 };
-        section.Children.Add(Heading(title));
+        var section = new StackPanel();
+        var heading = Heading(title);
+        heading.Margin = new Thickness(0, 0, 0, 6);
+        section.Children.Add(heading);
         parent.Children.Add(section);
         return section;
     }
@@ -481,8 +689,7 @@ internal static class WindowsPreferencesDialog
     /// <summary>Marks the section label as a heading for assistive technology.</summary>
     private static TextBlock Heading(string title)
     {
-        var heading = Text(title, 16);
-        heading.FontWeight = FontWeights.Medium;
+        var heading = Text(title, "FormSectionHeadingStyle");
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         return heading;
     }
@@ -504,10 +711,21 @@ internal static class WindowsPreferencesDialog
     private static IEnumerable<Choice> ThemeChoices(IEnumerable<ReaderThemeChoice> themes) => themes.Select(theme => new Choice(theme.Id, theme.Label));
 
     /// <summary>Builds a translated caption or live status with visible wrapping.</summary>
-    private static TextBlock Text(string value, double size) => new()
+    private static TextBlock Text(string value, string style = "FormWrappingTextStyle") => new()
     {
-        Text = T(value), FontSize = size, FontWeight = FontWeights.Normal, TextWrapping = TextWrapping.Wrap
+        Text = T(value), Style = (Style)Application.Current.Resources[style]
     };
+
+    /// <summary>Places a label and its native setting on a single divided row without nesting a scroll area.</summary>
+    private static Border AddSettingRow(Panel panel, string label, FrameworkElement control, bool connectionField = false)
+    {
+        var caption = Text(label);
+        WindowsSettingsFormRow.SetCaption(caption, caption.Text);
+        AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
+        var row = WindowsSettingsFormRow.Create(caption, control, compact: connectionField);
+        panel.Children.Add(row);
+        return row;
+    }
 
     /// <summary>Projects one ephemeral dialog draft and delegates serialized persistence to the owning model.</summary>
     private sealed class Form(Preferences current, Func<Preferences, Task> apply, CancellationToken lifetime)
@@ -516,22 +734,32 @@ internal static class WindowsPreferencesDialog
         private bool _updating;
 
         public Preferences Value { get; private set; } = current;
-        public TextBlock Status { get; } = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        public TextBlock Status { get; } = new()
+        {
+            Style = (Style)Application.Current.Resources["FormWrappingNoteStyle"],
+            Visibility = Visibility.Collapsed
+        };
         public Task Saved { get; private set; } = Task.CompletedTask;
         public event Action? Changed;
 
         /// <summary>Builds a labelled selector bound to a managed preference value.</summary>
         public ComboBox Choice(Panel panel, string label, IEnumerable<Choice> choices, Func<Preferences, string> read,
-            Func<Preferences, string, Preferences> replace, bool previewFont = false)
+            Func<Preferences, string, Preferences> replace, bool previewFont = false, bool previewPalette = false,
+            bool connectionField = false)
         {
             var options = choices.ToArray();
-            var control = new ComboBox { Header = Text(label, 14), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var control = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(control, T(label));
             if (previewFont)
             {
                 control.ItemTemplate = (DataTemplate)Application.Current.Resources["FontPreviewTemplate"];
                 control.ItemsSource = options.Select(option => new FontPreview(T(option.Label), option.Id == "system"
                     ? new FontFamily("XamlAutoFontFamily") : new FontFamily(option.Id))).ToArray();
+            }
+            else if (previewPalette)
+            {
+                control.ItemTemplate = (DataTemplate)Application.Current.Resources["MapPalettePreviewTemplate"];
+                SetPalettePreviews(control, options);
             }
             else
             {
@@ -553,31 +781,62 @@ internal static class WindowsPreferencesDialog
                 }
             };
             _setters.Add(Set);
-            panel.Children.Add(control);
+            AddSettingRow(panel, label, control, connectionField);
             return control;
         }
 
-        /// <summary>Builds a native checkbox for a boolean model setting.</summary>
+        /// <summary>Refreshes the swatches for the actual system-resolved light or dark application theme.</summary>
+        private void SetPalettePreviews(ComboBox control, Choice[] options)
+        {
+            ElementTheme? presented = null;
+
+            /// <summary>Recreates theme-specific brushes while retaining the palette selection without writing it.</summary>
+            void Apply(FrameworkElement sender, object args)
+            {
+                var theme = sender.ActualTheme;
+                if (presented == theme)
+                {
+                    return;
+                }
+                presented = theme;
+                var selected = control.SelectedIndex;
+                var updating = _updating;
+                _updating = true;
+                try
+                {
+                    control.ItemsSource = options.Select(option => new MapPalettePreview(T(option.Label),
+                        WindowsMapPalette.Resolve(option.Id, dark: theme == ElementTheme.Dark))).ToArray();
+                    control.SelectedIndex = selected;
+                }
+                finally
+                {
+                    _updating = updating;
+                }
+            }
+
+            Apply(control, EventArgs.Empty);
+            control.ActualThemeChanged += Apply;
+        }
+
+        /// <summary>Builds a native toggle for a boolean model setting.</summary>
         public void Check(Panel panel, string label, Func<Preferences, bool> read, Func<Preferences, bool, Preferences> replace,
             string? description = null)
         {
-            var control = new CheckBox { Content = T(label), IsChecked = read(Value) };
+            var control = new ToggleSwitch
+            {
+                IsOn = read(Value), OnContent = "", OffContent = "", MinWidth = 0,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            AutomationProperties.SetName(control, T(label));
             if (description != null)
             {
-                var caption = new StackPanel { Spacing = 3 };
-                caption.Children.Add(Text(label, 14));
-                var detail = Text(description, 12);
-                detail.Style = (Style)Application.Current.Resources["SettingsDescriptionStyle"];
-                caption.Children.Add(detail);
-                control.Content = caption;
-                control.HorizontalAlignment = HorizontalAlignment.Stretch;
-                AutomationProperties.SetName(control, T(label));
-                AutomationProperties.SetHelpText(control, detail.Text);
+                var detail = T(description);
+                ToolTipService.SetToolTip(control, detail);
+                AutomationProperties.SetHelpText(control, detail);
             }
-            control.Checked += (_, _) => Change(replace(Value, true));
-            control.Unchecked += (_, _) => Change(replace(Value, false));
-            _setters.Add(value => control.IsChecked = read(value));
-            panel.Children.Add(control);
+            control.Toggled += (_, _) => Change(replace(Value, control.IsOn));
+            _setters.Add(value => control.IsOn = read(value));
+            AddSettingRow(panel, label, control);
         }
 
         /// <summary>Restores the single managed default snapshot and refreshes its control projections.</summary>

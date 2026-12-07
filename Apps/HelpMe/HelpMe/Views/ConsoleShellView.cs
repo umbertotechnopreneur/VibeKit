@@ -40,8 +40,14 @@ public interface IConsoleShellView
     /// <summary>Applies terminal compatibility preferences for the current invocation.</summary>
     void Configure(ConsoleRenderOptions options);
 
+    /// <summary>Applies the saved font preference to the current terminal session.</summary>
+    void ApplyNerdFontPreference(bool enabled);
+
     /// <summary>Draws a compact product and invocation header while preserving prior terminal output.</summary>
     void RenderHeader(string command, AppSettings? settings, bool hasApiKey);
+
+    /// <summary>Updates the status consumed by inline menus and editors without writing to the terminal.</summary>
+    void UpdatePromptStatus(ShellRuntimeStatus status);
 
     /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
     void RenderRuntimeStatus(ShellRuntimeStatus status);
@@ -116,7 +122,7 @@ public sealed class ConsoleShellView : IConsoleShellView
 
     #region Properties
 
-    public ConsoleRenderOptions Options { get; private set; } = new(false, false);
+    public ConsoleRenderOptions Options => TerminalSession.For(_console).Options;
 
     #endregion
 
@@ -125,8 +131,14 @@ public sealed class ConsoleShellView : IConsoleShellView
     /// <summary>Applies terminal compatibility preferences for the current invocation.</summary>
     public void Configure(ConsoleRenderOptions options)
     {
-        Options = options;
         TerminalSession.For(_console).Reset(options);
+    }
+
+    /// <summary>Applies the platform icons without interrupting the current conversation.</summary>
+    public void ApplyNerdFontPreference(bool enabled)
+    {
+        var session = TerminalSession.For(_console);
+        session.Options = session.Options with { NerdFont = enabled || Environment.GetEnvironmentVariable("HELPME_NERD_FONT") == "1" };
     }
 
     /// <summary>Draws a compact product and invocation header while preserving prior terminal output.</summary>
@@ -144,9 +156,10 @@ public sealed class ConsoleShellView : IConsoleShellView
     private void RenderOpeningBanner()
     {
         var icon = TerminalTheme.IconPrefix(Options, "✦", "*");
-        var title = $"{icon}[#F5F5F5]P R O M P T M E[/][white] U P[/]";
+        const string name = "HelpMe";
+        var title = $"{icon}[bold {TerminalTheme.Accent}]{name}[/]";
         var width = Math.Max(1, (int)Math.Floor(_console.Profile.Width * 0.8d));
-        var dividerWidth = Math.Max(1, width - (icon.Length + "P R O M P T M E U P".Length) - 1);
+        var dividerWidth = Math.Max(1, width - TerminalText.Width(icon + name) - 1);
 
         _console.WriteLine();
         _console.MarkupLine($"{title} {ThemeSeparator.Markup(dividerWidth)}");
@@ -167,11 +180,35 @@ public sealed class ConsoleShellView : IConsoleShellView
 
     #region Methods
 
-    /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
-    public void RenderRuntimeStatus(ShellRuntimeStatus status)
+    /// <summary>Retains the active turn context for subsequent input and command choices.</summary>
+    public void UpdatePromptStatus(ShellRuntimeStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
         TerminalSession.For(_console).LastStatus = status;
+    }
+
+    /// <summary>Draws one responsive turn snapshot after a request or on explicit status demand.</summary>
+    public void RenderRuntimeStatus(ShellRuntimeStatus status)
+    {
+        UpdatePromptStatus(status);
+        if (status.FinalCommands is { } commands)
+        {
+            var summary = commands.Executed == 0 && commands.Cancelled == 0
+                ? _text.Text("Chat.NoCommands")
+                : _text.Text("Shell.FinalCommands", commands.Executed, commands.Cancelled);
+            var line = new Paragraph();
+            line.Append(summary, Style.Parse(TerminalTheme.Primary));
+            if (status.RunningCostUsd > 0m || !status.SessionCostKnown)
+            {
+                var cost = status.SessionCostKnown
+                    ? status.RunningCostUsd.ToString("0.00####", _text.Culture) + " USD"
+                    : _text.Text("Costs.Unavailable");
+                line.Append(" · " + _text.Text("Shell.FinalCost", cost), Style.Parse(TerminalTheme.Muted));
+            }
+            ConversationText.Write(_console, line);
+            return;
+        }
+
         var turnCost = status.HasTurnCost
             ? status.TurnCostUsd.HasValue ? FormatCost(status.TurnCostUsd.Value) : _text.Text("Costs.Unavailable")
             : status.PromptCostUsd.HasValue || status.ResponseCostUsd.HasValue
@@ -201,9 +238,7 @@ public sealed class ConsoleShellView : IConsoleShellView
             metrics.Add(TerminalTheme.CompactMetric(_text.Text("Shell.SessionOutput"), FormatTokens(status.SessionOutputTokens), TerminalTheme.Info));
         }
 
-        var pairs = _console.Profile.Width >= 72 ? 2 : 1;
-        var labelWidth = metrics.Where((_, index) => index % pairs == 0)
-            .Select(metric => new Segment(metric.Label + ":").CellCount())
+        var labelWidth = metrics.Select(metric => new Segment(metric.Label + ":").CellCount())
             .Append(new Segment(_text.Text("Shell.ContextBudget") + ":").CellCount()).Max();
 
         RenderSessionSnapshot(
@@ -254,7 +289,6 @@ public sealed class ConsoleShellView : IConsoleShellView
                 .Columns(
                     new TaskDescriptionColumn(),
                     new SpinnerColumn(),
-                    new ProgressBarColumn { Width = 16 },
                     new ElapsedTimeColumn())
                 .StartAsync(async context =>
                 {
@@ -426,9 +460,9 @@ public sealed class ConsoleShellView : IConsoleShellView
         var details = TerminalTheme.PairGrid(
         [
             TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "◆", "*")}{_text.Text("Shell.Application")}", $"v{buildInformation.Version}", TerminalTheme.Accent),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚙", "~")}{_text.Text("Shell.Runtime")}", $".NET {runtimeVersion}", TerminalTheme.Info),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🖥", "OS")}{_text.Text("Shell.Platform")}", runtimeIdentifier),
-            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚖", "=")}{_text.Text("About.License")}", "MIT", TerminalTheme.Success)
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🔧", "~")}{_text.Text("Shell.Runtime")}", $".NET {runtimeVersion}", TerminalTheme.Info),
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "💻", "OS")}{_text.Text("Shell.Platform")}", runtimeIdentifier),
+            TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "📜", "=")}{_text.Text("About.License")}", "MIT", TerminalTheme.Success)
         ], preferredPairs: 2, width: _console.Profile.Width);
         var buildDetails = TerminalTheme.PairGrid(
         [
@@ -481,7 +515,7 @@ public sealed class ConsoleShellView : IConsoleShellView
                 [
                     TerminalTheme.CompactMetric(TerminalTheme.IconPrefix(Options, "🌐", "@") + _text.Text("Status.Language"), settings.Language.ToUpperInvariant(), TerminalTheme.Accent),
                     TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🧠", "AI")}{_text.Text("Status.Model")}", settings.Model),
-                    TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "⚙️", "~")}{_text.Text($"Shell.Thinking")}", _text.Text($"Reasoning.{settings.ReasoningEffort}"), TerminalTheme.Info),
+                    TerminalTheme.CompactMetric($"{TerminalTheme.IconPrefix(Options, "🔧", "~")}{_text.Text("Shell.Thinking")}", _text.Text($"Reasoning.{settings.ReasoningEffort}"), TerminalTheme.Info),
                     TerminalTheme.CompactMetric($"{stateIcon}\u00A0AI", state, stateColor)
                 ],
                 preferredPairs: 3,
@@ -517,7 +551,7 @@ public sealed class ConsoleShellView : IConsoleShellView
         var width = Math.Max(1, _console.Profile.Width);
         var labelText = _text.Text("Shell.ContextBudget") + ":";
 
-        labelText = new string(' ', Math.Max(0, Math.Min(firstLabelWidth, width) - new Segment(labelText).CellCount())) + labelText;
+        labelText = TerminalText.PadLeft(labelText, Math.Min(firstLabelWidth, width));
         var valueText = FormatContextUsage(status.ActiveContextTokens, status.ContextBudgetTokens);
         var label = new Text(labelText, Style.Parse(TerminalTheme.Muted));
         var value = new Text(valueText, Style.Parse($"bold {TerminalTheme.Info}"));

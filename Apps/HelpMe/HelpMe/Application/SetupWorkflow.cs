@@ -93,6 +93,7 @@ public sealed class SetupWorkflow(
             var selectedTheme = themes?.Resolve(submission.Settings.Theme);
             var secretGuidance = new List<string>();
             await SaveSubmissionAsync(submission, secretGuidance, cancellationToken).ConfigureAwait(false);
+            shell.ApplyNerdFontPreference(submission.Settings.UseNerdFontIcons);
 
             if (selectedTheme is not null)
             {

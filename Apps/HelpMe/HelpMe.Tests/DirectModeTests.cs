@@ -21,6 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
+using HelpMe.Services.Sqlite;
 using HelpMe.Services.OpenAi;
 using HelpMe.Views;
 
@@ -74,7 +75,7 @@ public sealed class DirectModeTests
         await fixture.ScalarAsync("ALTER TABLE app_settings DROP COLUMN direct_mode_enabled; PRAGMA user_version = 4;");
         await fixture.Database.InitializeAsync(default);
         Assert.Equal(original, await fixture.Database.LoadSettingsAsync(default));
-        Assert.Equal(9L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Persists the default-off session-summary preference and adds it safely to a version-five database.</summary>
@@ -91,7 +92,7 @@ public sealed class DirectModeTests
         await fixture.Database.InitializeAsync(default);
 
         Assert.Equal(original, await fixture.Database.LoadSettingsAsync(default));
-        Assert.Equal(9L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Retains an explicitly enabled during-work summary preference across database reinitialization.</summary>
@@ -130,7 +131,7 @@ public sealed class DirectModeTests
         Assert.Equal(original.Theme, migrated.Theme);
         Assert.Equal(original.ShowSessionSummaryDuringWork, migrated.ShowSessionSummaryDuringWork);
         Assert.True(Enum.IsDefined<ScriptLanguage>(migrated.ScriptLanguage));
-        Assert.Equal(9L, await fixture.ScalarAsync("PRAGMA user_version;"));
+        Assert.Equal((long)SqliteSchema.Version, await fixture.ScalarAsync("PRAGMA user_version;"));
     }
 
     /// <summary>Prevents countdown and execution for vetoed or incomplete reviews, including inconsistent score and severity.</summary>
@@ -158,8 +159,9 @@ public sealed class DirectModeTests
         var workflow = CreateWorkflow(new(15, CommandRiskLevel.Low, "Read-only", true, null), calls);
         var followUp = await workflow.RunAsync("direct-test", "Get-Location", AppSettings.Default, default, CommandExecutionMode.Direct);
         Assert.NotNull(followUp);
-        Assert.Contains("Analyze this result", followUp);
-        Assert.DoesNotContain("synthetic-secret", followUp);
+        Assert.Contains("Analyze this result", followUp.Text);
+        Assert.DoesNotContain("synthetic-secret", followUp.Text);
+        Assert.DoesNotContain("synthetic-secret", followUp.Result.StandardOutput);
         Assert.Equal(new[] { "risk:True", "command_preview", "preview", "authorize:Direct", "approved", "execute", "result", "command_output" }, calls);
     }
 
@@ -197,7 +199,7 @@ public sealed class DirectModeTests
     [InlineData(10, "unexpected")]
     public void RiskParser_InvalidContract_Fails(int score, string level) =>
         Assert.Throws<OpenAiRequestException>(() => OpenAiResponseParser.ParseRiskAssessment(
-            $$"""{"score":{{score}},"level":"{{level}}","description_markdown":"Review"}"""));
+            $$"""{"score":{{score}},"level":"{{level}}","description_markdown":"Review","explanation_markdown":"Describes the command options."}"""));
 
     /// <summary>Shows the context override exactly at eighty percent and never for an unavailable budget.</summary>
     [Theory]
@@ -230,7 +232,10 @@ public sealed class DirectModeTests
         {
             calls.Add("execute");
             var approvedCommand = (ApprovedCommand)args[0]!;
-            var result = new CommandExecutionResult(approvedCommand.Text, 0, "password=synthetic-secret", "", false, false, 1);
+            var result = new CommandExecutionResult(approvedCommand.Text, 0, "password=synthetic-secret", "", false, false, 1)
+            {
+                Shell = approvedCommand.Shell
+            };
 
             return Task.FromResult(result);
         });
@@ -254,7 +259,7 @@ public sealed class DirectModeTests
             {
                 calls.Add($"authorize:{args[0]}");
                 onApproval?.Invoke();
-                return Task.FromResult(true);
+                return Task.FromResult(new CommandReviewDecision(CommandReviewAction.Execute));
             }
 
             calls.Add(method.Name == "RenderPreview" ? "preview" : "result");

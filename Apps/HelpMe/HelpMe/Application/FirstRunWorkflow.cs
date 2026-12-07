@@ -34,7 +34,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
     #region Methods
 
     /// <summary>Completes three guided steps without opening the general settings screen.</summary>
-    public async Task<int> RunAsync(AppSettings current, CancellationToken ct)
+    public async Task<bool> RunAsync(AppSettings current, bool openHome, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(current);
         logger.LogInformation("Onboarding started. Language={Language}, ProtectedStorage={ProtectedStorage}", current.Language, OperatingSystem.IsWindows());
@@ -42,7 +42,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
 
         if (!result.Completed)
         {
-            return 0;
+            return false;
         }
 
         if (desktop.IsAvailable && await view.ChooseDesktopAsync(ct).ConfigureAwait(false))
@@ -66,12 +66,12 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
         view.RenderReady(result.Name, guide.DocumentPath);
         logger.LogInformation("Onboarding completed.");
 
-        if (await view.ChooseGuideAsync(ct).ConfigureAwait(false))
+        if (await view.ChooseGuideAsync(openHome, ct).ConfigureAwait(false))
         {
             guide.Open();
         }
 
-        return 0;
+        return true;
     }
 
     #endregion
@@ -134,7 +134,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
                 throw new InvalidOperationException(text.Text("Lab.Invalid"));
             }
 
-            var selection = await view.ReadPreferencesAsync(current.PreferredName, overview, ct).ConfigureAwait(false);
+            var selection = await view.ReadPreferencesAsync(current.PreferredName, current.AssistantName, overview, ct).ConfigureAwait(false);
             logger.LogInformation("Onboarding step answered. Step=3, Action={Action}", selection.Action);
 
             if (selection.Action == FirstRunAction.Exit) { return new(false, current.PreferredName); }
@@ -161,6 +161,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
             current = current with
             {
                 PreferredName = selection.Value.Name,
+                AssistantName = selection.Value.AssistantName,
                 SetupCompleted = true,
                 AiEnabled = true,
                 DirectModeEnabled = !selection.Value.ConfirmCommands,

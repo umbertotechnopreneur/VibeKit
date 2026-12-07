@@ -86,7 +86,7 @@ public sealed record SetupSubmission(
 }
 
 /// <summary>Controls animation, emoji, and footer rendering for a terminal session.</summary>
-public sealed record ConsoleRenderOptions(bool NoAnimation, bool NoEmoji, bool SuppressFooter = false);
+public sealed record ConsoleRenderOptions(bool NoAnimation, bool NoEmoji, bool SuppressFooter = false, bool NerdFont = false);
 
 /// <summary>Identifies the interactive workflow without coupling session metrics to localized labels.</summary>
 public enum ConversationDisplayMode { Chat, Plan, Script, Diagnose, Explain }
@@ -111,6 +111,12 @@ public sealed record ShellRuntimeStatus(
     #region Properties
 
     public long? ActiveContextTokens { get; init; }
+
+    public CommandShell ActiveShell { get; init; }
+    public string? WorkingDirectory { get; init; }
+    public CommandExecutionMode ExecutionMode { get; init; }
+
+    public string? Goal { get; init; }
 
     public ConversationDisplayMode? ConversationMode { get; init; }
 
@@ -144,6 +150,8 @@ public sealed record ShellRuntimeStatus(
 
     public bool HasSessionUsage { get; init; }
 
+    public SessionCommandCounts? FinalCommands { get; init; }
+
     #endregion
 
     #region Methods
@@ -162,7 +170,8 @@ public sealed record ShellRuntimeStatus(
         settings is null ? 0 : AiModelCatalog.Resolve(settings.Model).ContextWindowTokens,
         true,
         0,
-        0);
+        0)
+    { ActiveShell = settings?.CommandShell ?? CommandShell.Auto };
 
     #endregion
 }
@@ -171,8 +180,8 @@ public sealed record ShellRuntimeStatus(
 public enum CommandSuggestionAction
 {
     DoNotExecute,
-    StartChat,
     SelectCommand,
+    Copy,
     CopyAndExit
 }
 

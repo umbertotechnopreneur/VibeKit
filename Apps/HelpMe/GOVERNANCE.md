@@ -1,3 +1,7 @@
+> **File name** · `GOVERNANCE.md`
+> **Full path** · `E:\vibekit\Apps\HelpMe\GOVERNANCE.md`
+> **Path relative to repository root** · `Apps/HelpMe/GOVERNANCE.md`
+
 # How HelpMe is run
 
 I'm [Umberto Giacobbi](https://github.com/umbertotechnopreneur), the maintainer of HelpMe. I built it over a weekend and kept using it for daily terminal work. A few contributors help with the project.
@@ -12,7 +16,7 @@ There's currently one maintainer with write access. Pull requests and automated 
 
 When a second maintainer joins, require one approval, code-owner review, and approval after the last push.
 
-Use English for repository writing. Runtime UI and prompt translations retain all six supported languages. The same contributor rules are maintained in [AGENTS.md](AGENTS.md) and [.github/copilot-instructions.md](.github/copilot-instructions.md).
+Use English for repository writing. Runtime UI and prompt translations retain all six supported languages. The contributor rules are maintained in [AGENTS.md](AGENTS.md).
 
 ## Releases and security
 
@@ -25,3 +29,7 @@ Please [report security problems privately](SECURITY.md). Use [VibeKit issues](h
 You keep the copyright to your contributions and share them under the project's [MIT License](LICENSE). If you add someone else's work, include its source and license. Work made with AI tools gets the same review as everything else. You remain responsible for its accuracy, permissions, and credits.
 
 Linking to another project doesn't mean its creators endorse HelpMe. Everyone taking part should follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+> **File name** · `GOVERNANCE.md`
+> **Full path** · `E:\vibekit\Apps\HelpMe\GOVERNANCE.md`
+> **Path relative to repository root** · `Apps/HelpMe/GOVERNANCE.md`

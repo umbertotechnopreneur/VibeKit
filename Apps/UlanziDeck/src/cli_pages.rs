@@ -22,18 +22,157 @@
 //! Width and color helpers adapt output to the attached console. This module displays
 //! information only; command execution, setup persistence and device access live elsewhere.
 
+use anyhow::{Context, Result};
+use flate2::read::GzDecoder;
 use image::imageops::FilterType;
-use std::io::{self, IsTerminal};
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{self, Command, Stdio};
 
 const LOGO: &[u8] = include_bytes!("../assets/brand/vibeware-logo.png");
 const NAME: &str = "ULANZI DECK";
 const LOGO_COLUMNS: usize = 20;
+const LENNA_SIDE: usize = 78;
+const LENNA_RGB_BYTES: usize = LENNA_SIDE * LENNA_SIDE * 3;
+const LENNA_ARCHIVE_BYTES: usize = 17298;
+const LENNA_SOURCE: &str = "https://raw.githubusercontent.com/umbertotechnopreneur/HelpMe/529948d120bebe5ef8b0810fbce7242f275ac4a4/assets/lenna.rgb.gz";
 
 /// Honor redirected output and terminal color preferences before emitting ANSI codes.
 fn color_enabled() -> bool {
     io::stdout().is_terminal()
         && std::env::var_os("NO_COLOR").is_none()
         && std::env::var("TERM").map_or(true, |term| term != "dumb")
+}
+
+/// Resolve the shared VibeKit cache path for this user.
+fn lenna_cache_path() -> Result<PathBuf> {
+    let local_data = if cfg!(windows) {
+        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| env::home_dir().map(|path| path.join(".local/share")))
+    };
+    Ok(local_data
+        .context("No local data directory. Set VIBEKIT_LENNA_FILE.")?
+        .join("VibeKit/lenna.rgb"))
+}
+
+/// Read exactly one bounded RGB portrait from disk.
+fn read_lenna(path: &Path) -> Result<Vec<u8>> {
+    let mut pixels = Vec::with_capacity(LENNA_RGB_BYTES + 1);
+    File::open(path)
+        .with_context(|| format!("Could not read the local Lenna image from '{}'.", path.display()))?
+        .take((LENNA_RGB_BYTES + 1) as u64)
+        .read_to_end(&mut pixels)?;
+    anyhow::ensure!(
+        pixels.len() == LENNA_RGB_BYTES,
+        "The local Lenna image must be 78 × 78 raw RGB pixels."
+    );
+    Ok(pixels)
+}
+
+/// Retrieve the pinned HelpMe image with the platform curl and decode the bounded gzip stream.
+fn download_lenna() -> Result<Vec<u8>> {
+    let curl = if cfg!(windows) {
+        env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .context("Windows system directory is unavailable.")?
+            .join("System32/curl.exe")
+    } else {
+        PathBuf::from("/usr/bin/curl")
+    };
+    let mut download = Command::new(curl)
+        .args(["--disable", "--fail", "--silent", "--proto", "=https", "--max-time", "12"])
+        .args(["--max-filesize", &LENNA_ARCHIVE_BYTES.to_string(), LENNA_SOURCE])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("The first --lenna use requires curl and internet access.")?;
+    let mut compressed = Vec::with_capacity(LENNA_ARCHIVE_BYTES + 1);
+    let read = download.stdout.take().expect("the download has piped stdout")
+        .take((LENNA_ARCHIVE_BYTES + 1) as u64)
+        .read_to_end(&mut compressed);
+    if read.is_err() || compressed.len() > LENNA_ARCHIVE_BYTES {
+        let _ = download.kill();
+    }
+    let status = download.wait()?;
+    read?;
+    anyhow::ensure!(status.success() && compressed.len() == LENNA_ARCHIVE_BYTES,
+        "Could not download Lenna from GitHub. Check your internet connection and try --lenna again.");
+
+    let mut pixels = Vec::with_capacity(LENNA_RGB_BYTES + 1);
+    GzDecoder::new(compressed.as_slice())
+        .take((LENNA_RGB_BYTES + 1) as u64)
+        .read_to_end(&mut pixels)?;
+    anyhow::ensure!(pixels.len() == LENNA_RGB_BYTES, "The decoded Lenna image has the wrong size.");
+    Ok(pixels)
+}
+
+/// Save a complete cache entry atomically. A read-only home still permits display this time.
+fn save_lenna_cache(path: &Path, pixels: &[u8]) -> io::Result<()> {
+    let parent = path.parent().expect("the Lenna cache includes a parent directory");
+    fs::create_dir_all(parent)?;
+    let temporary = path.with_extension(format!("{}.tmp", process::id()));
+    let mut file = OpenOptions::new().create_new(true).write(true).open(&temporary)?;
+    let written = file.write_all(pixels);
+    drop(file);
+    let saved = written.and_then(|()| fs::rename(&temporary, path));
+    if saved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    saved
+}
+
+/// Print the calibration portrait with truecolor cells or ASCII luminance.
+pub fn print_lenna() -> Result<()> {
+    const COLUMNS: usize = 39;
+    const ROWS: usize = 20;
+    const SHADES: &[u8] = b" .:-=+*#%@";
+
+    let pixels = if let Some(path) = env::var_os("VIBEKIT_LENNA_FILE").filter(|path| !path.is_empty()) {
+        read_lenna(Path::new(&path))?
+    } else {
+        let path = lenna_cache_path()?;
+        match read_lenna(&path) {
+            Ok(pixels) => pixels,
+            Err(_) => {
+                let pixels = download_lenna()?;
+                let _ = save_lenna_cache(&path, &pixels);
+                pixels
+            }
+        }
+    };
+
+    let color = color_enabled();
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    writeln!(output, "Lenna")?;
+    for y in 0..ROWS {
+        let source_y = (2 * y + 1) * LENNA_SIDE / (2 * ROWS);
+        for x in 0..COLUMNS {
+            let source_x = (2 * x + 1) * LENNA_SIDE / (2 * COLUMNS);
+            let offset = (source_y * LENNA_SIDE + source_x) * 3;
+            let red = usize::from(pixels[offset]);
+            let green = usize::from(pixels[offset + 1]);
+            let blue = usize::from(pixels[offset + 2]);
+            if color {
+                write!(output, "\x1b[48;2;{red};{green};{blue}m ")?;
+            } else {
+                let shade = (red * 299 + green * 587 + blue * 114) * (SHADES.len() - 1) / 255_000;
+                output.write_all(&[SHADES[shade]])?;
+            }
+        }
+        if color {
+            output.write_all(b"\x1b[0m")?;
+        }
+        writeln!(output)?;
+    }
+    output.flush()?;
+    Ok(())
 }
 
 /// Return seven bitmap rows for a supported banner `letter`; unknown letters are blank.

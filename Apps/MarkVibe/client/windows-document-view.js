@@ -7,10 +7,13 @@
 
 import { findDocument } from "./document-find.js";
 import { observeDocumentSelection } from "./document-selection.js";
+import { DocumentZoom } from "./document-zoom.js";
+import { ViewerZoomToolbar } from "./viewer-zoom-toolbar.js";
 import { fileContextTarget, fileSelection } from "./file-context.js";
 import { setLanguage } from "./i18n.js";
 import { MarkdownHost } from "./markdown.js";
 import { checkCancelled, nextFrame, WorkspaceError } from "./path.js";
+import { applyRendererTheme } from "./renderer-theme.js";
 import { loadReaderThemeAssets } from "./themes.js";
 import { registerNativeWorkspace, releaseWorkspace } from "./workspaces.js";
 
@@ -34,6 +37,49 @@ let synchronizing = false;
 let positionTimer;
 let appearanceRevision = 0;
 const forcedColors = matchMedia("(forced-colors: active)");
+const documentZoom = new DocumentZoom(visibleHost, presentViewerZoom, preserveZoomPosition);
+const viewerZoom = new ViewerZoomToolbar(action => {
+  if (rendered && !activeRender) documentZoom.command({ action });
+}, true, action => {
+  if (rendered?.readerToolbar && !activeRender && zoomHost === reader) {
+    emit({ type: "reader-action", view: "read", action });
+  }
+});
+const zoomLayout = new ResizeObserver(syncZoomInset);
+let zoomHost;
+
+/** Put the single unscaled toolbar above the active pane's scroller, in the same Chromium compositor. */
+function presentViewerZoom(state) {
+  const host = visibleHost(state.view);
+  if (!host || !rendered) return;
+  if (host !== zoomHost) {
+    zoomLayout.disconnect();
+    zoomHost = host;
+    host.root.append(viewerZoom.element);
+    zoomLayout.observe(host.container);
+    zoomLayout.observe(viewerZoom.element);
+  }
+  viewerZoom.setReaderActions(host === reader ? rendered.readerToolbar : null);
+  viewerZoom.update(state);
+}
+
+/** Account for responsive wrapping and the actual gap between the glass and the pane's lower edge. */
+function syncZoomInset() {
+  if (!zoomHost || !viewerZoom.element.isConnected) return;
+  const height = zoomHost.container.getBoundingClientRect().bottom - viewerZoom.element.getBoundingClientRect().top;
+  documentZoom.setBottomInset(zoomHost === source ? "source" : "read", Math.ceil(height), !activeRender);
+}
+
+/** Keep glass borders at one device pixel, including when the WebView moves between monitors. */
+function trackGlassBorderScale() {
+  const scale = window.devicePixelRatio || 1;
+  document.documentElement.style.setProperty("--mv-device-pixel", `${1 / scale}px`);
+  // Allow for media-query rounding around fractional display scales.
+  const currentResolution = matchMedia(`(min-resolution: ${scale - 0.005}dppx) and (max-resolution: ${scale + 0.005}dppx)`);
+  currentResolution.addEventListener("change", trackGlassBorderScale, { once: true });
+}
+
+trackGlassBorderScale();
 
 /** Find the resolved opaque surface, including the lightweight source fallback and system contrast colors. */
 function surfaceColor(element) {
@@ -107,6 +153,7 @@ async function applyAppearance({ preferences, layout, dark }, restorePosition = 
   const html = document.documentElement;
   const readerPosition = restorePosition && !readerPane.hidden && reader?.model ? reader.capture() : null;
   html.dataset.theme = theme;
+  applyRendererTheme(html, theme);
   html.dataset.documentStyle = preferences.documentStyle;
   html.dataset.acrylic = preferences.acrylic ? "true" : "false";
   html.style.setProperty("--reading-scale", String(preferences.zoom / 100));
@@ -114,7 +161,7 @@ async function applyAppearance({ preferences, layout, dark }, restorePosition = 
     html.style.removeProperty("--ui-font");
     html.style.removeProperty("--ui-monospace");
   } else {
-    html.style.setProperty("--ui-font", `"${preferences.uiFont}", "Segoe UI", system-ui, sans-serif`);
+    html.style.setProperty("--ui-font", `"${preferences.uiFont}", var(--mv-font, system-ui, sans-serif)`);
     html.style.setProperty("--ui-monospace", `"${preferences.uiFont}"`);
   }
   surface.style.setProperty("--source-width", `${layout.sourceRatio * 100}%`);
@@ -139,9 +186,12 @@ async function applyAppearance({ preferences, layout, dark }, restorePosition = 
       reader.retheme(() => active === rendered);
     }
   }
-  await source?.theme();
-  if (readerPosition && revision === appearanceRevision && active === rendered) {
-    reader.restore(readerPosition);
+  await source?.theme(preferences);
+  if (restorePosition && revision === appearanceRevision && active === rendered) {
+    documentZoom.updateReaderDefault(preferences.zoom);
+    if (readerPosition) {
+      reader.restore(readerPosition);
+    }
   }
 }
 
@@ -186,6 +236,19 @@ function visibleHost(view = focusedView) {
     return source;
   }
   return (!readerPane.hidden && reader) || (!sourcePane.hidden && source) || null;
+}
+
+/** Preserve the active source line while a zoom command reflows either pane. */
+function preserveZoomPosition(host, apply) {
+  const position = host.capture();
+  const previous = synchronizing;
+  synchronizing = true;
+  try {
+    apply();
+    host.restore(position);
+  } finally {
+    synchronizing = previous;
+  }
 }
 
 /** Suppress scroll feedback while transferring one source-backed position to the other pane. */
@@ -245,10 +308,13 @@ async function render(args, signal) {
     throw new WorkspaceError("invalid-view", "Choose an available document view.");
   }
 
-  const { document: model, preferences, layout, anchor, position, deferMedia } = args;
-  const presentation = { view, model, workspace, deferMedia };
+  const { document: model, preferences, layout, anchor, position, deferMedia, compactPreview, readerToolbar } = args;
+  const previous = rendered;
+  const presentation = { view, model, workspace, deferMedia, readerToolbar };
   rendered = presentation;
-  focusedView = view === "source" ? "source" : "read";
+  if (view !== "split") {
+    focusedView = view;
+  }
   readerPane.hidden = view === "source";
   sourcePane.hidden = view === "read";
   surface.dataset.view = view;
@@ -258,6 +324,9 @@ async function render(args, signal) {
     applyAppearance(args, false, signal)
   ]);
   checkCancelled(signal);
+  nextReader?.container.toggleAttribute("data-focus-reader", view === "read" && !deferMedia && !compactPreview);
+  nextReader?.container.toggleAttribute("data-split-reader", view === "split");
+  nextReader?.container.toggleAttribute("data-assistant-preview", compactPreview === true);
   const sourceLine = position?.sourceLine || (nextSource &&
     (model.headings.find(heading => heading.id === anchor)?.line ?? outlineSourceLine(model, anchor)));
   if (nextReader && deferMedia && !previewMedia) {
@@ -284,6 +353,8 @@ async function render(args, signal) {
   }
   await nextFrame();
   checkCancelled(signal);
+  documentZoom.attach(reader?.article && reader, source, preferences.zoom,
+    previous?.workspace.id !== workspace.id || previous?.model.path !== model.path);
   publishReaderMaterial();
   return true;
 }
@@ -292,6 +363,10 @@ async function render(args, signal) {
 function resetView() {
   rendered = undefined;
   clearTimeout(positionTimer);
+  documentZoom.clear();
+  zoomLayout.disconnect();
+  viewerZoom.element.remove();
+  zoomHost = undefined;
   previewMedia?.clear();
   previewMedia = undefined;
   for (const host of mountedHosts()) {
@@ -361,6 +436,7 @@ async function execute(operation, args, controller) {
     case "view.render":
       activeRender?.abort();
       activeRender = controller;
+      documentZoom.suspend();
       try {
         return await render(args, signal);
       } finally {
@@ -437,9 +513,17 @@ function close() {
   sourceAdapter?.disposeSourceModels();
 }
 
-readerPane.addEventListener("focusin", () => { focusedView = "read"; });
+/** Select the renderer receiving zoom commands, even after focus returns to the native control. */
+function selectZoomPane(view) {
+  focusedView = view;
+  documentZoom.publish();
+}
+
+readerPane.addEventListener("focusin", () => selectZoomPane("read"));
+readerPane.addEventListener("pointerdown", () => selectZoomPane("read"));
 forcedColors.addEventListener("change", publishReaderMaterial);
-sourcePane.addEventListener("focusin", () => { focusedView = "source"; });
+sourcePane.addEventListener("focusin", () => selectZoomPane("source"));
+sourcePane.addEventListener("pointerdown", () => selectZoomPane("source"));
 window.addEventListener("keydown", event => {
   if (!rendered?.deferMedia || event.defaultPrevented) {
     return;

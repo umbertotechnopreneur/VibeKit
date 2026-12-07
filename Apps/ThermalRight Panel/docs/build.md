@@ -1,17 +1,19 @@
-# Build Thermalright VibeWare
+> **File name** `build.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\docs\build.md`<br>
+> **Path relative to the VibeKit repository** `Apps/ThermalRight Panel/docs/build.md`
+
+# Build TermalRight VibeWare
 
 In a VibeKit checkout, run the commands below from `Apps/ThermalRight Panel`.
 
-I use the .NET 10 SDK and Python with pip on the packaging PC.
+Use the .NET 10 SDK selected by `global.json` and Python with pip on the packaging PC.
 
 Use `scripts/vibeware.ps1` as the console; Linux can use `scripts/vibeware` to prepare PowerShell too. The
 [script map](../scripts/README.md) lists the build, install, maintenance and tools folders.
 
-Windows builds also need PowerShell 7, Visual Studio's C++ v143 tools for the target architecture, and the Windows SDK. Run `scripts/vibeware.ps1 preflight` to install missing build prerequisites.
+## Windows
 
-`scripts/build/Build-PhotinoNative.ps1` builds the Windows native bridge with owned UTF strings. Preparation checks the pinned Apache-2.0 source archive and SDK packages. The build patches a working copy of those sources and writes the DLL under `artifacts/native/photino-memory/` for MSBuild to copy.
-
-From the repository folder:
+The Windows studio builds as an unpackaged WinUI 3 app. The MSI keeps the existing installer flow and includes the app-local Windows App SDK runtime. The C++ v143 compiler and Windows SDK build the MSI setup actions. Build prerequisites include PowerShell 7 and Visual Studio C++ tools for the target architecture. Use `scripts/vibeware.ps1 preflight-check` to inspect them.
 
 For a local Windows reinstall, run this command from an elevated PowerShell 7
 session. It clears generated output, prepares the imports and builds a fresh Debug
@@ -23,7 +25,7 @@ themes stay in their user folders.
 pwsh -NoProfile -File ./scripts/vibeware.ps1 build -Architecture x64 -PrepareImports
 ```
 
-`-PrepareImports` explicitly stages NuGet, the native bridge inputs, Python and
+`-PrepareImports` explicitly stages NuGet packages, including the WinUI and Windows App SDK dependencies, Python and
 WiX before the build begins. Defender must complete a targeted scan of the new
 archives and extracted inputs without detections. The result stays in memory in
 that PowerShell session. Later phases check the same content and use that result.
@@ -53,17 +55,20 @@ uses the Debug reinstall flow above unless the owner explicitly says otherwise.
 The ZIP is written to `artifacts/packages/ThermalrightVibeWare-win-x64-preview.zip`. Each
 build first uses a unique ignored staging folder, so packaging does not overwrite
 or stop a portable copy that is currently running. Use `-Architecture ARM64` for
-that architecture; my local package check covered x64.
+that architecture.
 
-Packaging includes an isolated Python runtime and the pinned theme dependencies. The Windows ZIP and MSI use the shared Microsoft .NET Runtime 10 for x64 or ARM64. Use the package directly if the matching runtime is already installed. Otherwise, install the matching .NET Runtime separately. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+Packaging includes an isolated Python runtime and the pinned theme dependencies. The Windows ZIP and MSI include the WinUI 3 resources and app-local Windows App SDK runtime. The studio and engine are framework-dependent and use the shared Microsoft .NET Runtime 10 for x64 or ARM64. Use the package directly if the matching runtime is already installed. Otherwise, install the matching .NET Runtime separately. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+
+The unpackaged Windows studio also requires the Microsoft Visual C++ v14 Redistributable for the target architecture. [Microsoft Visual C++ downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
 
 The CLI output contains its own `themes`, `theme-runtime` and `plugins` folders, in local builds too. The engine never searches parent folders for bundled code. In a ZIP these folders live under `engine/`.
 
 Tests and hardware trials need the owner's approval before each run. Read [AGENTS.md](../AGENTS.md).
 
-## Linux sensor development
+## Linux
 
-Core and CLI have a separate `net10.0` target for Linux sensors. Select it
+The native desktop project is `src/ThermalrightVibeWare.Gtk`. It uses GTK 4 with
+`GirCore.Gtk-4.0` 0.8.1. Core and CLI have a separate `net10.0` target for Linux. Select it
 explicitly; the Windows target remains `net10.0-windows10.0.19041.0`.
 For a Linux-only restore, set `-p:TargetFramework=net10.0`; for a build, select
 `--framework net10.0 --configuration Debug`. Keep new SDK and package imports
@@ -84,11 +89,12 @@ The checkout itself can reside on NTFS. Packaging does not install the DEB.
 Build on the oldest Ubuntu release you intend to support; a local build on a
 newer system does not establish compatibility with older releases.
 
-Linux uses its bundled `engine/trv` for theme catalogs, local previews and sensor
-diagnostics. Packaging includes the pinned NumPy/Skia wheels for `/usr/bin/python3`
-and declares the matching Python minor version in the DEB dependencies. User
-Python packages and `PYTHONPATH` are ignored. USB, media sessions and audio remain
-unavailable. Sensor diagnostics are described in [Linux sensors](linux-sensors.md).
+The amd64 DEB declares the shared Microsoft .NET Runtime 10, GTK 4.14 or later
+and the matching system Python minor version as dependencies. It includes the
+pinned NumPy/Skia wheels for `/usr/bin/python3`. The studio uses its bundled
+`engine/trv` for theme catalogs, local previews and sensor diagnostics. The
+render worker uses the bundled wheels in isolation. USB, media sessions and
+audio remain unavailable. [Linux sensors](linux-sensors.md).
 Tests and device trials require separate approval.
 
 For an approved Linux software check against an extracted package:
@@ -99,9 +105,13 @@ python3 tests/check_linux_preview.py /absolute/path/to/engine/trv
 
 This checks the real local protocol and Python renderer without USB requests.
 Add `--include-sensors` only for an approved local sensor trial; that also renders
-System themes using kernel readings. The desktop icon requires an AppIndicator
-host. Startup notification banners follow the desktop notification settings.
+System themes using kernel readings. The system tray requires a desktop
+StatusNotifierItem host. Startup notifications follow the desktop preferences.
 
 Linux `launch` uses a transient user service so the studio outlives its build
 console. It requires an active systemd user manager. It installs no service file
 or sign-in entry. The console prints the unit name for local journal diagnostics.
+
+> **File name** `build.md`<br>
+> **Full path** `E:\vibekit\Apps\ThermalRight Panel\docs\build.md`<br>
+> **Path relative to the VibeKit repository** `Apps/ThermalRight Panel/docs/build.md`

@@ -16,18 +16,19 @@
  *
  * VBWR E */
 
-import { prepareMarkdown, highlightCode, textElement } from "./markdown.js";
+import { createMissingImageNotice, prepareMarkdown, highlightCode, textElement } from "./markdown.js";
 import { readExportImage } from "./workspaces.js";
 import { WorkspaceError, checkCancelled, limits, resourceUrl } from "./path.js";
 import { nativeCall } from "./native.js";
 import { t } from "./i18n.js";
+import { printThemeCss } from "./renderer-theme.js";
 import { resolveReaderTheme, decorateThemeArticle, loadReaderThemeAssets } from "./themes.js";
 
 const maximumBytes = 32 * 1048576;
 const svgNamespace = "http://www.w3.org/2000/svg";
 const exportCss = `
-html{height:auto;background:#fff;color:#20283a;--panel:#fff;--text:#20283a;--muted:#596579;--line:#dde2ea;--accent:#525ce8;--accent-soft:#eceefe;--code:#f4f5f7;--reading-scale:1;color-scheme:light}
-body{margin:0;padding:24px;background:#fff}
+html{height:auto;background:var(--panel,Canvas);color:var(--text,CanvasText);--reading-scale:1;color-scheme:light}
+ body{margin:0;padding:24px;background:var(--panel,Canvas)}
 .document-meta{padding:16px 0 0;max-width:746px}
 .document-meta .eyebrow{white-space:normal;overflow-wrap:anywhere}
 html .markdown{padding:24px 0 48px;max-width:746px}
@@ -36,7 +37,7 @@ html .markdown{padding:24px 0 48px;max-width:746px}
 .markdown table{display:table;table-layout:fixed;overflow:visible}
 .markdown th,.markdown td{overflow-wrap:anywhere}
 .markdown img{max-height:820px;object-fit:contain}
-@page{size:A4;margin:16mm;@bottom-right{content:counter(page);font:9pt "Segoe UI",sans-serif;color:#596579}}
+ @page{size:A4;margin:16mm;@bottom-right{content:counter(page);font:9pt var(--mv-font,system-ui,sans-serif);color:var(--muted,GrayText)}}
 @media print{
  body{padding:0}
  .document-meta{padding:0;max-width:none;font-size:8pt}
@@ -73,11 +74,11 @@ function asDataUrl(blob, signal) {
 }
 
 /** Builds the shared self-contained HTML used by both HTML saving and PDF printing. */
-async function prepareDocument(model, workspaceId, preferences, signal, expandDetails = false) {
+async function prepareDocument(model, workspaceId, preferences, signal, expandDetails = false, dark) {
   checkCancelled(signal);
   const output = document.implementation.createHTMLDocument(model.title);
   output.documentElement.lang = document.documentElement.lang || "en";
-  const mode = document.documentElement.dataset.theme;
+  const mode = typeof dark === "boolean" ? (dark ? "dark" : "light") : document.documentElement.dataset.theme;
   await loadReaderThemeAssets(preferences, mode);
   checkCancelled(signal);
   const theme = resolveReaderTheme(preferences, mode);
@@ -101,7 +102,7 @@ async function prepareDocument(model, workspaceId, preferences, signal, expandDe
     throw new WorkspaceError("export-style-unavailable", "The document style exceeds the export limit.");
   }
   const style = output.createElement("style");
-  style.textContent = stylesheet.replace(/:host\(([^)]+)\)/gu, "html$1").replaceAll(":host", "html") + exportCss + "\n" + theme.css
+  style.textContent = printThemeCss() + stylesheet.replace(/:host\(([^)]+)\)/gu, "html$1").replaceAll(":host", "html") + exportCss + "\n" + theme.css
     + (theme.palette ? "\nhtml,body{background:" + theme.palette.background + ";color:" + theme.palette.foreground + ";color-scheme:" + theme.mode + "}" : "");
   output.head.append(style);
   const header = output.createElement("header");
@@ -147,14 +148,9 @@ async function prepareDocument(model, workspaceId, preferences, signal, expandDe
         throw error;
       }
       warnings++;
-      const notice = output.createElement("figure");
-      notice.className = "missing-resource";
+      const notice = createMissingImageNotice(image, error.message || "This image could not be included.");
       if (image.dataset.noteTargetId) {
         notice.dataset.noteTargetId = image.dataset.noteTargetId;
-      }
-      notice.append(textElement("strong", image.alt || "Image unavailable"), textElement("span", error.message || "This image could not be included."));
-      if (image.dataset.mvAsset) {
-        notice.append(textElement("code", image.dataset.mvAsset));
       }
       image.replaceWith(notice);
     }
@@ -198,19 +194,19 @@ async function prepareDocument(model, workspaceId, preferences, signal, expandDe
 }
 
 /** Exports rendered document content through the selected save route. */
-export async function exportDocument({ document: model, workspaceId, preferences, format }, signal) {
+export async function exportDocument({ document: model, workspaceId, preferences, format, dark }, signal) {
   if (!["html", "pdf"].includes(format)) {
     throw new WorkspaceError("unknown-export", "Choose HTML or PDF to export this page.");
   }
-  const { html, stem, warnings } = await prepareDocument(model, workspaceId, preferences, signal, format === "pdf");
+  const { html, stem, warnings } = await prepareDocument(model, workspaceId, preferences, signal, format === "pdf", dark);
   checkCancelled(signal);
   const result = await nativeCall("export.save", { html, filename: stem + "." + format, format }, signal);
   return { ...result, warnings };
 }
 
 /** Open the same sanitized, self-contained rendering in the system browser without an export picker. */
-export async function openBrowserPreview({ document: model, workspaceId, preferences }, signal) {
-  const { html, warnings } = await prepareDocument(model, workspaceId, preferences, signal);
+export async function openBrowserPreview({ document: model, workspaceId, preferences, dark }, signal) {
+  const { html, warnings } = await prepareDocument(model, workspaceId, preferences, signal, false, dark);
   checkCancelled(signal);
   await nativeCall("file.browser", { html }, signal);
   return { opened: true, warnings };

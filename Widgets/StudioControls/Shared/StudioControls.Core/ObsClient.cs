@@ -10,6 +10,9 @@ namespace VibeKit.StudioControls.Core;
 public interface IObsClient
 {
     long ConnectionGeneration { get; }
+    long RecordingEpoch => 0;
+    long SplitEpoch => 0;
+    string? RecordingStartPath => null;
     Task<JsonElement> CallAsync(string requestType, object? data = null, CancellationToken cancellationToken = default);
 }
 
@@ -86,7 +89,13 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     private readonly Action<string>? reportCleanupFailure;
     private IObsTransport? transport;
     private long connectionGeneration;
+    private long recordingEpoch, splitEpoch;
+    private volatile string? recordingStartPath;
+    public string? RecordingStartPath => recordingStartPath;
+    public long RecordingEpoch => Interlocked.Read(ref recordingEpoch);
+    public long SplitEpoch => Interlocked.Read(ref splitEpoch);
     public long ConnectionGeneration => Interlocked.Read(ref connectionGeneration);
+    internal MicrophoneMeter? MicrophoneMeter { get; }
     private bool identified;
     private string? handshakeStage;
     private volatile bool disposed;
@@ -97,6 +106,8 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
         this.settings = settings;
         this.reportCleanupFailure = reportCleanupFailure;
         this.transportFactory = transportFactory ?? (() => new WebSocketObsTransport());
+        // Custom transports stay completely isolated from real OBS.
+        if (transportFactory is null) MicrophoneMeter = new(settings, this.transportFactory);
         this.requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(3);
         if (this.requestTimeout <= TimeSpan.Zero || this.requestTimeout > TimeSpan.FromSeconds(30))
             throw new ArgumentOutOfRangeException(nameof(requestTimeout));
@@ -130,7 +141,20 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
                     token.ThrowIfCancellationRequested();
                     using JsonDocument document = JsonDocument.Parse(await transport.ReceiveAsync(token).ConfigureAwait(false));
                     JsonElement root = document.RootElement;
-                    if (root.GetProperty("op").GetInt32() != 7) continue;
+                    int opcode = root.GetProperty("op").GetInt32();
+                    if (opcode == 5 && root.TryGetProperty("d", out var eventData))
+                    {
+                        string type = JsonRead.String(eventData, "eventType");
+                        if (type == "RecordFileChanged") Interlocked.Increment(ref splitEpoch);
+                        if (type == "RecordStateChanged" && eventData.TryGetProperty("eventData", out var state)
+                            && JsonRead.String(state, "outputState") == "OBS_WEBSOCKET_OUTPUT_STARTED")
+                        {
+                            Interlocked.Increment(ref recordingEpoch);
+                            Interlocked.Exchange(ref splitEpoch, 0);
+                            recordingStartPath = JsonRead.String(state, "outputPath");
+                        }
+                    }
+                    if (opcode != 7) continue;
                     JsonElement result = root.GetProperty("d");
                     if (result.GetProperty("requestId").GetString() != requestId) continue;
                     JsonElement status = result.GetProperty("requestStatus");
@@ -193,15 +217,25 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     private async Task EnsureConnectedAsync(CancellationToken cancellationToken)
     {
         if (identified) return;
+        recordingStartPath = null;
         handshakeStage = "handshake.socket";
         transport = transportFactory();
         await transport.ConnectAsync(settings.Endpoint, cancellationToken).ConfigureAwait(false);
-        handshakeStage = "handshake.hello";
+        await IdentifyAsync(transport, settings, 1 << 6, cancellationToken, value => handshakeStage = value).ConfigureAwait(false);
+        Interlocked.Increment(ref connectionGeneration);
+        identified = true;
+        handshakeStage = null;
+    }
+
+    internal static async Task IdentifyAsync(IObsTransport transport, ObsConnectionSettings settings,
+        int subscriptions, CancellationToken cancellationToken, Action<string>? stage = null)
+    {
+        stage?.Invoke("handshake.hello");
         using JsonDocument hello = JsonDocument.Parse(await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false));
         if (hello.RootElement.GetProperty("op").GetInt32() != 0)
             throw new InvalidDataException("OBS did not send a websocket v5 greeting.");
         JsonElement greeting = hello.RootElement.GetProperty("d");
-        var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0 };
+        var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = subscriptions };
         if (greeting.TryGetProperty("authentication", out JsonElement authentication))
         {
             if (string.IsNullOrEmpty(settings.Password))
@@ -211,14 +245,11 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
             string secret = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(settings.Password + salt)));
             identify["authentication"] = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(secret + challenge)));
         }
-        handshakeStage = "handshake.identify";
+        stage?.Invoke("handshake.identify");
         await transport.SendAsync(JsonSerializer.Serialize(new { op = 1, d = identify }), cancellationToken).ConfigureAwait(false);
         using JsonDocument response = JsonDocument.Parse(await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false));
         if (response.RootElement.GetProperty("op").GetInt32() != 2)
             throw new InvalidDataException("OBS did not accept authentication.");
-        Interlocked.Increment(ref connectionGeneration);
-        identified = true;
-        handshakeStage = null;
     }
 
     private static bool IsConnectionFailure(Exception exception) => exception is ObsConnectionException or
@@ -231,6 +262,7 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
         // Invalidate pinned workflow sessions before any cleanup can issue another request.
         if (identified) Interlocked.Increment(ref connectionGeneration);
         identified = false;
+        MicrophoneMeter?.SetActive(false);
         IObsTransport? previous = transport;
         transport = null;
         if (previous is null) return;
@@ -268,6 +300,7 @@ public sealed class ObsClient : IObsClient, IAsyncDisposable
     {
         if (disposed) return;
         disposed = true;
+        if (MicrophoneMeter is not null) await MicrophoneMeter.DisposeAsync().ConfigureAwait(false);
         if (transport is { } active) AbortTransport(active);
         await gate.WaitAsync().ConfigureAwait(false);
         try { await DiscardTransportAsync().ConfigureAwait(false); }

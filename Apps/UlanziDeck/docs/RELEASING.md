@@ -27,7 +27,7 @@ Build the current source for the intended target first. The packaging script rea
 pwsh -NoProfile -File scripts/ulanzi.ps1 -Command package -Target x86_64-pc-windows-msvc -Label windows-x64 -Tag v0.4.0-stable
 ```
 
-Use the intended version and matching platform. Packages go in `dist/`, with one SHA-256 checksum per file. Windows packaging uses WiX 5.0.2 and signs local executables and the MSI with the registered development certificate. Unix archives use tar.gz to keep executable permissions.
+Use the intended version and matching platform. Packages go in `artifacts/`, with one SHA-256 checksum per file. A successful package run removes superseded files for the same platform, architecture and channel after all replacements are ready. An unqualified tag and a `stable` tag share a channel. Labels such as `beta.1` and `beta.2` share the `beta` channel. Windows packaging uses WiX 5.0.2 and signs local executables and the MSI with the registered development certificate. Unix archives use tar.gz to keep executable permissions.
 
 ## Make a Debian package
 
@@ -38,14 +38,16 @@ python3 scripts/ulanzi.py build
 python3 scripts/ulanzi.py deb
 ```
 
-The package and its checksum go to `~/.cache/ulanzideck/dist` by default
-(or `$XDG_CACHE_HOME/ulanzideck/dist`). Build material remains on the selected
-portable cache disk. The command never installs the package or starts the app.
-Existing output names are preserved. Use `--output` to select another destination
-and `--binary` to select the native executable you just built from this checkout.
+The package and its checksum go to `artifacts/` in this checkout by default.
+Build material remains on the selected portable cache disk. The command never
+installs the package or starts the app. After publishing the new package and
+checksum, it removes superseded Debian packages for the same architecture and
+channel from the selected output directory. A package already present under the
+same name is preserved. Use `--output` to select another destination and `--binary`
+to select the native executable you just built from this checkout.
 
 ```sh
-python3 scripts/ulanzi.py deb --binary target/x86_64-unknown-linux-gnu/release/ulanzi-dock-vibeware --output dist
+python3 scripts/ulanzi.py deb --binary target/x86_64-unknown-linux-gnu/release/ulanzi-dock-vibeware --output artifacts
 ```
 
 Install `dpkg-dev` before packaging. The package carries

@@ -177,12 +177,9 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(add20, "ExtendScene20");
             add10.Click += (_, _) => ExtendScene(10);
             add20.Click += (_, _) => ExtendScene(20);
-            hold.Click += (_, _) =>
+            hold.Click += async (_, _) =>
             {
-                if (owner.recordingCue?.IsPending == true) return;
-                if (owner.player.State == WorkflowState.Paused) owner.player.Resume();
-                else owner.player.Pause();
-                owner.RefreshPlayback();
+                if (owner.recordingCue?.IsPending != true) await owner.ToggleTakePauseAsync();
             };
             advance.Click += async (_, _) =>
             {
@@ -309,13 +306,13 @@ public sealed partial class MainWindow
             var glyph = (FontIcon)hold.Content;
             string symbol = paused ? "\uE768" : "\uE769";
             if (glyph.Glyph != symbol) glyph.Glyph = symbol;
-            string label = owner.localization.Text(paused ? "Resume" : "Pause");
+            string label = owner.localization.Text(owner.PauseLabel(paused));
             if (AutomationProperties.GetName(hold) != label)
             {
                 AutomationProperties.SetName(hold, label);
-                ActionHelp(hold, paused ? "Resume workflow" : "Pause workflow");
+                owner.PauseHelp(hold, paused, true);
             }
-            hold.IsEnabled = !cue && (owner.player.State == WorkflowState.Running || paused);
+            hold.IsEnabled = !cue && owner.CanToggleTakePause;
             advance.IsEnabled = !cue && owner.player.State == WorkflowState.Running && owner.player.Mode != WorkflowMode.Free;
             add10.IsEnabled = add20.IsEnabled = !cue && owner.player.CanExtendCurrent;
             stop.IsEnabled = cue || owner.PlaybackActive;

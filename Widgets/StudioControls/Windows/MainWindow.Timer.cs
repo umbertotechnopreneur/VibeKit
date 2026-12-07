@@ -19,6 +19,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? playbackCancellation;
     private bool checkingScenes, sendingScene;
     private string? lastConfirmedScene;
+    private Dictionary<string, string> stepArtwork = [];
     private (WorkflowState State, bool Checking, bool Sending)? lastControlState;
 
     private bool PlaybackActive => checkingScenes || player.State is WorkflowState.Running or WorkflowState.Paused or WorkflowState.Switching;
@@ -53,12 +54,7 @@ public sealed partial class MainWindow
         ActionHelp(hold, "Pause workflow");
         ActionHelp(next, "Next");
         ActionHelp(stopButton, "Stop workflow");
-        hold.Click += (_, _) =>
-        {
-            if (player.State == WorkflowState.Paused) player.Resume();
-            else player.Pause();
-            RefreshPlayback();
-        };
+        hold.Click += async (_, _) => await ToggleTakePauseAsync();
         next.Click += async (_, _) => { player.Next(); await AdvanceWorkflowAsync(); };
         stopButton.Click += (_, _) =>
         {
@@ -130,15 +126,24 @@ public sealed partial class MainWindow
                 try
                 {
                     token.ThrowIfCancellationRequested();
-                    var available = await connected.GetWorkflowScenesAsync(token, flow.Steps.Select(step => step.Scene), flow.Steps.Select(step => step.Transition));
+                    var available = await connected.GetWorkflowScenesAsync(token, flow.Steps.Select(step => step.Scene),
+                        flow.Steps.Select(step => step.Transition), checkStepArtwork: true);
                     token.ThrowIfCancellationRequested();
                     missingStep = StudioLiveModel.FirstMissingStep(flow, available);
                     if (missingStep >= 0)
                         throw new InvalidOperationException(localization.Text("Missing scenes") + " · " + SceneTitle(flow.Steps[missingStep].Scene));
-                    checkResult.Text = "Workflow ready";
-                    Diagnostics.Record("workflow.preflight.confirmed");
                 }
                 finally { obsGate.Release(); }
+                if (!checkOnly)
+                {
+                    string directory = CurrentAssetsDirectory;
+                    var project = liveModel.Project ?? new ProjectSettings();
+                    var currentFiles = connected.CheckedWorkflowArtwork;
+                    stepArtwork = await Task.Run(() => CardRenderer.PrepareWorkflow(flow, project, directory, currentFiles, token), token);
+                    token.ThrowIfCancellationRequested();
+                }
+                checkResult.Text = "Workflow ready";
+                Diagnostics.Record("workflow.preflight.confirmed");
             }
             if (checkOnly) return;
             player.Start(flow, useObs);
@@ -182,7 +187,8 @@ public sealed partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 if (service is null || state?.ConnectionAvailable != true || stopPending)
                     throw new InvalidOperationException(localization.Text("OBS unavailable."));
-                await service.SetWorkflowSceneAsync(step.Scene, lastConfirmedScene, token, step.Transition);
+                await service.SetWorkflowSceneAsync(step.Scene, lastConfirmedScene, token, step.Transition,
+                    stepArtwork.GetValueOrDefault(step.Id));
                 token.ThrowIfCancellationRequested();
                 if (player.Ticket == ticket)
                 {
@@ -215,7 +221,9 @@ public sealed partial class MainWindow
     {
         if (!LiveCheckActive) return;
         if (!result.ConnectionAvailable || !result.IsFresh) InterruptLivePlayback("OBS status is unconfirmed.");
-        else if (state?.IsRecording == true && (!result.IsRecording || (state.IsPaused == false && result.IsPaused)))
+        else if (state?.IsRecording == true && (!result.IsRecording ||
+            (result.IsPaused && heldTakeTicket != player.Ticket) ||
+            (!result.IsPaused && heldTakeTicket == player.Ticket && !takeCommandPending)))
             InterruptLivePlayback("Recording interrupted.");
         else if (lastConfirmedScene is not null && result.SceneName != lastConfirmedScene)
             InterruptLivePlayback("OBS scene changed manually.");
@@ -223,6 +231,7 @@ public sealed partial class MainWindow
 
     private void StopWorkflow(string reason)
     {
+        heldTakeTicket = null;
         player.Stop(reason);
         playbackCancellation?.Cancel();
         lastConfirmedScene = null;
@@ -241,6 +250,7 @@ public sealed partial class MainWindow
         rehearse.IsEnabled = editable && CurrentWorkflow?.Steps.Length > 0;
         live.IsEnabled = rehearse.IsEnabled && service is not null && state?.ConnectionAvailable == true && AvailableCommands.CanCommand;
         apply.IsEnabled = editable;
+        UpdateDemoControls(editable);
         if (timerEditor is not null) timerEditor.FreeStart.IsEnabled = CanStartFreeTimer;
         bool active = PlaybackActive;
         foreach (var button in new[] { pauseWorkflow, nextWorkflow, stopWorkflow })
@@ -249,10 +259,10 @@ public sealed partial class MainWindow
         inlineTimer.Visibility = player.State == WorkflowState.Idle ? Visibility.Collapsed : Visibility.Visible;
         bool running = player.State == WorkflowState.Running;
         bool paused = player.State == WorkflowState.Paused;
-        pauseWorkflow.Content = paused ? "Resume" : "Pause";
-        ActionHelp(pauseWorkflow, paused ? "Resume workflow" : "Pause workflow");
+        pauseWorkflow.Content = PauseLabel(paused);
+        PauseHelp(pauseWorkflow, paused, true);
         ActionHelp(stopWorkflow, recordingCue?.IsPending == true ? "Cancel recording countdown" : "Stop workflow");
-        pauseWorkflow.IsEnabled = running || paused;
+        pauseWorkflow.IsEnabled = (running || paused) && CanToggleTakePause;
         nextWorkflow.IsEnabled = running && player.Mode != WorkflowMode.Free;
         stopWorkflow.IsEnabled = PlaybackActive || recordingCue?.IsPending == true;
         timerFace?.UpdateTransport();

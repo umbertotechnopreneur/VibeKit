@@ -399,6 +399,8 @@ namespace
                 constants.Filters[0] = crest;
                 constants.Filters[1] = ripples;
                 constants.Filters[2] = liquid;
+                // Only a screen-mode surface is guaranteed to match a monitor.
+                constants.Filters[3] = screenMode ? 1.0f : 0.0f;
                 if (count) std::memcpy(constants.Waves, waves, static_cast<size_t>(count) * sizeof(RippleWave));
                 context->UpdateSubresource(constantBuffer.Get(), 0, nullptr, &constants, 0, 0);
                 ID3D11RenderTargetView* target = pulse ? degaussPass.Target() : targetView.Get();

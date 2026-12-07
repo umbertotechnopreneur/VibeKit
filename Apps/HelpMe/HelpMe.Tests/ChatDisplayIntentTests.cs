@@ -32,6 +32,8 @@ public sealed class ChatDisplayIntentTests
 
     /// <summary>Preserves independent global and chat-only preference changes while distinguishing pure preferences from mixed chat requests.</summary>
     [Theory]
+    [InlineData("unchanged", "unchanged", "require_session", false, null, null, true)]
+    [InlineData("unchanged", "unchanged", "direct_session", false, null, null, false)]
     [InlineData("hide", "hide", "require", false, false, false, true)]
     [InlineData("show", "hide", "direct", true, true, false, false)]
     [InlineData("unchanged", "show", "unchanged", false, null, true, null)]
@@ -58,7 +60,9 @@ public sealed class ChatDisplayIntentTests
 
         Assert.Equal(expectedSummary, intent.ShowSessionSummary);
         Assert.Equal(expectedSuggestions, intent.ShowCommandSuggestions);
-        Assert.Equal(expectedConfirmation, intent.RequireExecutionConfirmation);
+        Assert.Equal(expectedConfirmation, intent.Execution is null ? (bool?)null : intent.Execution.Mode == CommandExecutionMode.Confirm);
+        if (intent.Execution is { } execution)
+            Assert.Equal(!executionConfirmation.EndsWith("_session", StringComparison.Ordinal), execution.SaveAsDefault);
         Assert.Equal(continueChat, intent.ContinueChat);
         Assert.Equal(expectedSummary.HasValue || expectedSuggestions.HasValue || expectedConfirmation.HasValue, intent.HasChanges);
     }
@@ -109,7 +113,7 @@ public sealed class ChatDisplayIntentTests
         var schema = format.GetProperty("schema");
         var properties = schema.GetProperty("properties");
 
-        Assert.Equal("helpme_chat_display_intent_v2", format.GetProperty("name").GetString());
+        Assert.Equal("helpme_chat_display_intent_v3", format.GetProperty("name").GetString());
         Assert.True(format.GetProperty("strict").GetBoolean());
         Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal(["session_summary", "command_suggestions", "execution_confirmation", "continue_chat"],
@@ -119,7 +123,7 @@ public sealed class ChatDisplayIntentTests
             properties.GetProperty("session_summary").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(["unchanged", "show", "hide"],
             properties.GetProperty("command_suggestions").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
-        Assert.Equal(["unchanged", "require", "direct"],
+        Assert.Equal(["unchanged", "require", "direct", "require_session", "direct_session"],
             properties.GetProperty("execution_confirmation").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal("boolean", properties.GetProperty("continue_chat").GetProperty("type").GetString());
         Assert.Equal(500, OpenAiRequestBuilder.ResolveMaxOutputTokens(prompt, "detailed"));
@@ -154,7 +158,7 @@ public sealed class ChatDisplayIntentTests
         new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "Classify display requests." },
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["response-format"] = "helpme-chat-display-intent-v2",
+            ["response-format"] = "helpme-chat-display-intent-v3",
             ["max-output-tokens"] = "500"
         });
 

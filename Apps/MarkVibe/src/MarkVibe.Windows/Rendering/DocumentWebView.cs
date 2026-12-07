@@ -15,6 +15,9 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MarkVibe.Windows;
 
+/// <summary>Offers reader commands only on the main document surface, with optional native file actions.</summary>
+internal readonly record struct ReaderToolbarOptions(bool LocalFiles);
+
 /// <summary>Hosts a trusted local renderer. All document and workspace authority stays with the native application.</summary>
 internal sealed partial class DocumentWebView : IDisposable
 {
@@ -25,8 +28,8 @@ internal sealed partial class DocumentWebView : IDisposable
     private const int MaximumMessageCharacters = 45 * 1048576;
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ActionTimeout = TimeSpan.FromMinutes(5);
-    private readonly DesktopOptions _options;
-    private readonly Func<Task<CoreWebView2Environment>> _getEnvironment;
+    private readonly DocumentRendererEnvironment _rendererEnvironment;
+    private readonly DesktopThemeService _theme;
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _lifetimeToken;
     private readonly string _capability = Guid.NewGuid().ToString("N");
@@ -40,10 +43,10 @@ internal sealed partial class DocumentWebView : IDisposable
     private bool _disposed;
 
     /// <summary>Creates the visual container without starting WebView2 or reading disk assets.</summary>
-    public DocumentWebView(DesktopOptions options, Func<Task<CoreWebView2Environment>> getEnvironment, CancellationToken lifetime)
+    public DocumentWebView(DocumentRendererEnvironment rendererEnvironment, DesktopThemeService theme, CancellationToken lifetime)
     {
-        _options = options;
-        _getEnvironment = getEnvironment;
+        _rendererEnvironment = rendererEnvironment;
+        _theme = theme;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         _lifetimeToken = _lifetime.Token;
         View.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -82,16 +85,22 @@ internal sealed partial class DocumentWebView : IDisposable
 
     /// <summary>Displays a validated application snapshot in the requested document presentation.</summary>
     public Task RenderAsync(WorkspaceInfo workspace, MarkdownModel document, string view, Preferences preferences,
-        string anchor, ReadingPosition? position, ShellLayout layout, bool dark, CancellationToken token = default, bool deferMedia = false)
+        string anchor, ReadingPosition? position, ShellLayout layout, bool dark, CancellationToken token = default,
+        bool deferMedia = false, bool compactPreview = false, ReaderToolbarOptions? readerToolbar = null)
     {
+        token.ThrowIfCancellationRequested();
         var snapshot = view == "read" ? document with { Source = "" } : document;
-        SetPaperMargin(view, layout.SourceRatio);
-        return CallAsync("view.render", new { workspace, document = snapshot, view, preferences, anchor, position, layout, dark, deferMedia }, token);
+        SetPaperMargin(view, layout.SourceRatio, deferMedia);
+        return CallAsync("view.render", new
+        {
+            workspace, document = snapshot, view, preferences, anchor, position, layout, dark, deferMedia, compactPreview, readerToolbar
+        }, token);
     }
 
     /// <summary>Invokes a renderer command whose only result is successful completion.</summary>
     public async Task CallAsync(string operation, object? arguments = null, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         _ = await CallAsync<JsonElement>(operation, arguments, token);
     }
 
@@ -124,35 +133,19 @@ internal sealed partial class DocumentWebView : IDisposable
         }
     }
 
-    /// <summary>Starts the window's private WebView environment, shared by reader, previews and printing.</summary>
-    internal static async Task<CoreWebView2Environment> CreateEnvironmentAsync(DesktopOptions options)
-    {
-        var arguments = "--no-first-run";
-        if (options.DebugPort != 0)
-        {
-            arguments += " --remote-debugging-address=127.0.0.1 --remote-debugging-port=" + options.DebugPort;
-        }
-        var userData = Path.Combine(options.DataDirectory, "WebView2.WinUI");
-        return await CoreWebView2Environment.CreateWithOptionsAsync(null, userData,
-            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = arguments });
-    }
-
     /// <summary>Loads only the bundled document page in a separate profile with explicit navigation and permissions.</summary>
     private async Task InitializeAsync()
     {
-        if (!File.Exists(Path.Combine(_options.AssetsDirectory, "index.html")))
-        {
-            throw new IOException("The bundled document renderer is missing. Rebuild MarkVibe.");
-        }
-        _environment = await _getEnvironment();
+        _rendererEnvironment.RequireEntryPage();
+        _environment = await _rendererEnvironment.GetAsync();
         _lifetimeToken.ThrowIfCancellationRequested();
         await Control.EnsureCoreWebView2Async(_environment);
         _lifetimeToken.ThrowIfCancellationRequested();
 
         var core = Control.CoreWebView2;
-        core.SetVirtualHostNameToFolderMapping(Host, _options.AssetsDirectory, CoreWebView2HostResourceAccessKind.Deny);
+        core.SetVirtualHostNameToFolderMapping(Host, _rendererEnvironment.AssetsDirectory, CoreWebView2HostResourceAccessKind.Deny);
         ConfigureCommonSettings(core);
-        core.Settings.AreDevToolsEnabled = _options.SmokeTest;
+        core.Settings.AreDevToolsEnabled = _rendererEnvironment.EnableDevTools;
         core.Settings.IsWebMessageEnabled = true;
         core.NavigationStarting += (_, args) => args.Cancel = args.Uri != EntryPage;
         core.FrameNavigationStarting += (_, args) => args.Cancel = args.Uri is not (DiagramPage or "about:blank");
@@ -170,7 +163,7 @@ internal sealed partial class DocumentWebView : IDisposable
         await core.AddScriptToExecuteOnDocumentCreatedAsync(
             "if (location.origin === '" + Origin + "' && window === window.top) " +
             "Object.defineProperty(window,'markvibeDesktop',{value:Object.freeze(" +
-            Wire.Encode(new { version = 1, capability = _capability }) + ")});");
+            Wire.Encode(new { version = 1, capability = _capability, theme = _theme.RendererTokens() }) + ")});");
         _lifetimeToken.ThrowIfCancellationRequested();
         core.Navigate(EntryPage);
         await _ready.Task.WaitAsync(StartupTimeout, _lifetimeToken);
@@ -239,8 +232,14 @@ internal sealed partial class DocumentWebView : IDisposable
                     CompleteRendererCall(message);
                     break;
                 case "event" when message.TryGetProperty("event", out var rendererEvent) && rendererEvent.ValueKind == JsonValueKind.Object:
-                    if (Text(rendererEvent, "type") == "reader-material") { await ApplyPaperMaterialAsync(rendererEvent); }
-                    else { EventReceived?.Invoke(rendererEvent.Clone()); }
+                    if (Text(rendererEvent, "type") == "reader-material")
+                    {
+                        await ApplyPaperMaterialAsync(rendererEvent);
+                    }
+                    else
+                    {
+                        EventReceived?.Invoke(rendererEvent.Clone());
+                    }
                     break;
                 default:
                     await RouteNativeRequestAsync(message);

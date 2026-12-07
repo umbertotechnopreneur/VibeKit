@@ -135,10 +135,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $payload 'ThermalrightVibeWare.exe')
 $runtimeVersion = Get-SetupRuntimeVersion $payload "win-$($Architecture.ToLowerInvariant())"
 $runtimeDisplayVersion = if ($runtimeVersion -eq '10.0.0') { '10.0' } else { "$runtimeVersion or a later .NET 10.0 patch" }
 & (Join-Path $PSScriptRoot 'Build-SetupActions.ps1') -Architecture $Architecture
-$setupHelper = Join-Path $repo "artifacts/native/msi/$($Architecture.ToLowerInvariant())/ThermalrightVibeWare.SetupActions.exe"
-if (-not (Test-Path -LiteralPath $setupHelper)) { throw 'The native installer cleanup helper is missing.' }
+$nativeSetup = Join-Path $repo "artifacts/native/msi/$($Architecture.ToLowerInvariant())"
 $generated = Join-Path $repo ('artifacts/msi/' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $generated -Force | Out-Null
+$setupHelper = Join-Path $generated 'ThermalrightVibeWare.SetupActions.exe'
+$setupGate = Join-Path $generated 'ThermalrightVibeWare.SetupGate.dll'
+foreach ($binary in @($setupHelper, $setupGate)) {
+    Copy-Item -LiteralPath (Join-Path $nativeSetup ([IO.Path]::GetFileName($binary))) -Destination $binary
+}
+# Windows checks the extracted custom actions separately from the MSI signature.
+$signer = Join-Path $repo '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1'
+& $signer -Path @($setupHelper, $setupGate) -WhenConfigured
 Write-SetupIcon (Join-Path $payload 'Assets/thermalright-vibeware.ico') (Join-Path $generated 'Setup.ico')
 [IO.File]::WriteAllText((Join-Path $generated 'ThermalrightVibeWare.cmd'), "@echo off`r`nstart `"`" `"%~dp0MSI\ThermalrightVibeWare.exe`" %*`r`n", [Text.Encoding]::ASCII)
 $namespace = 'http://wixtoolset.org/schemas/v4/wxs'
@@ -202,19 +209,21 @@ $source = Join-Path $generated 'Payload.wxs'
 $document.Save($source)
 $revision = (git -C $repo rev-parse --short HEAD).Trim()
 $output = Join-Path $repo "artifacts/packages/ThermalrightVibeWare-win-$($Architecture.ToLowerInvariant())-$Version.msi"
+$stagedMsi = Join-Path $generated ([IO.Path]::GetFileName($output))
 # Pass verified extension paths so WiX does not consult its extension cache.
 $layout = Join-Path $repo '../../scripts/packaging/VibeWareInstallerUI.wxs'
 $wixArguments = @(
     'build', (Join-Path $repo 'installer/Package.wxs'), $source, $layout,
     '-arch', $Architecture.ToLowerInvariant(), '-ext', $uiExtension, '-ext', $netfxExtension, '-culture', 'en-US',
-    '-d', "PayloadRoot=$payload", '-d', "GeneratedRoot=$generated", '-d', "InstallerRoot=$(Join-Path $repo 'installer')",
-    '-d', "SetupHelper=$setupHelper", '-d', "SetupGate=$(Join-Path (Split-Path $setupHelper) 'ThermalrightVibeWare.SetupGate.dll')",
+    '-d', "PayloadRoot=$payload", '-d', "GeneratedRoot=$generated",
+    '-d', "SetupHelper=$setupHelper", '-d', "SetupGate=$setupGate",
     '-d', "ProductVersion=$Version", '-d', "SourceRevision=$revision", '-d', "RuntimeVersion=$runtimeVersion",
     '-d', "RuntimeArchitecture=$($Architecture.ToLowerInvariant())", '-d', "RuntimeDescription=Microsoft .NET Runtime $runtimeDisplayVersion ($Architecture)",
-    '-d', 'VibeWareExistingInstallerFont=1',
-    '-intermediatefolder', (Join-Path $generated 'intermediate'), '-pdbtype', 'none', '-out', $output
+    '-d', 'VibeWareCustomCompletion=1',
+    '-intermediatefolder', (Join-Path $generated 'intermediate'), '-pdbtype', 'none', '-out', $stagedMsi
 )
 & dotnet --roll-forward Major $wix @wixArguments
 if ($LASTEXITCODE -ne 0) { throw 'MSI compilation failed.' }
-& (Join-Path $repo '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $output -WhenConfigured
+& $signer -Path $stagedMsi -WhenConfigured
+[IO.File]::Move($stagedMsi, $output, $true)
 Write-Host "MSI: $output"

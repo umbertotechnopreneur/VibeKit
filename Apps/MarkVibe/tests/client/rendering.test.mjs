@@ -72,9 +72,10 @@ const result = await build({
       ` }));
       builder.onLoad({ filter: /monaco-adapter\.js$/, namespace: "fixture" }, () => ({ contents: `
         export const models = [];
-        const api = {
+        export const monaco = {
           Uri: { parse(value) { return value; } },
           editor: {
+            defineTheme() {},
             createModel(source) {
               const model = { disposed: false, getValue() { return source; }, dispose() { this.disposed = true; } };
               models.push(model);
@@ -89,7 +90,6 @@ const result = await build({
             }
           }
         };
-        export async function monaco() { return api; }
       ` }));
     }
   }]

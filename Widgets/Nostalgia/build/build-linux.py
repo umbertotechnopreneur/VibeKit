@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the five individual Debian packages and the Nostalgia launcher suite."""
+"""Build the Nostalgia launcher suite and its four individual Debian packages."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ import sys
 
 from linux_package import FAMILY, package_workspace, stamp_beta
 
-PRODUCTS = ("WaterRipple", "Vignette", "RetroTerminal", "CrtDegauss", "RetroSound")
+PRODUCTS = ("WaterRipple", "Vignette", "RetroTerminal", "CrtDegauss")
 
 
 def deb_field(package, name):
@@ -59,7 +59,7 @@ def add_launcher(stage):
 
 
 def build_suite(packages, architecture, output):
-    """Package all five current builds without requiring separate .deb files at install time."""
+    """Package the current builds without requiring separate .deb files at install time."""
     version = json.loads((FAMILY / "build/suite.json").read_text(encoding="utf-8"))["version"]
     filename = f"vibeware-nostalgia_{version}_{architecture}.deb"
     names = [deb_field(package, "Package") for package in packages]
@@ -75,7 +75,7 @@ def build_suite(packages, architecture, output):
         copyright_file.parent.mkdir()
         copyrights = [f"{name}\n\n{(docs / name / 'copyright').read_text(encoding='utf-8').strip()}"
                       for name in names]
-        launcher_license = (FAMILY / "RetroSound/LICENSE").read_text(encoding="utf-8").strip()
+        launcher_license = (FAMILY / "CrtDegauss/LICENSE").read_text(encoding="utf-8").strip()
         copyright_file.write_text("\n\n".join(["Nostalgia launcher\n\n" + launcher_license, *copyrights]) + "\n",
                                   encoding="utf-8")
         control = stage / "DEBIAN"
@@ -87,10 +87,10 @@ Section: gnome
 Priority: optional
 Maintainer: Umberto Giacobbi
 Depends: {', '.join(dependencies)}
-Conflicts: {', '.join(names)}, vibeware-hard-drive-sound
+Conflicts: {', '.join(names)}
 Description: Nostalgia desktop effects
- Includes the Nostalgia launcher and five independent effects: Water Ripple,
- Vignette, Retro Terminal, CRT Degauss and Retro Sound.
+ Includes the Nostalgia launcher and four independent effects: Water Ripple,
+ Vignette, Retro Terminal and CRT Degauss.
 """, encoding="utf-8")
         # Refresh global schemas after both installation and removal of the suite.
         for name in ("postinst", "postrm"):
@@ -120,7 +120,7 @@ def main():
     root = (FAMILY / Path(os.environ.get("NOSTALGIA_ARTIFACTS") or "artifacts").expanduser()).resolve()
     packages = []
     for product in PRODUCTS:
-        arch = architecture if product == "RetroSound" else "all"
+        arch = "all"
         destination = root / "packages" / channel / "linux" / arch / product
         completed = subprocess.run([sys.executable, str(FAMILY / product / "Linux/build-package.py"),
                                     "--output-dir", str(destination)], check=True, stdout=subprocess.PIPE, text=True)

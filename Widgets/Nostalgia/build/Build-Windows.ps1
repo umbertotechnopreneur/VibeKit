@@ -1,4 +1,4 @@
-# Builds one effect, or all five effects and the suite, from the current sources.
+# Builds one effect, or the suite and its individual effects, from the current sources.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Widget,
@@ -119,7 +119,9 @@ function New-EffectInstaller($product, $version, $executableArgument, $payload, 
 
 }
 
-$selected = if ($Widget -eq 'All') { $products.PSObject.Properties } else { @($entry) }
+$selected = if ($Widget -eq 'All') {
+    $products.PSObject.Properties | Where-Object { $_.Value.include_in_suite -ne $false }
+} else { @($entry) }
 $executables = [ordered]@{}
 foreach ($item in $selected) {
     $product = $item.Name

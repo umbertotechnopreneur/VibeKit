@@ -28,7 +28,6 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" PrivateAssets="all" />
     <Content Include="$(ApplicationIcon)" Link="Assets/Nostalgia.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Assets/Nostalgia.png" Link="Assets/Nostalgia.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../RetroSound/Shared/icons/hicolor/128x128/apps/local.vibeware.RetroSound.png" Link="Assets/RetroSound.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../RetroTerminal/Linux/extension/retro-terminal@vibeware.local/icons/hicolor/128x128/apps/local.vibeware.RetroTerminal.png" Link="Assets/RetroTerminal.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../Vignette/Linux/extension/vignette@vibeware.local/icons/hicolor/128x128/apps/local.vibeware.Vignette.png" Link="Assets/Vignette.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../WaterRipple/Assets/WaterRipple.png" Link="Assets/WaterRipple.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

@@ -7,15 +7,12 @@ import Gtk from 'gi://Gtk?version=4.0';
 import {guardBetaApplication} from './beta-expiry.js';
 
 const ID = 'local.vibeware.Nostalgia';
-const SOUND = 'local.vibeware.HardDriveSound';
 const SHELL = 'org.gnome.Shell.Extensions';
 const EXTENSIONS = '/org/gnome/Shell/Extensions';
 const EXTENSION_ROOT = '/usr/share/gnome-shell/extensions';
 const SITE = 'https://umbertogiacobbi.biz/';
 const effectTimeoutSeconds = 20;
 const products = [
-    {id: 'sound', name: 'Retro Sound', icon: 'local.vibeware.RetroSound',
-        tagline: 'The sounds of old PCs'},
     {id: 'retro-terminal', name: 'Retro Terminal', icon: 'local.vibeware.RetroTerminal',
         tagline: 'Phosphor and scanlines on your desktop'},
     {id: 'vignette', name: 'Vignette', icon: 'local.vibeware.Vignette',
@@ -65,15 +62,6 @@ async function until(read, expected, operation) {
 }
 
 function effectBackend(product) {
-    if (product.id === 'sound') {
-        const executable = '/usr/bin/vibeware-retro-sound';
-        return {
-            installed: GLib.file_test(executable, GLib.FileTest.IS_EXECUTABLE),
-            open: () => Gio.Subprocess.new([executable, '--panel-only'], Gio.SubprocessFlags.NONE),
-            set: enabled => Gio.Subprocess.new([executable, enabled ? '--enable-effect' : '--disable-effect'],
-                Gio.SubprocessFlags.NONE),
-        };
-    }
     const uuid = product.id + '@vibeware.local';
     const controller = EXTENSION_ROOT + '/' + uuid + '/control.js';
     const schema = Gio.SettingsSchemaSource.get_default()?.lookup('org.gnome.shell.extensions.vibeware-' + product.id, true);
@@ -136,7 +124,6 @@ function showLauncher(application) {
     const notice = message => toast.add_toast(new Adw.Toast({title: message}));
     let open = true;
     let checking = false;
-    let sound = null;
     let closing = false;
     let exitReady = false;
     const lifetime = new Gio.Cancellable();
@@ -154,11 +141,6 @@ function showLauncher(application) {
         const ordered = show ? revealers : [...revealers].reverse();
         ordered.forEach((item, i) => later(1 + i * 45, () => { item.reveal_child = show; }));
     }
-    const session = Gio.DBus.session;
-    const soundWatch = Gio.bus_watch_name_on_connection(session, SOUND, Gio.BusNameWatcherFlags.NONE,
-        () => { sound = Gio.DBusActionGroup.get(session, SOUND, '/local/vibeware/HardDriveSound'); },
-        () => { sound = null; });
-
     const rows = products.map(product => {
         const backend = effectBackend(product);
         const card = new Adw.ActionRow({title: product.name, subtitle: product.tagline});
@@ -185,7 +167,7 @@ function showLauncher(application) {
         column.append(revealer);
         let displaying = false;
         const row = {backend, busy: false, revision: 0, confirmed: false, read(extension) {
-            return backend.read ? Boolean(backend.read(extension)) : sound?.get_action_state('effect-state')?.get_boolean() ?? false;
+            return Boolean(backend.read(extension));
         }, show(state) {
             row.confirmed = state;
             displaying = true;
@@ -201,7 +183,7 @@ function showLauncher(application) {
             const operation = {cancellable: lifetime, deadline: GLib.get_monotonic_time() + effectTimeoutSeconds * 1_000_000};
             try {
                 await backend.set(enabled, operation);
-                await until(async () => row.read(backend.info ? await backend.info(operation) : null), enabled, operation);
+                await until(async () => row.read(await backend.info(operation)), enabled, operation);
                 if (open) row.show(enabled);
             } catch (error) {
                 if (open) {
@@ -236,7 +218,7 @@ function showLauncher(application) {
         try { extensions = await shellCall('ListExtensions', null, {cancellable: lifetime}); }
         catch (error) { if (open) console.warn(error.message); }
         if (open) rows.forEach((row, i) => {
-            if (!row.busy && row.revision === revisions[i] && (!row.backend.uuid || extensions))
+            if (!row.busy && row.revision === revisions[i] && extensions)
                 row.show(row.read(extensions?.[row.backend.uuid]));
         });
         checking = false;
@@ -277,7 +259,6 @@ function showLauncher(application) {
         open = false;
         lifetime.cancel();
         GLib.source_remove(timer);
-        Gio.bus_unwatch_name(soundWatch);
         for (const source of transitions) GLib.source_remove(source);
         transitions.clear();
         if (!Gtk.Settings.get_default().gtk_enable_animations) return false;

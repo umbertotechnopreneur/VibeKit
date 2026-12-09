@@ -24,8 +24,7 @@ public sealed partial class LauncherWindow : Window
         ("RetroTerminal", "Retro Terminal", "Fosfori e scanline sul desktop"),
         ("Vignette", "Vignette", "Una cornice morbida per lo schermo"),
         ("WaterRipple", "Water Ripple", "Un’onda a ogni clic"),
-        ("CrtDegauss", "CRT Degauss", "Il brivido del tubo catodico"),
-        ("RetroSound", "Retro Sound", "I suoni dei vecchi PC · Beta")
+        ("CrtDegauss", "CRT Degauss", "Il brivido del tubo catodico")
     ];
 
     private const string BlockedByWindows = "Avvio automatico disattivato nelle impostazioni di Windows.";
@@ -558,8 +557,7 @@ public sealed partial class LauncherWindow : Window
         internal EffectState State { get; private set; }
         internal ToggleSwitch Switch { get; set; } = null!;
         internal WindowsSignIn? SignIn => executable is null ? null :
-            new WindowsSignIn(Id == "RetroSound" ? "VibeWareHardDriveSound" : Name, executable,
-                Id == "RetroSound" ? "--autostart" : WindowsSignIn.StartArgument);
+            new WindowsSignIn(Name, executable, WindowsSignIn.StartArgument);
 
         private static int GetSessionId()
         {

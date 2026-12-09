@@ -43,6 +43,7 @@ jobs:
         shell: pwsh
         run: ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget $env:WIDGET -Channel public -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
       - uses: actions/upload-artifact@v6
+        if: inputs.widget != 'RetroSound'
         with:
           name: ${{ inputs.widget }}-windows-x64
           path: Widgets/Nostalgia/artifacts/packages/public/windows/x64/${{ inputs.widget }}/*.msi
@@ -70,6 +71,7 @@ jobs:
           dpkg-deb --info "$output"/*.deb
           echo "output=$output" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
+        if: inputs.widget != 'RetroSound'
         with:
           name: ${{ inputs.widget }}-linux
           path: ${{ steps.package.outputs.output }}/*.deb

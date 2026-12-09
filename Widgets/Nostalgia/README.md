@@ -4,11 +4,11 @@
 
 # Nostalgia desktop effects
 
-Water Ripple, Vignette, Retro Terminal, CRT Degauss and Retro Sound are packaged together and separately for Windows and Debian-based Linux. Each effect owns its settings, engine, icon and release version.
+Water Ripple, Vignette, Retro Terminal and CRT Degauss are packaged together and separately for Windows and Debian-based Linux. Each effect owns its settings, engine, icon and release version.
 
 ## Download the full suite
 
-**Nostalgia** installs the launcher and all five effects in one step. Each effect also has its own entry in the application menu.
+**Nostalgia** installs the launcher and all four effects in one step. Each effect also has its own entry in the application menu.
 
 Each Windows and Debian beta build expires 14 days after it is built. The launcher and effects check the deadline at startup and while running. When a build expires, download a newer installer to continue. [Nostalgia releases](https://github.com/umbertotechnopreneur/VibeKit/releases?q=nostalgia)
 
@@ -29,9 +29,8 @@ Choose the row for the effect you want. Windows builds provide a direct MSI for 
 | Vignette | `Vignette-<version>-windows-x64.msi` | `vibeware-vignette_<version>_all.deb` |
 | Retro Terminal | `RetroTerminal-<version>-windows-x64.msi` | `vibeware-retro-terminal_<version>_all.deb` |
 | CRT Degauss | `CrtDegauss-<version>-windows-x64.msi` | `vibeware-crt-degauss_<version>_all.deb` |
-| Retro Sound | `RetroSound-<version>-windows-x64.msi` | `vibeware-retro-sound_<version>_<architecture>.deb` |
 
-Vignette uses the .NET Desktop Runtime 10 x64. The other four individual Windows packages use the .NET Runtime 10 x64. Use the suite or the individual packages on a given installation. Uninstall the earlier package variant before switching.
+Vignette uses the .NET Desktop Runtime 10 x64. The other three individual Windows packages use the .NET Runtime 10 x64. Use the suite or the individual packages on a given installation. Uninstall the earlier package variant before switching.
 
 | Location | Responsibility |
 | --- | --- |
@@ -54,13 +53,13 @@ Run these commands from this directory. Windows requires the .NET 10 SDK, WinUI 
 
 Replace `CrtDegauss` with any product directory name. The default destination for this example is `artifacts/packages/local/windows/x64/CrtDegauss/`.
 
-To build the five individual MSI files and the suite MSI in one run:
+To build the four individual MSI files and the suite MSI in one run:
 
 ```powershell
 .\build\Build-Windows.ps1 -Widget All -WixPath <path-to-wix.exe>
 ```
 
-The suite uses the x64 .NET Desktop Runtime 10 because Vignette requires it. The MSI installs the **Nostalgia** launcher and five individual effects in the Start menu and has one uninstall entry, **Nostalgia**. Uninstall the individual effects before installing the suite. To return to individual packages, uninstall the suite first.
+The suite uses the x64 .NET Desktop Runtime 10 because Vignette requires it. The MSI installs the **Nostalgia** launcher and four individual effects in the Start menu and has one uninstall entry, **Nostalgia**. Uninstall the individual effects before installing the suite. To return to individual packages, uninstall the suite first.
 
 The launcher switches each effect on or off and opens its full control panel from the row menu. Opening a closed panel leaves its effect off. The window follows the Windows theme and animation preference.
 
@@ -75,10 +74,10 @@ Run the Windows switch and sign-in regression checks with `dotnet run --project 
 On a Debian build host, invoke the product's Linux builder. The four GNOME extensions use Debian architecture `all`. Retro Sound compiles its mixer for the host architecture. The builders require the Debian packaging tools and the dependencies declared by each product.
 
 ```sh
-python3 RetroSound/Linux/build-package.py
+python3 CrtDegauss/Linux/build-package.py
 ```
 
-To build the five individual Debian packages and the complete suite with its GTK launcher:
+To build the four individual Debian packages and the suite with its GTK launcher:
 
 ```sh
 python3 build/build-linux.py
@@ -87,10 +86,10 @@ python3 build/build-linux.py
 For example, on amd64 install the suite with:
 
 ```sh
-sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.11_amd64.deb
+sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.12_amd64.deb
 ```
 
-APT resolves the operating-system dependencies, including GNOME Shell 50. Open **Nostalgia** from the GNOME application menu to switch effects on or off, open their independent panels, and choose whether the launcher starts at sign-in. GNOME manages the extensions in the current session. Water Ripple and Retro Sound keep their existing sign-in controls in their own panels.
+APT resolves the operating-system dependencies, including GNOME Shell 50. Open **Nostalgia** from the GNOME application menu to switch effects on or off, open their independent panels, and choose whether the launcher starts at sign-in. GNOME manages the extensions in the current session. Water Ripple has its own sign-in controls in its panel.
 
 All builders accept `NOSTALGIA_ARTIFACTS` to change the artifact root and `NOSTALGIA_CHANNEL` to select `local` or `public`. Override just the final destination with `-OutputDirectory` on Windows or `--output-dir` on Linux. Keep payloads separate per effect: the native Windows engines use the same DLL filename.
 

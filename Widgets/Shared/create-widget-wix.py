@@ -170,9 +170,10 @@ def main():
             entry["name"], args.version, options["namespace"], 22000, requirement, entry["description"])
         count = add_product(package, programs, menu, payload, **options)
         child(package, "Property", Id="ARPPRODUCTICON", Value="AppIcon")
-        detect_product(package, suite_code, "NOSTALGIA_SUITE_INSTALLED")
-        child(package, "Launch", Condition="Installed OR NOT NOSTALGIA_SUITE_INSTALLED",
-              Message="Uninstall Nostalgia before installing individual effects.")
+        if entry.get("include_in_suite", True):
+            detect_product(package, suite_code, "NOSTALGIA_SUITE_INSTALLED")
+            child(package, "Launch", Condition="Installed OR NOT NOSTALGIA_SUITE_INSTALLED",
+                  Message="Uninstall Nostalgia before installing individual effects.")
         runtime, executable, icon = entry["runtime"], args.executable, options["icon"]
         home += "/" + product
     else:
@@ -180,7 +181,7 @@ def main():
             parser.error("The suite version must match suite.json")
         executables = json.loads(Path(args.executable).read_text(encoding="utf-8"))
         root, package, programs, menu = new_package(
-            "Nostalgia", args.version, suite_code, 22000, requirement, "Five VibeWare desktop effects.")
+            "Nostalgia", args.version, suite_code, 22000, requirement, "Four VibeWare desktop effects.")
         launcher = executables["Launcher"]
         launcher_payload = payload / "Launcher"
         icon = family / "Launcher/Assets/Nostalgia.ico"
@@ -192,6 +193,8 @@ def main():
         launcher_runtime = read_runtime(launcher_payload, launcher, "x64", "core")
         requirements = [("core", tuple(map(int, launcher_runtime.split("."))), "Launcher", {"executable": launcher})]
         for widget, entry in catalog.items():
+            if not entry.get("include_in_suite", True):
+                continue
             options = product_options(family, widget, entry, executables[widget])
             count += add_product(package, programs, menu, payload / widget, prefix=widget + "_", **options)
             property_name = "NOSTALGIA_SINGLE_" + widget.upper()

@@ -36,6 +36,7 @@
     "remove_user_startup": true
   },
   "RetroSound": {
+    "include_in_suite": false,
     "project": "Windows/RetroSound.csproj",
     "name": "Retro Sound",
     "upgrade_code": "3be6b86d-7508-485e-bae6-4c7b5647c6df",

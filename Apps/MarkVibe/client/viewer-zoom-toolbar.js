@@ -5,7 +5,9 @@
  * Copyright (c) 2026 Umberto Giacobbi | License: MIT (see LICENSE)
  * VBWR E */
 
-import { localize, refreshTranslations } from "./i18n.js";
+import { localize, refreshTranslations, t } from "./i18n.js";
+
+const readerWidthLabels = { standard: "Standard", large: "Large", "x-large": "X-Large" };
 
 /** Builds the accessible, unscaled control surface shared by live documents and diagrams. */
 export class ViewerZoomToolbar {
@@ -60,6 +62,11 @@ export class ViewerZoomToolbar {
       const files = document.createElement("div");
       appearance.className = "mv-zoom-group mv-reader-action-group";
       files.className = "mv-zoom-group mv-reader-action-group";
+      this.widthButton = addButton(appearance, "cycleColumnWidth", "Column width", "ReaderWidthButton",
+        "M2 4h16v12H2zM6 4v12m8-12v12", readerCommand);
+      this.widthButton.classList.add("mv-reader-width-action");
+      this.widthLabel = document.createElement("span");
+      this.widthButton.append(this.widthLabel);
       addButton(appearance, "paper", "Paper", "ReaderPaperButton",
         "M5 3h7l3 3v11H5zM12 3v3h3M7.5 10h5M7.5 13h5", readerCommand);
       addButton(appearance, "appearance", "Reader appearance", "ReaderAppearanceButton",
@@ -77,6 +84,14 @@ export class ViewerZoomToolbar {
       this.setReaderActions(null);
       bar.append(appearance, files);
     }
+  }
+
+  /** Show the active column width on the button that cycles the reader presets. */
+  setReaderWidth(width) {
+    const label = readerWidthLabels[width];
+    localize(this.widthLabel, label);
+    localize(this.widthButton, "Column width: {0}", "aria-label", t(label));
+    localize(this.widthButton, "Column width: {0}", "title", t(label));
   }
 
   /** Show native commands only when the toolbar belongs to the main reader. */

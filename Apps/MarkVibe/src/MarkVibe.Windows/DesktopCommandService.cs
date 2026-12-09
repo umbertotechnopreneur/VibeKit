@@ -38,7 +38,7 @@ internal sealed class DesktopCommandService(DesktopWorkspaceModel model, Desktop
 
         var hasContext = includeReaderActions || target.Fingerprint.Length > 0 || target.HeadingId.Length > 0;
         var document = hasContext && workspace.Document?.Path == target.Path ? workspace.Document : null;
-        var commands = DocumentCommands.Create(target, localFiles, document, model.Layout.ReaderExpanded);
+        var commands = DocumentCommands.Create(target, localFiles, document, model.Layout.ReaderExpanded, model.Layout.ReaderLarge);
         return new(workspace, commands, HasSourceContext: document != null,
             ShowReaderOptions: includeReaderActions || document != null,
             ShowAddToAiContext: !target.IsFolder && WorkspacePath.IsMarkdown(target.Path) && target.Path != workspace.Document?.Path);
@@ -113,9 +113,24 @@ internal sealed class DesktopCommandService(DesktopWorkspaceModel model, Desktop
                 }
                 break;
             case "column":
+            case "largeColumn":
             case "expandedColumn":
-                await model.SetLayoutAsync(model.Layout with { ReaderExpanded = action == "expandedColumn" }, token);
-                await handlers.RefreshAppearance(token);
+            case "cycleColumnWidth":
+                // Setting the model before the save yields lets successive presses advance the latest width.
+                var layout = model.Layout;
+                var widthAction = (action, layout.ReaderExpanded, layout.ReaderLarge) switch
+                {
+                    ("cycleColumnWidth", true, _) => "column",
+                    ("cycleColumnWidth", false, true) => "expandedColumn",
+                    ("cycleColumnWidth", false, false) => "largeColumn",
+                    _ => action
+                };
+                var saveLayout = model.SetLayoutAsync(layout with
+                {
+                    ReaderExpanded = widthAction == "expandedColumn",
+                    ReaderLarge = widthAction == "largeColumn"
+                }, token);
+                await Task.WhenAll(saveLayout, handlers.RefreshAppearance(token));
                 break;
             case "sourceHere" when current != null:
                 var sourceLine = DocumentContentService.Describe(current, target).SourceLine;

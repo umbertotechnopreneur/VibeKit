@@ -4,10 +4,9 @@
 
 # Latest delivery
 
-The 2026-12-04 local delivery is **MarkVibe 0.1.0.115** for Windows x64.
-The per-user MSI was installed and launched. The reader zoom bar includes paper,
-reading appearance and file actions. The assistant transcript, API key field,
-preview frame and map inspector use reusable WinUI controls.
+The 2026-12-06 local delivery is **MarkVibe 0.1.0.117** for Windows x64.
+The per-user MSI was installed and launched. **Arrange** in the map toolbar
+opens a compact vertical menu. Folders is checked when grouping is active.
 
 The Release MSI, MSIX and portable ZIP use a compatible x64 Microsoft
 .NET Runtime 10.0. If needed, install the x64 runtime separately from

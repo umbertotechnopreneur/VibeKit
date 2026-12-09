@@ -54,7 +54,7 @@ public sealed partial class DesktopWindow
             {
                 continue;
             }
-            MenuFlyoutItem item = command.Action is "column" or "expandedColumn"
+            MenuFlyoutItem item = command.Action is "column" or "largeColumn" or "expandedColumn"
                 ? new ToggleMenuFlyoutItem { IsChecked = command.Checked }
                 : new MenuFlyoutItem();
             item.Text = T(command.Label);
@@ -116,7 +116,8 @@ public sealed partial class DesktopWindow
         {
             "paper" => ChooseReaderPaperAsync(workspace, token),
             "appearance" => ReaderAppearanceAsync(token),
-            "copyPath" or "reveal" or "terminal" when action == "copyPath" || !_options.SmokeTest =>
+            "cycleColumnWidth" or "copyPath" or "reveal" or "terminal"
+                when !_options.SmokeTest || action is "cycleColumnWidth" or "copyPath" =>
                 ExecuteFileCommandAsync(workspace, new(workspace.Info.Id, document.Path, document.Title, Fingerprint: document.Fingerprint),
                     action, token),
             _ => Task.CompletedTask

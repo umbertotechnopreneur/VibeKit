@@ -32,7 +32,7 @@ localized strings govern implementation where a mockup shows a visual variation.
 | Property | Reference |
 | --- | --- |
 | Placement | Float the zoom control near the bottom inside the relevant viewer. Keep document, map and embedded diagram zoom scoped to their own viewport. |
-| Actions | Zoom out, current percentage, zoom in, fit width and fit height. Use the measured content and available viewport for both fit directions. The main reader adds Paper and Reading appearance, then Copy file path, Show in File Explorer and Open in terminal. |
+| Actions | Zoom out, current percentage, zoom in, fit width and fit height. Use the measured content and available viewport for both fit directions. The main reader adds a button that cycles the centered column through Standard, Large and X-Large, followed by Paper, Reading appearance, Copy file path, Show in File Explorer and Open in terminal. |
 | Material | Keep the scrolling document visible and blurred beneath the glass. Composite the toolbar in the same rendering surface as its content: use a backdrop filter inside WebView2 and in-app Acrylic over native map and comparison views. |
 | Corner radius | 8 px in the visual reference. Use 8 DIP in XAML and 8 CSS px in WebView2. |
 | Resting outline | 1 physical pixel where supported, at 50% opacity. Choose a theme-appropriate neutral stroke. |

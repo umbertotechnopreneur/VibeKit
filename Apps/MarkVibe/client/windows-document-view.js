@@ -63,6 +63,12 @@ function presentViewerZoom(state) {
   viewerZoom.update(state);
 }
 
+/** Resolve the active column preset from the persisted reader layout. */
+function readingWidth(layout) {
+  if (layout.readerExpanded) return "x-large";
+  return layout.readerLarge ? "large" : "standard";
+}
+
 /** Account for responsive wrapping and the actual gap between the glass and the pane's lower edge. */
 function syncZoomInset() {
   if (!zoomHost || !viewerZoom.element.isConnected) return;
@@ -181,7 +187,14 @@ async function applyAppearance({ preferences, layout, dark }, restorePosition = 
       reader.container.style.removeProperty("--reader-paper");
     }
     reader.preferences = preferences;
-    reader.setExpanded(layout.readerExpanded);
+    if (restorePosition) {
+      const width = readingWidth(layout);
+      if (reader.setWidth(width)) {
+        // Fit modes pin the measured article width and must measure the new preset again.
+        documentZoom.scheduleFit();
+      }
+      viewerZoom.setReaderWidth(width);
+    }
     if (restorePosition && !readerPane.hidden) {
       reader.retheme(() => active === rendered);
     }
@@ -327,6 +340,11 @@ async function render(args, signal) {
   nextReader?.container.toggleAttribute("data-focus-reader", view === "read" && !deferMedia && !compactPreview);
   nextReader?.container.toggleAttribute("data-split-reader", view === "split");
   nextReader?.container.toggleAttribute("data-assistant-preview", compactPreview === true);
+  if (nextReader) {
+    const width = readingWidth(layout);
+    nextReader.setWidth(width);
+    viewerZoom.setReaderWidth(width);
+  }
   const sourceLine = position?.sourceLine || (nextSource &&
     (model.headings.find(heading => heading.id === anchor)?.line ?? outlineSourceLine(model, anchor)));
   if (nextReader && deferMedia && !previewMedia) {
@@ -347,9 +365,6 @@ async function render(args, signal) {
     nextSource.scrollToLine(sourceLine);
   } else if (nextSource && nextReader) {
     nextSource.scrollToLine(nextReader.capture().sourceLine);
-  }
-  if (nextReader && layout.readerExpanded) {
-    nextReader.setExpanded(true);
   }
   await nextFrame();
   checkCancelled(signal);

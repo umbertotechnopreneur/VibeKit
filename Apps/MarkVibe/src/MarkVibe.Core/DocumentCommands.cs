@@ -44,7 +44,7 @@ public static class DocumentCommands
 
     /// <summary>Adds only source-backed commands that apply to the clicked current document.</summary>
     public static IReadOnlyList<DocumentMenuItem> Create(
-        FileMenuTarget target, bool localFiles, MarkdownModel? document, bool readerExpanded)
+        FileMenuTarget target, bool localFiles, MarkdownModel? document, bool readerExpanded, bool readerLarge = false)
     {
         var items = CreateFileActions(localFiles, WorkspacePath.IsMarkdown(target.Path),
             target.IsFolder, target.SelectedText.Length > 0).ToList();
@@ -57,8 +57,9 @@ public static class DocumentCommands
         var contextual = new List<DocumentMenuItem>
         {
             new("find", "Find in document", "search"),
-            new("column", "Column", "reader-column", Checked: !readerExpanded),
-            new("expandedColumn", "Expanded column", "reader-expanded", Checked: readerExpanded)
+            new("column", "Standard", "reader-column", Checked: !readerExpanded && !readerLarge),
+            new("largeColumn", "Large", "reader-expanded", Checked: readerLarge && !readerExpanded),
+            new("expandedColumn", "X-Large", "reader-expanded", Checked: readerExpanded)
         };
         if (context.CanGoToSource)
         {

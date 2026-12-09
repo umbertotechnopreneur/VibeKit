@@ -35,7 +35,7 @@ public sealed partial class DesktopWindow
             "copyFile" => '\uE8A5',
             "find" => '\uE721',
             "column" => '\uE8A4',
-            "expandedColumn" => '\uE9A6',
+            "largeColumn" or "expandedColumn" => '\uE9A6',
             "sourceHere" or "exportHtml" => '\uE943',
             "copyPath" or "copySection" => '\uE71B',
             "browser" => '\uE774',

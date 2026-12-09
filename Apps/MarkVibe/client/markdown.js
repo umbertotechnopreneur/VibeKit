@@ -200,11 +200,10 @@ export class MarkdownHost {
       this.historyTimer = setTimeout(() => this.positionListener?.(this.capture()), 220);
     }, { passive: true });
   }
-  /** Change only reader width, retaining the current source-backed reading position. */
-  setExpanded(expanded) {
-    const width = expanded ? "expanded" : "column";
+  /** Apply the selected width without replacing the document, returning whether it changed. */
+  setWidth(width) {
     if (this.container.dataset.readerWidth === width) {
-      return;
+      return false;
     }
 
     const visible = this.model && this.body.clientHeight > 0;
@@ -214,6 +213,7 @@ export class MarkdownHost {
       // Read the new block geometry only after changing width; no content is replaced.
       this.restore(position);
     }
+    return true;
   }
   /** Replace reader content and its local asset leases while rejecting obsolete asynchronous work. */
   async render({ document: model, workspaceId, position, anchor, prepareMedia }, signal) {

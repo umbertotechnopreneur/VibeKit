@@ -1,3 +1,7 @@
+> **File name** `map-layout.md`<br>
+> **Full path** `E:\vibekit\Apps\MarkVibe\docs\map-layout.md`<br>
+> **Path relative to the MarkVibe application root** `docs/map-layout.md`
+
 # Document map layout
 
 Each opened workspace keeps one `.markvibe-map.json` in its top-level folder.
@@ -14,9 +18,10 @@ The native canvas, cards and controls follow the application's light or dark
 appearance. Settings offers ten paired color presets and a separate graph font.
 The active preset supplies the canvas, directional links and selection accent.
 Document and folder colors are retained when changing presets. The
-map toolbar shows search, fit and the inspector toggle beside the **Map arrangement**
-and **Map options** flyouts. Layout presets are grouped in the first flyout.
-Filters, saved views, recent pages and editing actions are in the second.
+map toolbar shows search, fit and the inspector toggle beside **Arrange** and
+**Map options**. **Arrange** opens a compact menu with Star, Circle, Grid, Tree
+and Folders. Folders shows a check while grouping is active. Filters, saved
+views, recent pages and editing actions are in **Map options**.
 Enable **Acrylic map surfaces** in Settings to tint and blur the background where
 Windows supports transparency. Theme-matched solid surfaces provide the fallback.
 
@@ -342,3 +347,7 @@ by side. Its preferred width (220–600 px, initially 290 px) is saved in
 the desktop layout model and restored on
 restart. Window resizing constrains the visible
 width without overwriting that preference. Narrow windows use the preview overlay.
+
+> **File name** `map-layout.md`<br>
+> **Full path** `E:\vibekit\Apps\MarkVibe\docs\map-layout.md`<br>
+> **Path relative to the MarkVibe application root** `docs/map-layout.md`

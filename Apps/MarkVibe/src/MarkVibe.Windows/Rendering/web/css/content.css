@@ -27,6 +27,8 @@
  * Modified with AI: OpenAI Codex; inline document reading in desktop and compact maps; 2026-11-20
  * Modified with AI: OpenAI Codex; focused desktop reading column and typography; 2026-12-03
  * Human guidance: Umberto Giacobbi; selected the Focus rendering for MarkVibe
+ * Modified with AI: OpenAI Codex; three reading column widths; 2026-12-06
+ * Human guidance: Umberto Giacobbi; cycle the column width from the zoom bar
  * Evidence: AI-DEVELOPMENT-DISCLOSURE.md; .github/tasks/archive.md
  *
  * Copyright (c) 2026 Umberto Giacobbi
@@ -250,6 +252,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus
   stroke-linejoin: round;
 }
 .mv-document-zoom .mv-zoom-action { min-inline-size: 36px; block-size: 30px; }
+.mv-document-zoom .mv-reader-width-action {
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 90px;
+  font-size: var(--mv-control-size, 12px);
+  font-weight: 600;
+}
 .mv-document-zoom .mv-zoom-level { min-inline-size: max(48px, 6ch); font-size: 14px; font-weight: 600; }
 .mv-zoom-level {
   min-inline-size: 7ch;
@@ -1047,12 +1057,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus
 }
 :host .reader > .markdown {
   --reader-gutter: clamp(16px, 3vw, 32px);
-  width: min(74ch, calc(100% - 2 * var(--reader-gutter)));
+  --reader-measure: 74ch;
+  --focus-reader-measure: 792px;
+  width: min(var(--reader-measure), calc(100% - 2 * var(--reader-gutter)));
   max-width: none;
   margin-inline: auto;
   padding: clamp(16px, 3vw, 30px) 0 64px;
 }
-:host([data-reader-width="expanded"]) .reader > .markdown {
+:host([data-reader-width="large"]) .reader > .markdown {
+  --reader-measure: 100ch;
+  --focus-reader-measure: 1080px;
+}
+:host([data-reader-width="x-large"]) .reader > .markdown {
   --reader-gutter: clamp(16px, 2vw, 32px);
   width: calc(100% - 2 * var(--reader-gutter));
 }
@@ -1073,8 +1089,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus
   --reader-gutter: clamp(18px, 4vw, 42px);
   padding-top: clamp(24px, 4vw, 50px);
 }
-:host([data-focus-reader]:not([data-reader-width="expanded"])) .reader > .markdown {
-  width: min(calc(792px * var(--reading-scale, 1)), 74ch, calc(100% - 2 * var(--reader-gutter)));
+:host([data-focus-reader]:not([data-reader-width="x-large"])) .reader > .markdown {
+  width: min(
+    calc(var(--focus-reader-measure) * var(--reading-scale, 1)),
+    var(--reader-measure),
+    calc(100% - 2 * var(--reader-gutter))
+  );
 }
 :host([data-focus-reader][data-document-style="technical"]) .reader > .markdown:not(.mv-document-theme) {
   font-size: calc(clamp(var(--mv-body-size, 16px), 2.1vw, 20px) * var(--reading-scale, 1));

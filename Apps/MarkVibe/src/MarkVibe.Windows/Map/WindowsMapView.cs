@@ -67,7 +67,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     private readonly SolidColorBrush _incomingInk = new();
     private readonly SolidColorBrush _outgoingInk = new();
     private bool _highContrast;
-    private readonly NativeWrapPanel _arrangements = new() { Spacing = 6 };
     private readonly StackPanel _picked = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
     private readonly ScrollViewer _pickedScroll;
     private readonly WindowsMapInspector _inspector = new(ink => CardIcon(MapLayoutCodec.DefaultIcon, ink));
@@ -82,7 +81,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     private readonly WindowsMapDocumentPresentation _documentPresentation = new();
     private readonly AutoSuggestBox _search = new() { Width = 220, TextMemberPath = "Title", QueryIcon = new SymbolIcon(Symbol.Find) };
     private readonly TextBlock _searchFeedback = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly ToggleButton _folders = new() { Content = "Folders" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ListView _compact = new() { IsItemClickEnabled = true, Visibility = Visibility.Collapsed };
     private readonly Border _comparison = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(10), Padding = new Thickness(12), CornerRadius = new CornerRadius(8) };
@@ -390,7 +388,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _toolbar.PrimaryCommands.Add(_optionsButton);
         _toolbar.PrimaryCommands.Add(_inspectorToggle);
         _fitButton.Click += (_, _) => _canvas.Fit();
-        _arrangeButton.Flyout = MapMenu(_arrangements);
+        _arrangeButton.Flyout = BuildArrangeMenu();
         _optionsButton.Flyout = BuildMapOptions();
         WindowsPaperSurface.AttachFlyout(_arrangeButton.Flyout);
         WindowsPaperSurface.AttachFlyout(_optionsButton.Flyout);
@@ -399,12 +397,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _legend.Children.Add(CreateLegendKey(_incomingCaption, _incomingInk, incoming: true));
         _legend.Children.Add(CreateLegendKey(_outgoingCaption, _outgoingInk, incoming: false));
 
-        foreach (var preset in new[] { "Star", "Circle", "Grid", "Tree" })
-        {
-            _arrangements.Children.Add(ButtonFor(preset, () => Arrange(preset.ToLowerInvariant())));
-        }
-        _arrangements.Children.Add(_folders);
-        _folders.Click += (_, _) => Arrange("folders");
         _search.ItemTemplate = _documentPresentation.SuggestionTemplate;
         _search.TextChanged += (_, args) =>
         {
@@ -439,6 +431,38 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
             }
         };
 
+    }
+
+    /// <summary>Lists arrangement commands in a native menu and reads the active folder grouping on opening.</summary>
+    private MenuFlyout BuildArrangeMenu()
+    {
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        var folders = new RadioMenuFlyoutItem { GroupName = "MapArrangement" };
+        (string Label, MenuFlyoutItem Item)[] commands =
+        [
+            ("Star", new MenuFlyoutItem()),
+            ("Circle", new MenuFlyoutItem()),
+            ("Grid", new MenuFlyoutItem()),
+            ("Tree", new MenuFlyoutItem()),
+            ("Folders", folders)
+        ];
+        foreach (var (label, item) in commands)
+        {
+            var preset = label.ToLowerInvariant();
+            item.Click += (_, _) => Arrange(preset);
+            menu.Items.Add(item);
+        }
+        menu.Opening += (_, _) =>
+        {
+            foreach (var (label, item) in commands)
+            {
+                item.Text = T(label);
+                SetToolbarHint(item, item.Text, CommandHint(label));
+            }
+            folders.IsChecked = _model?.Atlas.FolderGroups == true;
+            WindowsUiFont.ApplyTo(menu);
+        };
+        return menu;
     }
 
     /// <summary>Applies an arrangement and animates the measured viewport into the resulting layout.</summary>
@@ -502,17 +526,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _displayedComparison = _displayedPicked = _displayedTrail = [];
         try
         {
-            foreach (var button in _arrangements.Children.OfType<Button>())
-            {
-                if (button.Tag is string label)
-                {
-                    if (button.Content is string)
-                    {
-                        button.Content = T(label);
-                    }
-                    SetCommandHint(button, CommandHint(label));
-                }
-            }
             _search.PlaceholderText = T("Find a document");
             _comparisonTitle.Text = T("Compare documents");
             if (_comparisonClose != null)
@@ -532,8 +545,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
             _outgoingCaption.Text = T("Outgoing");
             _searchFeedback.Text = T("No matching documents");
             AutomationProperties.SetName(_split, T("Resize document preview"));
-            _folders.Content = T("Folders");
-            SetCommandHint(_folders, "Group by folder");
             SetCommandHint(_split, "Resize document preview");
             SetToolbarHint(_search, _search.PlaceholderText, "Find a document");
             LocalizeMapOptions();
@@ -599,7 +610,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
             _lens.IsOn = stats.LensEnabled;
             UpdateLegendVisibility();
             _picking.IsOn = stats.SelectionEnabled;
-            _folders.IsChecked = model.Atlas.FolderGroups;
             var referenceLabel = ReferenceLabel(model.SelectedPath);
             _referenceCaption.Text = T(referenceLabel);
             _referenceButton.IsEnabled = model.SelectedPath.Length > 0;
@@ -1123,9 +1133,7 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     private void UpdateViewport()
     {
         var compact = _touchOnly || ActualWidth < 640;
-        var menuWidth = Math.Clamp(ActualWidth - 56, 220, 420);
         SizeMapOptions();
-        _arrangements.Width = Math.Min(320, menuWidth);
         if (compact && _canvas.Visibility == Visibility.Visible)
         {
             SuspendInteractions();
@@ -1245,7 +1253,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
         _acrylic = acrylic;
         _highContrast = highContrast;
         var theme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        _arrangements.RequestedTheme = theme;
         _optionsPanel.RequestedTheme = theme;
         _canvas.SetAppearance(palette, MapSurface(palette.Canvas));
         if (acrylic && !highContrast)
@@ -1276,17 +1283,6 @@ internal sealed partial class WindowsMapView : UserControl, IDisposable
     private Brush MapSurface(Color color) => _acrylic && !_highContrast
         ? new AcrylicBrush { TintColor = color, TintOpacity = .42, TintLuminosityOpacity = .48, FallbackColor = color }
         : ComparisonBrush(color);
-
-    /// <summary>Groups secondary graph commands in a native, scrollable flyout.</summary>
-    private static Flyout MapMenu(FrameworkElement content) => new()
-    {
-        Content = new ScrollViewer
-        {
-            Content = content,
-            MaxHeight = 460,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        }
-    };
 
     /// <summary>Draws one direction key with the same stroke convention used for the selected document's edges.</summary>
     private static StackPanel CreateLegendKey(TextBlock caption, Brush ink, bool incoming)

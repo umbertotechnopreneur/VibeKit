@@ -122,8 +122,7 @@ internal static class FullscreenFooter
                 }
                 else
                 {
-                    segments.Add(new Segment(value[start..colon], key));
-                    segments.Add(new Segment(":", divider));
+                    segments.Add(new Segment(value[start..(colon + 1)], key));
                     segments.Add(new Segment(value[(colon + 1)..end], label));
                 }
 

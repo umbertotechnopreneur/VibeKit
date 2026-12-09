@@ -4,7 +4,9 @@
 
 # Latest completed task
 
-Chat command execution stays in the review dialog over the conversation. It labels stdout and stderr, shows elapsed time during silence, and accepts typed or pasted replies. When the process ends, the dialog closes and the captured result appears above the chat prompt.
+## 2026-12-09 — Terminal dialogs and command execution
+
+Public update: First-run setup and Settings open over Home, and you can search CLI features by task. In chat, preview, edit, and run commands in one dialog. The timer keeps running while a command is quiet, stdout and stderr are labeled, and you can type or paste replies before returning to the chat prompt.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

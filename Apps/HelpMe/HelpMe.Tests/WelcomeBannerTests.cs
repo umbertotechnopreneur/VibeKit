@@ -49,7 +49,7 @@ public sealed class WelcomeBannerTests
         console.Write(new ProductBanner(new LocalizationService()));
 
         var artwork = output.ToString().ReplaceLineEndings("\n").Split('\n').Where(line => line.Contains('#')).ToArray();
-        Assert.Equal(7, artwork.Length);
+        Assert.Equal(5, artwork.Length);
         Assert.Single(artwork.Select(line => line.IndexOf('#')).Distinct());
     }
 

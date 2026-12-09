@@ -32,15 +32,19 @@ internal static class BoundedProcessRunner
     /// <param name="displayCommand">The command retained in the result.</param>
     /// <param name="timeout">Total deadline, or InfiniteTimeSpan for foreground execution.</param>
     /// <param name="cancellationToken">Cancels the application.</param>
-    /// <param name="standardInput">Optional approved source transported through stdin.</param>
+    /// <param name="standardInput">Optional approved source or local data transported through stdin.</param>
     /// <param name="output">Receives serialized, normalized live updates.</param>
     /// <param name="stopToken">Interrupts this command without cancelling the application.</param>
+    /// <param name="liveInput">Supplies replies to the active child until EOF or exit.</param>
     /// <exception cref="ArgumentOutOfRangeException">The deadline is not positive or infinite.</exception>
     /// <exception cref="InvalidOperationException">The process could not be started.</exception>
     internal static async Task<CommandExecutionResult> RunAsync(
         ProcessStartInfo startInfo, string displayCommand, TimeSpan timeout, CancellationToken cancellationToken,
-        string? standardInput = null, Action<CommandOutputUpdate>? output = null, CancellationToken stopToken = default)
+        string? standardInput = null, Action<CommandOutputUpdate>? output = null, CancellationToken stopToken = default,
+        System.Threading.Channels.Channel<string>? liveInput = null)
     {
+        if (standardInput is not null && liveInput is not null)
+            throw new ArgumentException("Command source and live replies cannot share stdin.", nameof(liveInput));
         var hasFiniteTimeout = timeout != Timeout.InfiniteTimeSpan;
         var isTimeoutOutOfRange = timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > uint.MaxValue - 1;
         if (hasFiniteTimeout && isTimeoutOutOfRange)
@@ -84,7 +88,8 @@ internal static class BoundedProcessRunner
         // Drain both pipes concurrently so a full stderr buffer cannot block stdout or process exit.
         var outputTask = ReadBoundedAsync(process.StandardOutput.BaseStream, false, publish, deadline);
         var errorTask = ReadBoundedAsync(process.StandardError.BaseStream, true, publish, deadline);
-        var inputTask = WriteInputAsync(process.StandardInput, standardInput, deadline);
+        using var inputLifetime = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var inputTask = WriteInputAsync(process.StandardInput, standardInput, liveInput, deadline, inputLifetime.Token);
         var timedOut = false;
         var outputDrainInterrupted = false;
 
@@ -97,6 +102,11 @@ internal static class BoundedProcessRunner
             else
             {
                 await supervisor.WaitForCommandExitAsync(process, deadline.Token).ConfigureAwait(false);
+            }
+            if (liveInput is not null)
+            {
+                liveInput.Writer.TryComplete();
+                await inputLifetime.CancelAsync().ConfigureAwait(false);
             }
             // A descendant retaining a pipe must not keep the UI waiting after the launched process exits.
             if (timeout == Timeout.InfiniteTimeSpan)
@@ -163,11 +173,14 @@ internal static class BoundedProcessRunner
 
     #region Implementation
 
-    /// <summary>Transmits large approved source without command-line length limits or temporary source files.</summary>
+    /// <summary>Sends approved source or local data through the child's input pipe, then signals EOF.</summary>
     /// <param name="writer">The child process input stream.</param>
-    /// <param name="input">Optional approved source to transmit.</param>
-    /// <param name="deadline">The shared lifetime cancelled if input transmission fails.</param>
-    private static async Task WriteInputAsync(StreamWriter writer, string? input, CancellationTokenSource deadline)
+    /// <param name="input">Optional approved source or local data to transmit.</param>
+    /// <param name="deadline">The shared lifetime cancelled if required input transmission fails.</param>
+    /// <param name="liveInput">Optional queue of user-submitted replies.</param>
+    /// <param name="inputToken">Ends this pump independently when the shell exits.</param>
+    private static async Task WriteInputAsync(StreamWriter writer, string? input, System.Threading.Channels.Channel<string>? liveInput,
+        CancellationTokenSource deadline, CancellationToken inputToken)
     {
         try
         {
@@ -175,6 +188,22 @@ internal static class BoundedProcessRunner
             {
                 await writer.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(input), deadline.Token).ConfigureAwait(false);
             }
+            if (liveInput is not null)
+            {
+                await foreach (var reply in liveInput.Reader.ReadAllAsync(inputToken).ConfigureAwait(false))
+                {
+                    await writer.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(reply), inputToken).ConfigureAwait(false);
+                    await writer.BaseStream.FlushAsync(inputToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (IOException) when (liveInput is not null)
+        {
+            // Some programs close their input before they finish producing output.
+        }
+        catch (OperationCanceledException) when (liveInput is not null && inputToken.IsCancellationRequested)
+        {
+            // The shell exited or was stopped. Final output is drained independently.
         }
         catch
         {
@@ -183,6 +212,7 @@ internal static class BoundedProcessRunner
         }
         finally
         {
+            liveInput?.Writer.TryComplete();
             writer.Close();
         }
     }

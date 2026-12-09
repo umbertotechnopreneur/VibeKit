@@ -39,6 +39,7 @@ public sealed class HomeViewTests
     [InlineData('5', HomeAction.Skills, false)]
     [InlineData('6', HomeAction.Settings, false)]
     [InlineData('7', HomeAction.Help, false)]
+    [InlineData('8', HomeAction.Catalog, false)]
     [InlineData('0', HomeAction.Exit, false)]
     public async Task NumberSelectsWithoutEnter(char digit, HomeAction expected, bool shift)
     {
@@ -61,6 +62,50 @@ public sealed class HomeViewTests
 
         Assert.Equal(HomeAction.Exit, await view.ChooseAsync(default));
         Assert.Empty(keys);
+    }
+
+    /// <summary>Every user-facing CLI command has a launchable task with translated fields and valid arguments.</summary>
+    [Fact]
+    public void CatalogCoversEveryCliAction()
+    {
+        var text = new LocalizationService();
+        var parser = new CommandLineParser(text);
+        var commands = new HashSet<AppCommand>();
+        foreach (var entry in HomeCommandCatalog.All)
+        {
+            var fields = entry.Fields ?? [];
+            foreach (var language in SupportedLanguages.All)
+            {
+                foreach (var key in fields.Select(field => field.LabelKey).Append(entry.LabelKey).Append(entry.HelpKey))
+                    Assert.True(UiTextCatalog.TryGet(key, language.Code, out _), key);
+            }
+            foreach (var fillOptional in new[] { false, true })
+            {
+                var values = fields.Select(field => field.Optional && !fillOptional ? "" : field.Option == "--resume"
+                    ? "123456781234123412341234567890ab" : "sample with spaces").ToArray();
+                var result = parser.Parse(entry.Bind(values));
+                Assert.True(result.Succeeded, string.Join(' ', entry.Arguments) + " " + result.Error);
+                commands.Add(result.Options!.Command);
+            }
+        }
+        Assert.Equal(Enum.GetValues<AppCommand>().Where(command => command != AppCommand.Main).Order(), commands.Order());
+    }
+
+    /// <summary>Searches by intent in Italian and preserves command-like text as a literal request.</summary>
+    [Fact]
+    public void CatalogMatchesTasksAndKeepsRequestsLiteral()
+    {
+        var text = new LocalizationService();
+        text.SetLanguage("it");
+        Assert.Equal("--costs", HomeCommandCatalog.Find("quanto ho speso", key => text.Text(key), text.Culture)[0].Arguments[0]);
+        Assert.Empty(HomeCommandCatalog.Find("zzxxyy", key => text.Text(key), text.Culture));
+        var script = HomeCommandCatalog.All.Single(entry => entry.Arguments[0] == "--script");
+        var result = new CommandLineParser(text).Parse(script.Bind(["--yes", "input file", "output file"]));
+        Assert.True(result.Succeeded);
+        Assert.False(result.Options!.Yes);
+        Assert.Equal("--yes", result.Options.Query);
+        Assert.Equal("input file", result.Options.InputFile);
+        Assert.Equal("output file", result.Options.OutputFile);
     }
 
     /// <summary>Arrow keys move focus and Enter activates the highlighted destination.</summary>

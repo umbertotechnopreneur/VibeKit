@@ -43,6 +43,7 @@ public sealed class CommandExecutionService : ICommandExecutionService
 {
     #region Fields
 
+    private const int MaximumCommandLineCharacters = 8_000;
     private readonly ILogger<CommandExecutionService> _logger;
 
     #endregion
@@ -78,10 +79,14 @@ public sealed class CommandExecutionService : ICommandExecutionService
             throw new InvalidOperationException("Command authorization is missing or expired.");
         }
 
-        var streamSource = command.Text.Length > 8_000;
+        var streamSource = !CanUseSeparateInput(command.Text);
+        if (streamSource && command.StandardInput is not null)
+        {
+            throw new InvalidOperationException("The command source already uses standard input.");
+        }
         _logger.LogInformation("Authorized command starting. AuthorizationId={AuthorizationId}, RiskScore={RiskScore}", command.AuthorizationId, command.Assessment.Score);
         var result = await BoundedProcessRunner.RunAsync(BuildStartInfo(command), command.Text, timeout, cancellationToken,
-            streamSource ? command.Text : null, output, stopToken).ConfigureAwait(false);
+            streamSource ? command.Text : null, output, stopToken, command.StandardInput).ConfigureAwait(false);
         _logger.LogInformation("Authorized command completed. AuthorizationId={AuthorizationId}, ExitCode={ExitCode}, TimedOut={TimedOut}, ElapsedMs={ElapsedMs}",
             command.AuthorizationId, result.ExitCode, result.TimedOut, result.ElapsedMilliseconds);
         return result with { Shell = command.Shell };
@@ -91,10 +96,14 @@ public sealed class CommandExecutionService : ICommandExecutionService
 
     #region Implementation
 
+    /// <summary>Checks whether the approved shell invocation leaves the input pipe free for command data.</summary>
+    internal static bool CanUseSeparateInput(string command) => command.Length <= MaximumCommandLineCharacters;
+
     /// <summary>Builds a non-interactive child process for the exact approved interpreter and command.</summary>
     internal static ProcessStartInfo BuildStartInfo(ApprovedCommand approved)
     {
         var command = approved.Text;
+        var streamSource = !CanUseSeparateInput(command);
         var startInfo = new ProcessStartInfo
         {
             WorkingDirectory = approved.Assessment.WorkingDirectory,
@@ -119,8 +128,8 @@ public sealed class CommandExecutionService : ICommandExecutionService
             // Privileged mode ignores imported shell functions, BASH_ENV and inherited shell options.
             // It does not request elevation or change the user's identity.
             startInfo.ArgumentList.Add("-p");
-            startInfo.ArgumentList.Add(command.Length > 8_000 ? "-s" : "-c");
-            if (command.Length <= 8_000) startInfo.ArgumentList.Add(command);
+            startInfo.ArgumentList.Add(streamSource ? "-s" : "-c");
+            if (!streamSource) startInfo.ArgumentList.Add(command);
             foreach (var name in startInfo.Environment.Keys.Where(name => name.StartsWith("BASH_FUNC_", StringComparison.Ordinal)
                          || name is "BASH_ENV" or "ENV" or "SHELLOPTS" or "BASHOPTS" or "CDPATH" or "GLOBIGNORE" or "PS4" or "PROMPT_COMMAND").ToArray())
                 startInfo.Environment.Remove(name);
@@ -132,7 +141,7 @@ public sealed class CommandExecutionService : ICommandExecutionService
         startInfo.ArgumentList.Add("-NoProfile");
         startInfo.ArgumentList.Add("-NonInteractive");
         startInfo.ArgumentList.Add("-Command");
-        startInfo.ArgumentList.Add(command.Length > 8_000
+        startInfo.ArgumentList.Add(streamSource
             ? "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Invoke-Expression ([Console]::In.ReadToEnd()); if (-not $?) { exit 1 }"
             : command);
         return startInfo;

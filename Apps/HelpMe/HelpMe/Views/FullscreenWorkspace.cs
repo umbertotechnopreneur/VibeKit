@@ -36,8 +36,11 @@ internal static class FullscreenWorkspace
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
 
+        var headingStyle = focused
+            ? $"bold {TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}"
+            : $"bold {TerminalTheme.Primary}";
         return new Rows(
-            new FullscreenLine($"{(focused ? "> " : "  ")}{title}", Style.Parse("bold " + TerminalTheme.Accent)),
+            new FullscreenLine($"{(focused ? "> " : "  ")}{title}  ", Style.Parse(headingStyle)),
             showDivider ? new ThemeSeparator() : new Text(" "));
     }
 

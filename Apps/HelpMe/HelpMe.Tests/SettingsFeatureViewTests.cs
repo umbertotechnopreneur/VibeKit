@@ -47,7 +47,7 @@ public sealed class SettingsFeatureViewTests
     [InlineData(true)]
     public void Collect_ThemeDetails_AreOptionalAndDoNotChangeTheDraft(bool expanded)
     {
-        var input = expanded ? Choose(6).Concat(Choose(1)) : [];
+        var input = expanded ? Choose(PersonalizationFieldCount - 1).Concat(Choose(1)) : [];
         var harness = Create(input.Concat(Choose(PersonalizationFieldCount + SectionCount)));
         var state = State(SettingsSection.Theme, null);
         state = state with { Settings = state.Settings with { SetupCompleted = true } };

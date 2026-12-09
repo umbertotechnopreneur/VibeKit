@@ -25,7 +25,7 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
-/// <summary>Edits setup preferences in a temporary fullscreen form while preserving the main terminal buffer.</summary>
+/// <summary>Edits settings in a modal over Home while preserving the main terminal buffer.</summary>
 public sealed class FullscreenSetupView : ISetupView
 {
 
@@ -139,7 +139,14 @@ public sealed class FullscreenSetupView : ISetupView
     {
         if (FullscreenForm.CanUse(_console))
         {
-            var form = new FullscreenForm(_console, _text, _shell.Options);
+            var overlay = new TerminalOverlayPainter(_console,
+                frame => HomeView.CreateBackdrop(_text, _shell.Options, frame, HomeAction.Settings),
+                maxWidth: 112, maxHeight: 34,
+                topInset: frame => frame.Height >= HomeView.BannerMinimumHeight
+                    ? FullscreenHeader.Height + WelcomeBanner.ArtworkHeight + 1 : FullscreenHeader.Height,
+                bottomInset: frame => frame.Height >= 34 ? FullscreenFooter.Height() : 2,
+                backdropVersion: () => _text.Language, widthPercent: 85);
+            var form = new FullscreenForm(_console, _text, _shell.Options, overlay);
             var saved = form.Run("Settings.Title", pages, () => ValidatePages(pages) ?? ValidateFeatures(draft), initialPage);
 
             return (saved, form.SelectedPageIndex);

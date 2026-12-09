@@ -104,7 +104,9 @@ public sealed class ChatView : IChatView
         var icon = TerminalTheme.IconPrefix(_shell.Options, "💬", ">");
 
         TerminalTheme.WriteRule(_console, $"{icon}{_text.Text("Chat.Title")}", TerminalTheme.Accent);
-        var shortcuts = new[] { "/goal", "/run", "/results", "/suspend", "/resume", "/help" };
+        var shortcuts = new[] { "/goal", "/results", "/suspend", "/resume", "/help" };
+        ConversationText.Write(_console, new Markup($"[bold {TerminalTheme.Info}]/run[/] " +
+            $"[{TerminalTheme.Primary}]{Markup.Escape(_text.Text("Chat.RunFromPrompt"))}[/]"));
 
         _console.MarkupLine($"  [{TerminalTheme.Muted}]{Markup.Escape(_text.Text("Chat.CommandsHeading"))}[/] " +
             string.Join($" [{TerminalTheme.Divider}]·[/] ", shortcuts.Select(shortcut =>

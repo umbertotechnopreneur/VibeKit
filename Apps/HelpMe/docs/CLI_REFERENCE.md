@@ -25,7 +25,7 @@ See the [skills and memory guide](SKILLS_AND_MEMORY.md) before collecting messag
 Run `hm` without arguments to open the home menu. Move with the arrow keys and
 press Enter, or press a number to jump directly. From here you can
 chat about a command, write a script, diagnose an error, view memories, manage
-skills, change preferences, or open help. Press `0` or Esc to exit. Script and
+skills, change preferences, or open help. Press `8` or `/` to search all CLI tasks by what you want to do. Press `0` or Esc to exit. Script and
 error prompts accept multiline pastes; leave the prompt empty to return to the
 menu. Finishing a selected workflow returns to the menu.
 
@@ -209,7 +209,7 @@ process. Configure your shell or secret manager before starting another session.
 HelpMe saves your language after the first step and your preferences after the
 third. If you leave early, the next run offers any saved key for verification.
 Press Ctrl+C to cancel. The connection check times out after 30 seconds.
-The setup screens stay in your terminal history.
+In a terminal that supports the alternate screen, one setup dialog stays over Home as you move through the wizard. Closing the dialog restores your terminal history. Smaller or simpler terminals use scrolling prompts.
 
 “Dreaming” means reviewing collected chat excerpts to propose useful memories.
 Excerpts are stored locally with recognizable secrets obscured; relevant excerpts
@@ -217,7 +217,11 @@ are sent to OpenAI during analysis. You review the resulting proposals before th
 become memories. This opt-in controls learning collection, not the separate local
 activity and usage records. Use `hm --learning` to manage learning.
 
-After setup, **Open the main menu** takes you straight into HelpMe. If a specific
+After setup, choose **Try my first command in chat** to preview a command that lists up to ten entries in the current directory. You can run it, copy it, or cancel it. The chat stays open for your next request. Use `/exit` to leave it.
+
+In the Home catalog, search for “spent” to find AI costs. Choose a result with the arrow keys and Enter. HelpMe asks for any paths or other values the task needs. The result stays visible until you press Enter to return to Home.
+
+**Open the main menu** takes you straight into HelpMe. If a specific
 command opened setup, choose **Finish** and enter the command again when ready.
 **Open the PDF guide** opens the offline [two-page command guide](../output/pdf/helpme-quick-reference.pdf)
 in your default reader. You can reopen it from **Command guide (PDF)** in
@@ -427,8 +431,10 @@ Each proposed command goes through the same pipeline:
 3. For an eligible command, show a progress bar counting down from five seconds.
    **Enter** runs it immediately. **Esc** cancels the current command chain;
    **Ctrl+C** cancels the application. The countdown remains active with `--no-animation`.
-4. Show live output. During silence the status reports elapsed time and how long ago output arrived. Esc requests a stop. After the process exits, the AI receives bounded, redacted output.
+4. Watch stdout and stderr as the process writes them. In an interactive ANSI terminal, one status line updates every second during silence. It shows elapsed time and the time since the last output. Esc requests a stop. After the process exits, the AI receives bounded, redacted output unless you supplied a reply.
    Any next command must pass its own review and countdown.
+
+In chat, a terminal that supports the command dialog keeps the execution, separate stdout and stderr labels, and elapsed time in that same dialog. When a running command asks a question through stdin, type or paste your answer and press **Enter**. Repeat for each question. **Ctrl+D** sends any remaining draft and closes stdin. When the process ends, the dialog closes and you can read the captured result above the chat prompt. Runs where you send a reply keep both streams local. Programs that require a real terminal, such as editors and password prompts, use the terminal handoff. Commands longer than 8,000 characters use stdin to carry the reviewed script itself.
 
 In chat and one-off questions, choose **Edit command** during manual review or press **E** during the direct countdown. The editor opens with the exact command. Press **Enter** to review your draft again, or **Esc** to cancel it. Every revision receives a fresh risk assessment and approval or countdown in the same shell and working directory.
 

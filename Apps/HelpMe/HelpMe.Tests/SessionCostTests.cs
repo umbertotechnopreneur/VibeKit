@@ -43,9 +43,11 @@ public sealed class SessionCostTests
         await fixture.Audit.RecordAsync("command_authorization", "denied", "chat", new { }, default);
         await fixture.Audit.AppendSessionEventAsync("chat", "command_output", new { Cancelled = true }, default);
         await fixture.Audit.AppendSessionEventAsync("chat", "command_interrupted", new { }, default);
+        await fixture.Audit.AppendSessionEventAsync("chat", "command_completed", new { Cancelled = false }, default);
+        await fixture.Audit.AppendSessionEventAsync("chat", "command_completed", new { Cancelled = true }, default);
         await fixture.Audit.AppendSessionEventAsync("chat", "command_suggestion_declined", new { count = 3 }, default);
 
-        Assert.Equal(new SessionCommandCounts(1, 3), await fixture.Database.GetSessionCommandCountsAsync("chat", default));
+        Assert.Equal(new SessionCommandCounts(2, 4), await fixture.Database.GetSessionCommandCountsAsync("chat", default));
         Assert.Equal(new SessionCommandCounts(1, 0), await fixture.Database.GetSessionCommandCountsAsync("other", default));
     }
 

@@ -139,16 +139,8 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
         if (options.Command == AppCommand.About) return _about.Run(options, cancellationToken);
 
-        if (options.Command == AppCommand.Lenna)
-        {
-            var result = await VibeKit.Terminal.LennaConsole.WriteAsync(cancellationToken).ConfigureAwait(false);
-            if (result == VibeKit.Terminal.LennaResult.Displayed) return 0;
-
-            _shell.RenderError(result == VibeKit.Terminal.LennaResult.InvalidLocalImage
-                ? _text.Text("Lenna.Unavailable", VibeKit.Terminal.LennaConsole.AssetPath)
-                : _text.Text("Lenna.DownloadUnavailable"));
-            return 1;
-        }
+        var utility = await RunUtilityAsync(options.Command, cancellationToken).ConfigureAwait(false);
+        if (utility.HasValue) return utility.Value;
 
         if (options.Command == AppCommand.Help && !_license.AllowsCommands)
         {
@@ -158,15 +150,6 @@ public sealed class HelpMeApplication : IHelpMeApplication
             return 0;
         }
 
-        if (options.Command == AppCommand.PrepareLogs)
-        {
-            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            var result = await _diagnosticBundles.PrepareAsync(desktop, cancellationToken).ConfigureAwait(false);
-            _shell.RenderSuccess(_text.Text("Logs.Prepared", result.Path, result.LogFileCount));
-            _shell.RenderNotice(_text.Text("Logs.ReviewBeforeSending"));
-
-            return 0;
-        }
 
         await _database.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var promptCount = (await _prompts.ListAsync(cancellationToken).ConfigureAwait(false)).Count;
@@ -207,18 +190,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
         {
             if (options.Command == AppCommand.Reset)
             {
-                if (options.ResetAll)
-                {
-                    await _database.ResetAsync(cancellationToken).ConfigureAwait(false);
-                    settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
-                }
-
-                await _settings.SaveAsync(settings with
-                {
-                    SetupCompleted = false,
-                    DirectModeEnabled = false,
-                    UpdatedAt = DateTimeOffset.UtcNow
-                }, cancellationToken).ConfigureAwait(false);
+                await RestartSetupAsync(settings, options.ResetAll, cancellationToken).ConfigureAwait(false);
 
                 return 0;
             }
@@ -235,9 +207,16 @@ public sealed class HelpMeApplication : IHelpMeApplication
                 CommandPreconditions.RequireInteractive(_text);
 
                 var openHome = options.Command == AppCommand.Main;
-                var completed = await _firstRun.RunAsync(settings, openHome, cancellationToken).ConfigureAwait(false);
+                var destination = await _firstRun.RunAsync(settings, openHome, cancellationToken).ConfigureAwait(false);
+                if (destination == FirstRunDestination.Practice)
+                {
+                    var saved = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
+                    var chatSettings = CommandShellResolver.ForInvocation(saved, options.Shell);
+                    await _commands.DispatchAsync(options with { Command = AppCommand.Chat, PracticeFirstCommand = true },
+                        chatSettings, promptCount, cancellationToken).ConfigureAwait(false);
+                }
 
-                return completed && openHome
+                return openHome && destination is FirstRunDestination.Home or FirstRunDestination.Practice
                     ? await RunHomeAsync(options, promptCount, cancellationToken).ConfigureAwait(false)
                     : 0;
             }
@@ -327,36 +306,67 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
             try
             {
-                string? query = null;
-
-                if (action is HomeAction.Script or HomeAction.Diagnose)
+                CommandLineOptions invocation;
+                if (action == HomeAction.Catalog)
                 {
-                    query = await _home.ReadRequestAsync(action, current.MaxMessageCharacters, cancellationToken).ConfigureAwait(false);
-
-                    if (string.IsNullOrWhiteSpace(query))
+                    var arguments = await _home.ChooseCommandAsync(current.MaxMessageCharacters, cancellationToken).ConfigureAwait(false);
+                    if (arguments is null) continue;
+                    var parsed = _parser.Parse(arguments);
+                    if (!parsed.Succeeded)
                     {
+                        _shell.RenderWarning(parsed.Error ?? _text.Text("Cli.Invalid"));
+                        await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
                         continue;
                     }
+                    invocation = parsed.Options! with
+                    {
+                        Language = options.Language,
+                        Shell = options.Shell,
+                        NoEmoji = options.NoEmoji,
+                        NoAnimation = options.NoAnimation
+                    };
+                }
+                else
+                {
+                    string? query = null;
+                    if (action is HomeAction.Script or HomeAction.Diagnose)
+                    {
+                        query = await _home.ReadRequestAsync(action, current.MaxMessageCharacters, cancellationToken).ConfigureAwait(false);
+                        if (string.IsNullOrWhiteSpace(query)) continue;
+                    }
+                    var command = action switch
+                    {
+                        HomeAction.Chat => AppCommand.Chat,
+                        HomeAction.Script => AppCommand.Script,
+                        HomeAction.Diagnose => AppCommand.Diagnose,
+                        HomeAction.Memories => AppCommand.Memories,
+                        HomeAction.Skills => AppCommand.Skills,
+                        HomeAction.Settings => AppCommand.Setup,
+                        HomeAction.Help => AppCommand.Help,
+                        HomeAction.About => AppCommand.About,
+                        _ => throw new InvalidOperationException("Unsupported home action.")
+                    };
+                    invocation = options with { Command = command, Query = query };
                 }
 
-                var command = action switch
+                if (invocation.Command is AppCommand.Reset or AppCommand.PrepareLogs or AppCommand.Lenna)
                 {
-                    HomeAction.Chat => AppCommand.Chat,
-                    HomeAction.Script => AppCommand.Script,
-                    HomeAction.Diagnose => AppCommand.Diagnose,
-                    HomeAction.Memories => AppCommand.Memories,
-                    HomeAction.Skills => AppCommand.Skills,
-                    HomeAction.Settings => AppCommand.Setup,
-                    HomeAction.Help => AppCommand.Help,
-                    _ => throw new InvalidOperationException("Unsupported home action.")
-                };
-
-                if (ShouldRefreshPricing(command, current))
-                {
-                    await TryRefreshPricingAsync(current, force: false, cancellationToken).ConfigureAwait(false);
+                    if (!await _license.CheckAsync(invocation.Command, cancellationToken).ConfigureAwait(false)) continue;
+                    if (invocation.Command == AppCommand.Reset)
+                    {
+                        await RestartSetupAsync(current, invocation.ResetAll, cancellationToken).ConfigureAwait(false);
+                        return 0;
+                    }
+                    await RunUtilityAsync(invocation.Command, cancellationToken).ConfigureAwait(false);
+                    await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
+                    continue;
                 }
+                if (ShouldRefreshPricing(invocation.Command, current))
+                    await TryRefreshPricingAsync(current, force: invocation.Command == AppCommand.Costs, cancellationToken).ConfigureAwait(false);
 
-                await _commands.DispatchAsync(options with { Command = command, Query = query }, current, promptCount, cancellationToken).ConfigureAwait(false);
+                await _commands.DispatchAsync(invocation, current, promptCount, cancellationToken).ConfigureAwait(false);
+                if (action == HomeAction.Catalog)
+                    await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (InteractiveFlowCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -369,8 +379,53 @@ public sealed class HelpMeApplication : IHelpMeApplication
                 _logger.LogWarning("Home action failed. Action={Action}, ErrorType={ErrorType}, StackTrace={StackTrace}",
                     action, exception.GetType().Name, new System.Diagnostics.StackTrace(exception, fNeedFileInfo: false).ToString());
                 _shell.RenderError(FormatErrorMessage(exception, _text, OperatingSystem.IsWindows()));
+                if (action == HomeAction.Catalog)
+                    await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>Runs commands that operate independently of the settings database.</summary>
+    private async Task<int?> RunUtilityAsync(AppCommand command, CancellationToken cancellationToken)
+    {
+        if (command == AppCommand.Lenna)
+        {
+            var result = await VibeKit.Terminal.LennaConsole.WriteAsync(cancellationToken).ConfigureAwait(false);
+            if (result == VibeKit.Terminal.LennaResult.Displayed) return 0;
+
+            _shell.RenderError(result == VibeKit.Terminal.LennaResult.InvalidLocalImage
+                ? _text.Text("Lenna.Unavailable", VibeKit.Terminal.LennaConsole.AssetPath)
+                : _text.Text("Lenna.DownloadUnavailable"));
+            return 1;
+        }
+
+        if (command == AppCommand.PrepareLogs)
+        {
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var result = await _diagnosticBundles.PrepareAsync(desktop, cancellationToken).ConfigureAwait(false);
+            _shell.RenderSuccess(_text.Text("Logs.Prepared", result.Path, result.LogFileCount));
+            _shell.RenderNotice(_text.Text("Logs.ReviewBeforeSending"));
+
+            return 0;
+        }
+        return null;
+    }
+
+    /// <summary>Applies the selected reset scope and restarts onboarding on the next launch.</summary>
+    private async Task RestartSetupAsync(AppSettings settings, bool resetAll, CancellationToken cancellationToken)
+    {
+        if (resetAll)
+        {
+            await _database.ResetAsync(cancellationToken).ConfigureAwait(false);
+            settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await _settings.SaveAsync(settings with
+        {
+            SetupCompleted = false,
+            DirectModeEnabled = false,
+            UpdatedAt = DateTimeOffset.UtcNow
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Refreshes official pricing and optional organization costs without blocking unrelated app work on failure.</summary>

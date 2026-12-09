@@ -21,6 +21,9 @@ namespace HelpMe.Models;
 /// <summary>Names explicit navigation without interpreting a blank field as consent.</summary>
 public enum FirstRunAction { Next, Back, Exit }
 
+/// <summary>Identifies the next destination after the setup screens close.</summary>
+public enum FirstRunDestination { Finish, Home, Guide, Practice }
+
 /// <summary>Returns one reviewed value and the chosen navigation action.</summary>
 public sealed record FirstRunInput<T>(FirstRunAction Action, T Value);
 

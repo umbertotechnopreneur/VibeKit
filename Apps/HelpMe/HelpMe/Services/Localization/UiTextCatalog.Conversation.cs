@@ -143,6 +143,20 @@ internal static partial class UiTextCatalog
             German: "HelpMe",
             Spanish: "HelpMe",
             Vietnamese: "HelpMe"));
+        entries.Add("Chat.PasteCommand", new(
+            English: "Paste or type a command",
+            Italian: "Incolla o scrivi un comando",
+            French: "Collez ou saisissez une commande",
+            German: "Befehl einfügen oder eingeben",
+            Spanish: "Pega o escribe un comando",
+            Vietnamese: "Dán hoặc nhập lệnh"));
+        entries.Add("Chat.RunFromPrompt", new(
+            English: "Open the command editor to paste, review, run or copy a command.",
+            Italian: "Apri l’editor per incollare, controllare, eseguire o copiare un comando.",
+            French: "Ouvrez l’éditeur pour coller, vérifier, exécuter ou copier une commande.",
+            German: "Öffnet den Editor zum Einfügen, Prüfen, Ausführen oder Kopieren eines Befehls.",
+            Spanish: "Abre el editor para pegar, revisar, ejecutar o copiar un comando.",
+            Vietnamese: "Mở trình soạn thảo để dán, xem lại, chạy hoặc sao chép lệnh."));
         entries.Add("Chat.CommandsHeading", new(
             English: "Chat commands:",
             Italian: "Comandi chat:",

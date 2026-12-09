@@ -126,6 +126,47 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Contains("event:command_output", fixture.Audit.Calls);
     }
 
+    /// <summary>Keeps input and any echoed text local while rendering both command streams.</summary>
+    [Fact]
+    public async Task RunAsync_CommandWithStandardInput_KeepsEchoOutOfAuditAndFollowUp()
+    {
+        const string command = "Read-ExampleInput";
+        const string input = "first line\nsecond line\n";
+        var result = new CommandExecutionResult(command, 0, input, input, false, false, 25);
+        var fixture = new WorkflowFixture(true, result);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Execute) { LiveInput = true });
+
+        Assert.Null(await fixture.Workflow.RunAsync("command-input", command, AppSettings.Default, default));
+        Assert.True(fixture.Execution.HasLiveInput);
+        Assert.Same(result, fixture.CommandView.RenderedResult);
+        Assert.Contains("event:command_completed", fixture.Audit.Calls);
+        Assert.DoesNotContain("event:command_output", fixture.Audit.Calls);
+    }
+
+    /// <summary>Keeps the dialog open during execution, then restores both local streams to chat before the next prompt.</summary>
+    [Fact]
+    public async Task RunAsync_ExecutesInExistingPopup_ClosesBeforeRenderingLocalOutput()
+    {
+        const string command = "Read-ExampleInput";
+        var result = new CommandExecutionResult(command, 0, "reply received", "diagnostic", false, false, 25)
+        {
+            OutputWasStreamed = true
+        };
+        var fixture = new WorkflowFixture(true, result);
+        fixture.CommandView.IsPopupOpen = true;
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Execute) { LiveInput = true });
+
+        Assert.Null(await fixture.Workflow.RunAsync("popup-input", command, AppSettings.Default, default));
+
+        Assert.True(fixture.CommandView.PopupOpenAtExecution);
+        Assert.False(fixture.CommandView.PopupOpenAtResult);
+        var rendered = Assert.IsType<CommandExecutionResult>(fixture.CommandView.RenderedResult);
+        Assert.False(rendered.OutputWasStreamed);
+        Assert.Equal(result.StandardOutput, rendered.StandardOutput);
+        Assert.Equal(result.StandardError, rendered.StandardError);
+        Assert.DoesNotContain("event:command_output", fixture.Audit.Calls);
+    }
+
     /// <summary>Retains final diagnostics after applying the smaller provider evidence budget.</summary>
     [Fact]
     public async Task RunForResultAsync_LargeOutput_KeepsFinalDiagnostics()
@@ -294,7 +335,7 @@ public sealed class AuthorizedCommandWorkflowTests
     public async Task RunAsync_DirectRevisionBlocked_NeverRunsEitherCommand()
     {
         var fixture = new WorkflowFixture(authorized: true);
-        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Edit, "Get-ChildItem"));
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Edit, "Get-ChildItem") { ConfirmRevision = true });
         fixture.RiskAssessment.AssessCommand = command => command == "Get-Location"
             ? new(10, CommandRiskLevel.Low, "Read", true, null)
             : new(80, CommandRiskLevel.High, "Block", true, null);
@@ -303,6 +344,23 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Equal(["Get-Location", "Get-ChildItem"], fixture.RiskAssessment.Commands);
         Assert.Equal(0, fixture.Execution.CallCount);
         Assert.Contains("activity:command_authorization:blocked", fixture.Audit.Calls);
+    }
+
+    /// <summary>Requires a manual decision for a revised chat command even when the first preview used a countdown.</summary>
+    [Fact]
+    public async Task RunAsync_DirectPopupRevision_RequiresManualConfirmation()
+    {
+        var fixture = new WorkflowFixture(authorized: true);
+        fixture.RiskAssessment.AssessCommand = _ => new(10, CommandRiskLevel.Low, "Read", true, null);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Edit, "Get-Date") { ConfirmRevision = true });
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Cancel));
+
+        var result = await fixture.Workflow.RunAsync("edit", "Get-Location", AppSettings.Default, default, CommandExecutionMode.Direct);
+
+        Assert.Null(result);
+        Assert.Equal(["Get-Location", "Get-Date"], fixture.RiskAssessment.Commands);
+        Assert.Equal([CommandExecutionMode.Direct, CommandExecutionMode.Confirm], fixture.CommandView.AuthorizationModes);
+        Assert.Equal(0, fixture.Execution.CallCount);
     }
 
     /// <summary>Verifies that rejecting the exact preview prevents execution and records the denial in order.</summary>
@@ -596,6 +654,8 @@ public sealed class AuthorizedCommandWorkflowTests
 
         public string? ExecutedCommand { get; private set; }
 
+        public bool HasLiveInput { get; private set; }
+
         #endregion
 
         #region Methods
@@ -610,6 +670,7 @@ public sealed class AuthorizedCommandWorkflowTests
         {
             CallCount++;
             ExecutedCommand = command.Text;
+            HasLiveInput = command.StandardInput is not null;
             Assert.Equal(Timeout.InfiniteTimeSpan, timeout);
             Assert.NotNull(output);
             return Task.FromResult(_result.Command == command.Text && _result.Shell == command.Shell
@@ -672,7 +733,7 @@ public sealed class AuthorizedCommandWorkflowTests
     }
 
     /// <summary>Models preview and approval decisions without terminal input.</summary>
-    private sealed class FakeCommandAuthorizationView : ICommandAuthorizationView
+    private sealed class FakeCommandAuthorizationView : ICommandAuthorizationView, ICommandPopupReview
     {
 
         #region Fields
@@ -698,10 +759,14 @@ public sealed class AuthorizedCommandWorkflowTests
         public int RenderCount { get; private set; }
 
         public Queue<CommandReviewDecision> Decisions { get; } = new();
+        public List<CommandExecutionMode> AuthorizationModes { get; } = [];
 
         public string? PreviewedCommand { get; private set; }
 
         public CommandExecutionResult? RenderedResult { get; private set; }
+        public bool IsPopupOpen { get; set; }
+        public bool PopupOpenAtExecution { get; private set; }
+        public bool PopupOpenAtResult { get; private set; }
 
         #endregion
 
@@ -717,7 +782,17 @@ public sealed class AuthorizedCommandWorkflowTests
 
         /// <summary>Provides an in-memory output scope without terminal polling.</summary>
         /// <param name="silenceNoticeInterval">The requested status-notice interval.</param>
-        public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval) => new FakeOutputSession();
+        public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, System.Threading.Channels.ChannelWriter<string>? input = null)
+        {
+            PopupOpenAtExecution = IsPopupOpen;
+            return new FakeOutputSession(input is not null);
+        }
+
+        /// <summary>Records restoration of the chat after the popup closes.</summary>
+        public void ClosePopup() => IsPopupOpen = false;
+
+        /// <summary>Leaves blocked notices to the fallback view during workflow tests.</summary>
+        public bool ShowBlockedPreview(string reason, CancellationToken cancellationToken) => false;
 
         /// <summary>Records the unredacted command that precedes either authorization mode.</summary>
         public void RenderPreview(string command, CommandRiskAssessment assessment) => PreviewedCommand = command;
@@ -725,6 +800,7 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Returns the configured authorization decision without terminal input.</summary>
         public Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null)
         {
+            AuthorizationModes.Add(executionMode);
             if (_cancelAuthorization)
             {
                 throw new InteractiveFlowCanceledException();
@@ -736,6 +812,7 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Records rendering of the fixed execution result.</summary>
         public void RenderExecutionResult(CommandExecutionResult result)
         {
+            PopupOpenAtResult = IsPopupOpen;
             RenderCount++;
             RenderedResult = result;
         }
@@ -744,12 +821,14 @@ public sealed class AuthorizedCommandWorkflowTests
     }
 
     /// <summary>Provides a command output session without a live terminal.</summary>
-    private sealed class FakeOutputSession : ICommandOutputSession
+    private sealed class FakeOutputSession(bool inputWasSent) : ICommandOutputSession
     {
 
         #region Properties
 
         public CancellationToken StopToken => CancellationToken.None;
+
+        public bool InputWasSent => inputWasSent;
 
         /// <summary>Accepts the observed final state without rendering output.</summary>
         public void Complete(CommandExecutionResult result) { }

@@ -58,16 +58,18 @@ internal sealed class TerminalInputReader
     /// <summary>Reads one keyboard action or one complete paste without submitting pasted line endings.</summary>
     internal TerminalInputEvent Read() => ReadAsync().GetAwaiter().GetResult();
 
+    internal bool HasPendingKey => _pendingKeys.Count > 0;
+
     /// <summary>Recognizes raw terminal control prefixes before interpreting ordinary keys.</summary>
-    internal async Task<TerminalInputEvent> ReadAsync()
+    internal async Task<TerminalInputEvent> ReadAsync(CancellationToken cancellationToken = default)
     {
-        var key = await ReadRawAsync(CancellationToken.None).ConfigureAwait(false)
+        var key = await ReadRawAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InteractiveFlowCanceledException();
         var sequenceKind = '\0';
 
         if (key.Key == ConsoleKey.Escape || key.KeyChar == '\u001b')
         {
-            var next = await ReadPrefixKeyAsync().ConfigureAwait(false);
+            var next = await ReadPrefixKeyAsync(cancellationToken).ConfigureAwait(false);
 
             if (next?.KeyChar is not ('[' or 'O'))
             {
@@ -91,7 +93,7 @@ internal sealed class TerminalInputReader
 
         while (sequence.Length < 32)
         {
-            var next = await ReadPrefixKeyAsync().ConfigureAwait(false);
+            var next = await ReadPrefixKeyAsync(cancellationToken).ConfigureAwait(false);
 
             if (next is null)
             {
@@ -111,7 +113,7 @@ internal sealed class TerminalInputReader
             {
                 if (sequenceKind == '[' && sequence.ToString() == "200~")
                 {
-                    return await ReadPasteAsync().ConfigureAwait(false);
+                    return await ReadPasteAsync(cancellationToken).ConfigureAwait(false);
                 }
 
                 return new TerminalInputEvent(Key: DecodeControlSequence(sequenceKind, sequence.ToString()));
@@ -251,23 +253,24 @@ internal sealed class TerminalInputReader
     }
 
     /// <summary>Bounds the wait for a terminal prefix so a standalone Escape still cancels promptly.</summary>
-    private async Task<ConsoleKeyInfo?> ReadPrefixKeyAsync()
+    private async Task<ConsoleKeyInfo?> ReadPrefixKeyAsync(CancellationToken cancellationToken)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(150));
 
         try
         {
             return await ReadRawAsync(timeout.Token).ConfigureAwait(false)
                 ?? throw new InteractiveFlowCanceledException();
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             return null;
         }
     }
 
     /// <summary>Collects one bounded paste, preserving whitespace and draining rejected oversized content.</summary>
-    private async Task<TerminalInputEvent> ReadPasteAsync()
+    private async Task<TerminalInputEvent> ReadPasteAsync(CancellationToken cancellationToken)
     {
         var text = new StringBuilder(Math.Min(_maximumPasteCharacters, 1024));
         var candidate = new StringBuilder(PasteEnd.Length);
@@ -276,7 +279,7 @@ internal sealed class TerminalInputReader
 
         while (true)
         {
-            var key = await ReadRawAsync(CancellationToken.None).ConfigureAwait(false)
+            var key = await ReadRawAsync(cancellationToken).ConfigureAwait(false)
                 ?? throw new InteractiveFlowCanceledException();
 
             foreach (var character in GetPasteCharacters(key))

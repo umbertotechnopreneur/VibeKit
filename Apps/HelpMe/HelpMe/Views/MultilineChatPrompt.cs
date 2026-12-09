@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -44,7 +44,8 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
     /// <summary>Starts a local command edit with the same controls and limit in review and retry flows.</summary>
     internal string ReadCommand(string command, int limit) =>
-        Read(text.Text("Command.Edit"), limit, TerminalSession.For(console).LastStatus, initialCommand: command);
+        Read(text.Text(command.Length == 0 ? "Chat.PasteCommand" : "Command.Edit"), limit,
+            TerminalSession.For(console).LastStatus, initialCommand: command);
 
     /// <summary>Collects bounded pasted or typed text, preserving line breaks until a separate Enter key submits it.</summary>
     /// <param name="label">The label displayed beside the active input line.</param>
@@ -299,7 +300,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     }
 
     /// <summary>Clips a logical line around its caret without splitting Unicode characters or writing terminal controls.</summary>
-    private static string FormatLine(string line, int? caret, int width)
+    internal static string FormatLine(string line, int? caret, int width)
     {
         var starts = StringInfo.ParseCombiningCharacters(line);
         var elements = starts.Select((start, index) => TerminalText.VisibleControls(line[start..(index + 1 < starts.Length ? starts[index + 1] : line.Length)])).ToList();

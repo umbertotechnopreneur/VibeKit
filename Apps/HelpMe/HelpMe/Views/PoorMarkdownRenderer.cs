@@ -76,9 +76,12 @@ public sealed partial class PoorMarkdownRenderer : IPoorMarkdownRenderer
     public void RenderCommandReview(string markdown)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        Render(new MarkdownDocument(ParseBlocks(markdown, commandReview: true), markdown.Length),
-            animate: false, CancellationToken.None);
+        Render(CommandReviewContent(markdown), animate: false, CancellationToken.None);
     }
+
+    /// <summary>Builds the same formatted command review for the scrollback and modal surfaces.</summary>
+    internal static MarkdownDocument CommandReviewContent(string markdown) =>
+        new(ParseBlocks(markdown, commandReview: true), markdown.Length);
 
     /// <summary>Renders the readable Markdown subset progressively without ever exposing raw formatting markers.</summary>
     /// <param name="markdown">Source text to parse and render.</param>

@@ -34,10 +34,10 @@ public sealed class FirstRunWorkflowTests
 
     /// <summary>Completes only after verification and persists independent memory and learning choices.</summary>
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, true)]
-    public async Task CompletionRequiresVerificationAndExplicitCapture(bool memories, bool capture, bool addDesktop)
+    [InlineData(false, false, false, FirstRunDestination.Practice)]
+    [InlineData(true, false, false, FirstRunDestination.Finish)]
+    [InlineData(true, true, true, FirstRunDestination.Home)]
+    public async Task CompletionRequiresVerificationAndExplicitCapture(bool memories, bool capture, bool addDesktop, FirstRunDestination destination)
     {
         using var fixture = new RegressionFixture();
         await fixture.Database.InitializeAsync(default);
@@ -64,21 +64,24 @@ public sealed class FirstRunWorkflowTests
         });
         var view = TestProxy.Create<IFirstRunView>((method, args) => method.Name switch
         {
+            "BeginWizard" => TrackWizard(events),
             "RenderWelcome" => null,
             "ChooseLanguageAsync" => Task.FromResult(new FirstRunInput<string>(FirstRunAction.Next, "it")),
             "ReadKeyAsync" => Task.FromResult(new FirstRunInput<string?>(FirstRunAction.Next, SyntheticKey())),
+            "VerifyConnectionAsync" => ((Func<Task<ConnectionTestResult>>)args[0]!)(),
+            "RenderWizardNotice" => null,
             "ReadPreferencesAsync" => Task.FromResult(new FirstRunInput<FirstRunPreferences>(FirstRunAction.Next,
                 new("Luca", "Elliot Reed", memories, capture, true, []))),
             "ChooseDesktopAsync" => Task.FromResult(addDesktop),
             "RenderReady" => MarkReady(args, () => ready = true),
-            "ChooseGuideAsync" => Task.FromResult(false),
+            "ChooseDestinationAsync" => Task.FromResult(destination),
             _ => throw new InvalidOperationException("Unexpected first-run step: " + method.Name)
         });
         var workflow = CreateWorkflow(fixture, text, store, secrets, openAi, view, desktop, diagnostics);
 
-        Assert.True(await workflow.RunAsync(AppSettings.Default, openHome: true, default));
+        Assert.Equal(destination, await workflow.RunAsync(AppSettings.Default, openHome: true, default));
 
-        Assert.Equal(new[] { "temporary", "verified", "disposed", "stored" }, events);
+        Assert.Equal(new[] { "wizard-open", "temporary", "verified", "disposed", "stored", "wizard-close" }, events);
         Assert.True(ready);
         Assert.Equal(addDesktop, desktopCreated);
         Assert.Contains("Onboarding completed.", diagnostics.Messages);
@@ -124,11 +127,13 @@ public sealed class FirstRunWorkflowTests
         {
             switch (method.Name)
             {
+                case "BeginWizard": return TrackWizard(events);
                 case "RenderWelcome": return null;
                 case "ChooseLanguageAsync": return Task.FromResult(new FirstRunInput<string>(FirstRunAction.Next, "en"));
                 case "ReadKeyAsync":
                     pastes++;
                     return Task.FromResult(new FirstRunInput<string?>(FirstRunAction.Next, SyntheticKey()));
+                case "VerifyConnectionAsync": return ((Func<Task<ConnectionTestResult>>)args[0]!)();
                 case "ReadConnectionFailureAsync":
                     errors.Add((string)args[0]!);
                     return Task.FromResult(errors.Count == 1 ? FirstRunAction.Next : FirstRunAction.Exit);
@@ -137,13 +142,46 @@ public sealed class FirstRunWorkflowTests
         });
         var workflow = CreateWorkflow(fixture, text, store, Secrets(events), openAi, view);
 
-        Assert.False(await workflow.RunAsync(AppSettings.Default, openHome: true, default));
+        Assert.Equal(FirstRunDestination.Finish, await workflow.RunAsync(AppSettings.Default, openHome: true, default));
 
         Assert.Equal(1, pastes);
         Assert.Equal(new[] { expectedError, expectedError }, errors);
-        Assert.Equal(new[] { "temporary", "disposed", "temporary", "disposed" }, events);
+        Assert.Equal(new[] { "wizard-open", "temporary", "disposed", "temporary", "disposed", "wizard-close" }, events);
         Assert.False((await fixture.Database.LoadSettingsAsync(default)).SetupCompleted);
         Assert.False((await store.SettingsAsync(default)).CaptureObservations);
+    }
+
+    /// <summary>Closes the wizard and leaves setup incomplete when cancellation interrupts a later page.</summary>
+    [Fact]
+    public async Task CancellationRestoresTheTerminalBeforeSetupCompletes()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        var text = new LocalizationService();
+        var store = new SkillsAndMemoryStore(fixture.Paths, new SensitiveDataRedactor(), text);
+        var events = new List<string>();
+        using var cancellation = new CancellationTokenSource();
+        var openAi = TestProxy.Create<IOpenAiService>((method, _) => method.Name == "TestConnectionAsync"
+            ? Task.FromResult<ConnectionTestResult>(null!)
+            : throw new InvalidOperationException("Unexpected OpenAI action: " + method.Name));
+        var view = TestProxy.Create<IFirstRunView>((method, args) => method.Name switch
+        {
+            "BeginWizard" => TrackWizard(events),
+            "RenderWelcome" or "RenderWizardNotice" => null,
+            "ChooseLanguageAsync" => Task.FromResult(new FirstRunInput<string>(FirstRunAction.Next, "en")),
+            "ReadKeyAsync" => Task.FromResult(new FirstRunInput<string?>(FirstRunAction.Next, SyntheticKey())),
+            "VerifyConnectionAsync" => ((Func<Task<ConnectionTestResult>>)args[0]!)(),
+            "ReadPreferencesAsync" => CancelPreferences(cancellation),
+            _ => throw new InvalidOperationException("Unexpected first-run step after cancellation: " + method.Name)
+        });
+        var workflow = CreateWorkflow(fixture, text, store, Secrets(events), openAi, view);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            workflow.RunAsync(AppSettings.Default, openHome: true, cancellation.Token));
+
+        Assert.Equal("wizard-close", events[^1]);
+        Assert.Single(events, entry => entry == "wizard-close");
+        Assert.False((await fixture.Database.LoadSettingsAsync(default)).SetupCompleted);
     }
 
     /// <summary>Restores nested validation credentials across awaits without touching the real environment or vault.</summary>
@@ -173,18 +211,28 @@ public sealed class FirstRunWorkflowTests
         IDesktopLauncherService? desktop = null, Microsoft.Extensions.Logging.ILogger<FirstRunWorkflow>? logger = null)
     {
         var catalog = new SkillCatalogService(fixture.Paths, store, text, RegressionFixture.CreatePackagedPrompts());
-        var shell = TestProxy.Create<IConsoleShellView>((method, args) => method.Name switch
-        {
-            "RunWithStatusAsync" => ((Func<Task<ConnectionTestResult>>)args[1]!)(),
-            "RenderSuccess" => null,
-            _ => throw new InvalidOperationException("Unexpected shell action: " + method.Name)
-        });
+        var shell = TestProxy.Create<IConsoleShellView>((method, _) =>
+            throw new InvalidOperationException("Unexpected shell action: " + method.Name));
         return new(new SettingsService(fixture.Database), secrets, openAi,
-            new SettingsFeatureOverviewService(store, catalog, localization: text), view, shell, text,
+            new SettingsFeatureOverviewService(store, catalog, localization: text), view, text,
             desktop ?? TestProxy.Create<IDesktopLauncherService>((method, _) => method.Name == "get_IsAvailable"
                 ? false : throw new InvalidOperationException("Desktop writes are forbidden in this test.")),
             logger ?? NullLogger<FirstRunWorkflow>.Instance,
             new CommandGuideWorkflow(new CommandGuideService(), shell, text, NullLogger<CommandGuideWorkflow>.Instance));
+    }
+
+    /// <summary>Tracks one continuous wizard scope across verification and preference choices.</summary>
+    private static IDisposable TrackWizard(List<string> events)
+    {
+        events.Add("wizard-open");
+        return new Scope(() => events.Add("wizard-close"));
+    }
+
+    /// <summary>Simulates a terminal cancellation after the connection succeeds.</summary>
+    private static Task<FirstRunInput<FirstRunPreferences>> CancelPreferences(CancellationTokenSource cancellation)
+    {
+        cancellation.Cancel();
+        return Task.FromCanceled<FirstRunInput<FirstRunPreferences>>(cancellation.Token);
     }
 
     /// <summary>Tracks validation and persistence order without accessing a real secret store.</summary>

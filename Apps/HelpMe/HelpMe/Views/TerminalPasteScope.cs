@@ -19,6 +19,7 @@
 
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Spectre.Console;
 
 namespace HelpMe.Views;
@@ -144,7 +145,57 @@ internal sealed class TerminalPasteScope : IDisposable
         }
 
         _restoreInputMode = false;
+        DiscardQueuedKeyReleases();
     }
+
+    /// <summary>Removes complete encoded key-up records left by VT input before returning the keyboard.</summary>
+    private void DiscardQueuedKeyReleases()
+    {
+        var records = new ConsoleInputRecord[64];
+        while (true)
+        {
+            if (!PeekConsoleInputW(_inputHandle, records, records.Length, out var count))
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            if (count == 0 || records[0].EncodedCharacter != '\u001b') return;
+
+            // Stop before ordinary keyboard input, paste, or an incomplete terminal sequence.
+            var pending = string.Create(count, records, static (characters, input) =>
+            {
+                for (var index = 0; index < characters.Length; index++)
+                    characters[index] = input[index].EncodedCharacter;
+            });
+            var release = Regex.Match(pending, @"\A\x1b\[[0-9]{0,5};[0-9]{0,5};[0-9]{0,5};0?;[0-9]{0,5};[0-9]{0,5}_");
+            if (!release.Success) return;
+            if (!ReadConsoleInputW(_inputHandle, records, release.Length, out var consumed))
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            if (consumed != release.Length)
+                throw new InvalidOperationException("Incomplete Windows console input record.");
+        }
+    }
+
+    /// <summary>Reads the character of a synthetic Windows VT input event from the native INPUT_RECORD union.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 20)]
+    private struct ConsoleInputRecord
+    {
+        [FieldOffset(0)] private ushort _eventType;
+        [FieldOffset(4)] private int _keyDown;
+        [FieldOffset(8)] private ushort _repeatCount;
+        [FieldOffset(10)] private ushort _virtualKey;
+        [FieldOffset(14)] private ushort _character;
+
+        public readonly char EncodedCharacter =>
+            _eventType == 1 && _keyDown != 0 && _repeatCount == 1 && _virtualKey == 0 ? (char)_character : '\0';
+    }
+
+    /// <summary>Inspects queued input without waiting or consuming it.</summary>
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekConsoleInputW(IntPtr handle, [Out] ConsoleInputRecord[] records, int length, out int count);
+
+    /// <summary>Consumes the events already identified as one complete encoded key release.</summary>
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReadConsoleInputW(IntPtr handle, [Out] ConsoleInputRecord[] records, int length, out int count);
 
     /// <summary>Returns the native handle for the selected Windows standard stream.</summary>
     [DllImport("kernel32.dll", SetLastError = true)]

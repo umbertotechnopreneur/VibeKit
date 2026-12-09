@@ -76,7 +76,7 @@ internal sealed class AiCommandHandler(
             case AppCommand.Chat:
                 CommandPreconditions.RequireInteractive(text);
                 CommandPreconditions.RequireAiReady(settings, secrets, text);
-                await conversationWorkflow.RunChatAsync(settings, cancellationToken).ConfigureAwait(false);
+                await conversationWorkflow.RunChatAsync(settings, cancellationToken, options.PracticeFirstCommand).ConfigureAwait(false);
                 return 0;
             case AppCommand.TestAi:
                 CommandPreconditions.RequireAiReady(settings, secrets, text);

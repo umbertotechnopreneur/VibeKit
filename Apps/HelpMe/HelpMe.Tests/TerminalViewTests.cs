@@ -67,6 +67,39 @@ public sealed class TerminalViewTests
         Assert.Empty(keys);
     }
 
+    /// <summary>Keeps reporting elapsed time while an incomplete keyboard event waits for more input.</summary>
+    [Fact]
+    public async Task CommandOutput_PendingKeyReadKeepsClockVisible()
+    {
+        var (rendering, output) = CreateConsole();
+        rendering.Profile.Capabilities.Interactive = true;
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var key = new TaskCompletionSource<ConsoleKeyInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = TestProxy.Create<IAnsiConsoleInput>((method, args) =>
+        {
+            if (method.Name == "IsKeyAvailable") return true;
+            if (method.Name != "ReadKeyAsync") throw new NotSupportedException(method.Name);
+            reading.TrySetResult();
+            return key.Task.WaitAsync((CancellationToken)args![1]!);
+        });
+        var console = TestProxy.Create<IAnsiConsole>((method, args) =>
+        {
+            if (method.Name == "get_Input") return input;
+            var result = method.Invoke(rendering, args);
+            if (method.Name == "Write" && reading.Task.IsCompleted) written.TrySetResult();
+            return result;
+        });
+        var clock = new ManualExecutionClock();
+        using (var live = new TerminalCommandOutput(console, new LocalizationService(), TimeSpan.FromSeconds(1), clock))
+        {
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            clock.Advance(42);
+            await written.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.Contains("00:00:42", output.ToString());
+    }
+
     /// <summary>Renders a quiet build at 80 columns using simulated elapsed time and an in-memory output stream.</summary>
     [Fact]
     public void OfflineScenario_QuietBuild_ShowsElapsedAndIdleTimes()

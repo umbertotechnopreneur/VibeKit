@@ -191,6 +191,13 @@ internal static partial class UiTextCatalog
             German: "↑/↓: Feld · Enter: ändern · Tab: Aktionen · Esc: Bereiche",
             Spanish: "↑/↓: campo · Intro: editar · Tab: acciones · Esc: secciones",
             Vietnamese: "↑/↓: trường · Enter: sửa · Tab: thao tác · Esc: danh mục"));
+        entries.Add("Settings.DetailKeysCompact", new(
+            English: "Tab: actions · Esc: sections",
+            Italian: "Tab: azioni · Esc: sezioni",
+            French: "Tab : actions · Échap : sections",
+            German: "Tab: Aktionen · Esc: Bereiche",
+            Spanish: "Tab: acciones · Esc: secciones",
+            Vietnamese: "Tab: thao tác · Esc: danh mục"));
         entries.Add("Settings.CommandReviewHelp", new(
             English: "Add an AI review in manual mode. Automatic execution always requires a successful AI review.",
             Italian: "In modalità manuale aggiunge un parere AI. Per l’esecuzione automatica la revisione AI deve sempre riuscire.",

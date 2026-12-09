@@ -23,7 +23,7 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
-/// <summary>Gives fullscreen views one open product header with optional project metadata.</summary>
+/// <summary>Aligns the terminal mark, current screen, and project metadata across fullscreen views.</summary>
 internal static class FullscreenHeader
 {
 
@@ -79,22 +79,24 @@ internal static class FullscreenHeader
                 yield break;
             }
 
-            var brand = width >= 70 ? "hm / HelpMe" : "hm";
-            var icon = renderOptions.NoEmoji ? string.Empty : TerminalTheme.IconPrefix(renderOptions, "💻", "hm");
-            var left = Fit($"{icon}{brand}  {title}", width - metadataWidth - 2, options.Capabilities.Unicode);
-
-            if (left.StartsWith(icon + "hm", StringComparison.Ordinal))
+            var unicode = options.Capabilities.Unicode;
+            var mark = unicode && !renderOptions.NoEmoji ? "›_ " : ">_ ";
+            var brand = width >= 44 ? mark + "HelpMe" : "hm";
+            var separator = unicode ? "  │  " : "  |  ";
+            var leftWidth = new Segment(brand + separator).CellCount();
+            var room = width - leftWidth - metadataWidth - 2;
+            if (room < 1)
             {
-                yield return new Segment(icon, Style.Parse(TerminalTheme.Accent));
-                yield return new Segment("hm", Style.Parse(TerminalTheme.Primary));
-                yield return new Segment(left[(icon.Length + 2)..], Style.Parse(TerminalTheme.Primary));
-            }
-            else
-            {
-                yield return new Segment(left, Style.Parse(TerminalTheme.Primary));
+                separator = " ";
+                leftWidth = new Segment(brand + separator).CellCount();
+                room = width - leftWidth - metadataWidth - 1;
             }
 
-            yield return new Segment(new string(' ', width - metadataWidth - new Segment(left).CellCount()));
+            var screen = Fit(title, room, unicode);
+            yield return new Segment(brand, Style.Parse("bold " + TerminalTheme.Accent));
+            yield return new Segment(separator, Style.Parse(TerminalTheme.Divider));
+            yield return new Segment(screen, Style.Parse("bold " + TerminalTheme.Primary));
+            yield return new Segment(new string(' ', width - metadataWidth - leftWidth - new Segment(screen).CellCount()));
             yield return new Segment($"v{Version}", Style.Parse(TerminalTheme.Muted));
 
             if (project is not null)

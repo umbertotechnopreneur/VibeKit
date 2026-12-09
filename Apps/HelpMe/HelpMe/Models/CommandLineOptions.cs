@@ -72,7 +72,10 @@ public sealed record CommandLineOptions(
     string? Prefix = null,
     string? Pattern = null,
     bool ResetAll = false,
-    CommandShell? Shell = null);
+    CommandShell? Shell = null)
+{
+    internal bool PracticeFirstCommand { get; init; }
+}
 
 /// <summary>Carries either valid invocation options or a parsing error.</summary>
 public sealed record CommandLineParseResult(CommandLineOptions? Options, string? Error)

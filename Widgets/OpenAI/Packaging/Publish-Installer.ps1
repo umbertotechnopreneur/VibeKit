@@ -17,8 +17,11 @@ function Publish-OpenAIInstaller([string]$Root, [string]$Candidate, [string]$Cha
     $file = Get-Item -LiteralPath $Candidate
     if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid staged installer: $Candidate" }
     if ($file.Extension -eq '.msi') {
-        $platform = 'windows-x64'
-        $pattern = '^OpenAIUsage-[0-9]+(\.[0-9]+){2,3}-windows-x64(?:-[0-9]{8}-[0-9]{6}-[0-9]{3})?\.msi$'
+        $platform = if ($file.Name -match '-windows-(x64|arm64)(?:-|\.)') { 'windows-' + $Matches[1] } else { throw 'Missing package architecture.' }
+        $pattern = '^OpenAIUsage-[0-9]+(\.[0-9]+){2,3}-windows-(?:x64|arm64)(?:-[0-9]{8}-[0-9]{6}-[0-9]{3})?\.msi$'
+    } elseif ($file.Extension -eq '.zip') {
+        $platform = if ($file.Name -match '-windows-(x64|arm64)(?:-|\.)') { 'windows-' + $Matches[1] } else { throw 'Missing package architecture.' }
+        $pattern = '^OpenAIUsage-[0-9]+(\.[0-9]+){2,3}-windows-(?:x64|arm64)-portable\.zip$'
     } else {
         $platform = 'linux-amd64'
         $pattern = '^openai-usage_[0-9]+(\.[0-9]+){2,3}-1_amd64\.deb$'

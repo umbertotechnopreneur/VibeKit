@@ -607,7 +607,7 @@ public sealed class TerminalViewTests
         var directoryLine = Assert.Single(lines, line => line.Contains("Cartella di lavoro:", StringComparison.Ordinal));
         Assert.Equal(shellLine.IndexOf(':'), directoryLine.IndexOf(':'));
         Assert.Contains(@"E:\demo\HelpMe", directoryLine);
-        Assert.Contains("  🔎 Revisione locale", output.ToString());
+        Assert.Contains("  🔎 Revisione locale", StripAnsi(output.ToString()), StringComparison.Ordinal);
     }
 
     /// <summary>Separates speaker identity from response titles and draws a rule for both speakers.</summary>
@@ -623,9 +623,9 @@ public sealed class TerminalViewTests
         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
         TerminalTurnHeader.Write(console, text, TerminalTurnKind.Assistant, "File nella cartella", speaker: "Jack Smith");
 
-        var lines = output.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.StartsWith("Tu ─", lines[0]);
-        Assert.StartsWith("Jack Smith ─", lines[1]);
+        var lines = StripAnsi(output.ToString()).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith("Tu ─", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("Jack Smith ─", lines[1], StringComparison.Ordinal);
         Assert.Equal("File nella cartella", lines[2]);
     }
 

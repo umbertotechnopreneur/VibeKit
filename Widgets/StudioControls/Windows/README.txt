@@ -1,14 +1,9 @@
-STUDIO CONTROLS — WINDOWS 11 x64
+STUDIO CONTROLS — WINDOWS 11 x64 AND ARM64
 
-File name: README.txt
-Full path: E:\vibekit\Widgets\StudioControls\Windows\README.txt
-Path relative to the VibeKit repository root: Widgets/StudioControls/Windows/README.txt
-
-With Microsoft .NET Runtime 10.0 for Windows x64 already installed, run the MSI
-and choose Studio Controls in Start. If you need the runtime, install the x64
-.NET Runtime separately from https://dotnet.microsoft.com/en-us/download/dotnet/10.0
-and run the MSI. Studio Controls includes WinUI, the scene template and assets.
-Install OBS Studio separately.
+Install the .NET 10 Runtime for your architecture. Open the matching MSI and
+choose Studio Controls in Start, or extract the portable ZIP and start
+StudioControls.Windows.exe. Both packages include WinUI, assets and licences. Install OBS
+Studio separately. The installed utility runs without Python.
 
 
 FIRST USE
@@ -21,7 +16,7 @@ FIRST USE
    capture devices unassigned. Enable only the inputs you intend to use.
 5. Use Project to prepare the introduction, credits and links. For
    native camera framing, explicitly refresh/select a camera and Open controls.
-6. Open Workflow editor to arrange scenes and set their durations. Choose Library to
+6. Open Workflow to arrange scenes and set their durations. Choose Library to
    select a project and workflow. Rehearse plays the sequence locally.
 
 The controller never starts OBS, recording or a recording resume automatically.

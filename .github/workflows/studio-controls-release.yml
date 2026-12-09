@@ -77,7 +77,8 @@ jobs:
       - uses: actions/download-artifact@v8
         if: needs.version.outputs.platform != 'linux'
         with:
-          name: studio-controls-windows-x64
+          pattern: studio-controls-windows-*
+          merge-multiple: true
           path: release
       - uses: actions/download-artifact@v8
         if: needs.version.outputs.platform != 'windows'
@@ -102,8 +103,11 @@ jobs:
           import subprocess
           import json
           platform = os.environ['RELEASE_PLATFORM']
-          packages = {'windows': 'StudioControls-windows-x64.msi', 'linux': 'StudioControls-linux-all.deb'}
-          files = [Path('release') / name for target, name in packages.items() if platform in ('all', target)]
+          version = os.environ['RELEASE_VERSION']
+          names = ['StudioControls-linux-all.deb'] if platform != 'windows' else []
+          for arch in (() if platform == 'linux' else ('x64', 'arm64')):
+              names.extend([f'StudioControls-windows-{arch}.msi', f'StudioControls-{version}-windows-{arch}-portable.zip'])
+          files = [Path('release') / name for name in names]
           if any(not file.is_file() or file.stat().st_size == 0 for file in files):
               raise SystemExit('A verified package for this release is missing.')
           checksums = Path('release/SHA256SUMS.txt')

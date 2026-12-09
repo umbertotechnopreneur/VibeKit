@@ -245,8 +245,9 @@ function checkStartup(autostart) {
     class Button { connect() {} set_sensitive() {} }
     vm.runInNewContext(source('control.js').replaceAll('import.meta.url', "'file:///ripple/control.js'"), {
         ARGV: autostart ? ['--autostart'] : [],
-        GLib, loadSchema: () => ({}), guardBetaApplication: () => () => true,
-        closeChoice: () => ({request: () => true, setAvailable() {}}),
+        GLib, loadSchema: () => ({}),
+        guardBetaApplication: () => () => true,
+        closeChoice: () => ({setAvailable() {}, request() { return true; }}),
         CONTROLLER_ID: 'local.vibeware.Ripple', PANEL_BUS_NAME: 'local.vibeware.Ripple.Panel',
         watchMemory: () => 0,
         Gio: {

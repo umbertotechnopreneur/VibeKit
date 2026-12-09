@@ -44,14 +44,16 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: release
+          pattern: ${{ startsWith(github.ref_name, 'openai-usage/v') && 'openai-usage-*' || '*' }}
           merge-multiple: true
-      - name: Publish the verified MSI and Debian package
+      - name: Publish the verified widget packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import os
           from pathlib import Path
           import re
@@ -67,41 +69,33 @@ jobs:
           }
           if not re.fullmatch(r'\d+\.\d+\.\d+', version):
               raise SystemExit('Use the MSI product version in the release tag.')
-          installers = list(Path('release').glob('*.msi'))
-          packages = list(Path('release').glob('*.deb'))
-          if len(installers) != 1 or len(packages) != 1:
-              raise SystemExit('Expected one Windows MSI and one Debian package.')
-          installer, = installers
-          package, = packages
-          name = f'{names[widget]}-{version}-windows-x64'
-          if widget == 'openai-usage':
-              valid_name = re.fullmatch(fr'{re.escape(name)}(?:-\d{{8}}-\d{{6}}-\d{{3}})?\.msi', installer.name)
-          else:
-              valid_name = installer.name == f'{name}.msi'
-          if not valid_name:
-              raise SystemExit('The tag does not match the Windows package version.')
-          if not installer.stat().st_size or not package.stat().st_size:
-              raise SystemExit('Both distribution packages must be non-empty.')
-          notes = 'Windows x64 per-user MSI and Debian package.'
-          if widget in ('desktop-ripple', 'retro-terminal'):
-              notes += (
-                  '\n\nYou can use the framework-dependent MSI immediately if Microsoft .NET Runtime '
-                  '10.0 (x64) is already installed. Otherwise, install it separately from '
-                  '[Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).'
-              )
-          if widget == 'vignette':
-              notes = (
-                  'Windows x64 per-user MSI and Debian package for GNOME Shell 50.\n\n'
-                  'Vignette for Windows has a single-column settings layout, live desktop adjustments, '
-                  'an optional Acrylic background, and a matching notification-area icon.\n\n'
-                  'You can use the framework-dependent MSI immediately if Microsoft .NET Desktop Runtime '
-                  '10.0 (x64) is already installed. Otherwise, install it separately from '
-                  '[Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).'
-              )
+          root = Path('release')
+          files = []
+          prefix = f'{names[widget]}-{version}-windows-'
+          architectures = ('x64', 'arm64') if widget == 'openai-usage' else ('x64',)
+          for arch in architectures:
+              timestamp = r'-\d{8}-\d{6}-\d{3}' if widget == 'openai-usage' else ''
+              matches = [p for p in root.glob('*.msi') if re.fullmatch(re.escape(prefix + arch) + timestamp + r'\.msi', p.name)]
+              if len(matches) != 1:
+                  raise SystemExit(f'Expected exactly one {arch} MSI for {version}.')
+              files.append(matches[0])
+              if widget == 'openai-usage':
+                  files.append(root / f'{prefix}{arch}-portable.zip')
+          debs = list(root.glob('*.deb'))
+          if len(debs) != 1:
+              raise SystemExit('Expected exactly one Debian package.')
+          files.extend(debs)
+          if any(not p.is_file() or not p.stat().st_size for p in files):
+              raise SystemExit('One or more release packages are missing or empty.')
+          checksums = root / 'SHA256SUMS.txt'
+          with checksums.open('x') as sums:
+              for path in files:
+                  with path.open('rb') as stream:
+                      sums.write(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {path.name}\n')
           subprocess.run(
-              ['gh', 'release', 'create', tag, str(installer), str(package),
+              ['gh', 'release', 'create', tag, *map(str, files), str(checksums),
                '--verify-tag', '--title', f'{names[widget]} {version}',
-               '--notes', notes],
+               '--notes', ('Windows x64/ARM64 portable ZIPs and MSIs; install the matching external .NET 10 runtime. Linux amd64 Debian package.' if widget == 'openai-usage' else 'Windows x64 MSI requiring the matching external .NET 10 runtime, and a Debian package.')],
               check=True,
           )
           PY

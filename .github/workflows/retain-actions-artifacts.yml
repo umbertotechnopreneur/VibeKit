@@ -1,0 +1,80 @@
+name: Clean completed CI artifacts
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  pull_request:
+    paths:
+      - '.github/maintenance/**'
+      - '.github/workflows/retain-actions-artifacts.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/maintenance/**'
+      - '.github/workflows/retain-actions-artifacts.yml'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete eligible artifacts (otherwise preview only)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      apply:
+        description: Delete eligible artifacts on a manual dispatch
+        type: boolean
+        default: false
+      policy_sha:
+        description: Full VibeKit commit SHA pinned in the caller's uses entry
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test artifact cleanup with a simulated API
+        run: python3 -B -m unittest discover -v -s .github/maintenance
+
+  retain:
+    if: github.repository_owner == 'umbertotechnopreneur' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      actions: write
+      contents: read
+    concurrency:
+      group: retain-actions-artifacts-${{ github.repository_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      POLICY_SHA: ${{ inputs.policy_sha || (github.repository == 'umbertotechnopreneur/VibeKit' && github.sha) || '' }}
+    steps:
+      - name: Require an immutable VibeKit commit
+        shell: bash
+        run: |
+          if [[ ! "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The artifact policy requires a full VibeKit commit SHA."
+            exit 1
+          fi
+
+      - name: Check out the pinned retention script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: umbertotechnopreneur/VibeKit
+          ref: ${{ env.POLICY_SHA }}
+          sparse-checkout: /.github/maintenance/prune_actions_artifacts.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Clean completed CI artifacts
+        env:
+          REQUESTED_APPLY: ${{ inputs.apply || false }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/maintenance/prune_actions_artifacts.py --repo "$GITHUB_REPOSITORY" --workflow

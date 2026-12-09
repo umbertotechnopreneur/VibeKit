@@ -178,7 +178,7 @@ class InstallerTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.fixture = self.root / "source"
-        for directory in ("Linux", "Assets", "Scenes", "Windows", "Shared", "Linux/__pycache__"):
+        for directory in ("Linux", "Assets", "Scenes", "Windows", "Shared/scripts", "Linux/__pycache__"):
             (self.fixture / directory).mkdir(parents=True)
         (self.fixture / "Linux/controlli-brio.py").write_text(
             "raise RuntimeError('The installer must not execute this')"
@@ -189,6 +189,8 @@ class InstallerTests(unittest.TestCase):
         (self.fixture / "Shared/scene-catalog.json").write_text('{"scenes": []}')
         (self.fixture / "Shared/ui-translations.json").write_text('{"languages": []}')
         (self.fixture / "Shared/build-output.dll").write_bytes(b"exclude .NET build")
+        for name in ("SubtitleTranslation.py", "subtitle-translation-linux.lock"):
+            (self.fixture / "Shared/scripts" / name).write_text("# synthetic helper fixture\n")
         self.data = self.root / "user data"
         self.patch_root = patch.object(installer, "PROJECT", self.fixture)
         self.patch_root.start()
@@ -209,7 +211,11 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((destination / "Windows").exists())
         self.assertEqual(
             sorted(path.name for path in (destination / "Shared").iterdir()),
-            ["scene-catalog.json", "ui-translations.json"],
+            ["scene-catalog.json", "scripts", "ui-translations.json"],
+        )
+        self.assertEqual(
+            sorted(path.name for path in (destination / "Shared/scripts").iterdir()),
+            ["SubtitleTranslation.py", "subtitle-translation-linux.lock"],
         )
         self.assertFalse((destination / "Linux/__pycache__").exists())
         self.assertIn(f'"{destination}/Linux/controlli-brio.py"', launcher.read_text())

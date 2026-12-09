@@ -2,9 +2,11 @@
   "uuid": "ripple@vibeware.local",
   "name": "Ripple",
   "description": "Click refraction on the desktop background or application windows, with bounded rendering and a controller heartbeat.",
-  "shell-version": ["50"],
+  "shell-version": [
+    "50"
+  ],
   "settings-schema": "org.gnome.shell.extensions.vibeware-ripple",
-  "version": 18,
-  "version-name": "0.1.19",
+  "version": 21,
+  "version-name": "0.1.22",
   "url": "https://github.com/umbertotechnopreneur/VibeKit"
 }

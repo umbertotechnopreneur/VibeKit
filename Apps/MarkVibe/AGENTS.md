@@ -1,7 +1,3 @@
-> **File name** `AGENTS.md`<br>
-> **Full path** `E:\vibekit\Apps\MarkVibe\AGENTS.md`<br>
-> **Path relative to the VibeKit repository** `Apps\MarkVibe\AGENTS.md`
-
 # MarkVibe working agreements
 
 ## Virtual machines, test runs, and bulk reads
@@ -40,7 +36,3 @@ Follow the [Focus UI reference](docs/design/focus/README.md) for MarkVibe's scre
 - Deliver code through focused pull requests to the protected default branch. Prefer squash merge. Approval and merge require explicit owner authorization and applicable branch checks. Formal self-review is unnecessary. Use imperative subjects, update affected locks and report checks actually run or that tests were not requested.
 - Documentation-only edits require no build, test, CI dispatch or PR. On an explicit request for Git delivery, commit only the authorized documents on the current branch with `[skip ci]` and push. If protection blocks it, report the restriction and leave the branch rules intact.
 - Keep [active work](.github/tasks/todo.md) actionable and [the latest delivery](.github/tasks/archive.md) short. Replace the previous summary. Report validation in the conversation and omit persistent lessons, CI or validation journals.
-
-> **File name** `AGENTS.md`<br>
-> **Full path** `E:\vibekit\Apps\MarkVibe\AGENTS.md`<br>
-> **Path relative to the VibeKit repository** `Apps\MarkVibe\AGENTS.md`

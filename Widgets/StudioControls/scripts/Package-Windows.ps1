@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WixPath,
-    [string]$PublishDirectory = (Join-Path $PSScriptRoot '../artifacts/windows-x64'),
+    [ValidateSet('x64','arm64')][string]$Architecture = 'x64',
+    [string]$PublishDirectory ,
     [string]$OutputDirectory,
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
     [ValidateSet('local','public')][string]$Channel = $(if ($env:GITHUB_ACTIONS -eq 'true') { 'public' } else { 'local' })
@@ -13,17 +14,18 @@ $root = Split-Path $PSScriptRoot -Parent
 $version = Get-StudioVersion -ProjectRoot $root
 if ($Channel -eq 'public' -and $Configuration -ne 'Release') { throw 'Public packages require Release configuration.' }
 $artifactRoot = Join-Path $root 'artifacts'
-$defaultOutput = Join-Path $artifactRoot "installers/$Channel/windows-x64"
-if ($Configuration -eq 'Debug') { $defaultOutput = Join-Path $artifactRoot 'installers/local/debug/windows-x64' }
-if (-not $PSBoundParameters.ContainsKey('PublishDirectory')) {
-    if ($Configuration -eq 'Debug') { $PublishDirectory = Join-Path $artifactRoot 'debug/windows-x64' }
-    elseif ($Channel -eq 'public') { $PublishDirectory = Join-Path $artifactRoot 'public/windows-x64' }
+$defaultOutput = Join-Path $artifactRoot "installers/$Channel/windows-$Architecture"
+if ($Configuration -eq 'Debug') { $defaultOutput = Join-Path $artifactRoot "installers/local/debug/windows-$Architecture" }
+if (-not $PublishDirectory) {
+    $PublishDirectory = Join-Path $artifactRoot "windows-$Architecture"
+    if ($Configuration -eq 'Debug') { $PublishDirectory = Join-Path $artifactRoot "debug/windows-$Architecture" }
+    elseif ($Channel -eq 'public') { $PublishDirectory = Join-Path $artifactRoot "public/windows-$Architecture" }
 }
 if (-not $OutputDirectory) { $OutputDirectory = $defaultOutput }
 $source = [IO.Path]::GetFullPath($PublishDirectory)
 $output = [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\')
 $managed = $output -eq [IO.Path]::GetFullPath($defaultOutput)
-$name = "StudioControls-$version-windows-x64"
+$name = "StudioControls-$version-windows-$Architecture"
 $msi = Join-Path $output "$name.msi"
 if ($managed) { Assert-StudioArtifactPath -Path $output -ArtifactRoot $artifactRoot }
 elseif (Test-Path -LiteralPath $msi) { throw "Choose a new output directory: $msi" }
@@ -42,9 +44,9 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 try {
     $wxs = Join-Path $stage "$name.wxs"
     $stagedMsi = Join-Path $stage "$name.msi"
-    & python (Join-Path $PSScriptRoot 'create-wix.py') $source $wxs
+    & python (Join-Path $PSScriptRoot 'create-wix.py') $source $wxs --architecture $Architecture
     if ($LASTEXITCODE -ne 0) { throw 'Studio Controls WiX source generation failed.' }
-    & (Join-Path $root '../Shared/Build-WindowsMsi.ps1') -WixPath $WixPath -Source $wxs -Output $stagedMsi -IntermediateDirectory (Join-Path $stage 'wix') -SkipSigning
+    & (Join-Path $root '../Shared/Build-WindowsMsi.ps1') -WixPath $WixPath -Source $wxs -Output $stagedMsi -IntermediateDirectory (Join-Path $stage 'wix') -SkipSigning -Architecture $Architecture
     if ($Channel -eq 'local') {
         & (Join-Path $root '../../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1') -Path $stagedMsi -Publisher 'CN=Umberto Giacobbi'
     }
@@ -56,13 +58,25 @@ try {
         try {
             Assert-StudioArtifactPath -Path $msi -ArtifactRoot $artifactRoot
             [IO.File]::Move($stagedMsi, $msi, $true)
-            Get-ChildItem -LiteralPath $output -File -Filter 'StudioControls-*-windows-x64.msi' |
-                Where-Object { $_.Name -match '^StudioControls-[0-9]+(\.[0-9]+){2,3}-windows-x64\.msi$' -and
+            Get-ChildItem -LiteralPath $output -File -Filter "StudioControls-*-windows-$Architecture.msi" |
+                Where-Object { $_.Name -match "^StudioControls-[0-9]+(\.[0-9]+){2,3}-windows-$Architecture\.msi$" -and
                     $_.FullName -ne $msi -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
                 ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
         } finally { $lock.Dispose() }
     } else {
         [IO.File]::Move($stagedMsi, $msi)
+    }
+    if ($Channel -eq 'public') {
+        $portable = Join-Path $stage 'portable'
+        foreach ($file in Get-PublishFiles -Directory $source) {
+            $target = Join-Path $portable ([IO.Path]::GetRelativePath($source, $file.FullName))
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+        }
+        $stagedZip = Join-Path $stage "$name-portable.zip"
+        & python (Join-Path $root '../Shared/package-portable.py') --payload $portable --executable StudioControls.Windows.exe --architecture $Architecture --native Microsoft.UI.Xaml.dll --output $stagedZip
+        if ($LASTEXITCODE -ne 0) { throw 'Studio Controls portable packaging failed.' }
+        [IO.File]::Move($stagedZip, (Join-Path $output "$name-portable.zip"), $managed)
     }
     Write-Output "MSI: $msi"
 } finally {

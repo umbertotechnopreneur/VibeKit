@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <SelfContained>false</SelfContained>
     <OutputType>WinExe</OutputType>
-    <Version>1.0.55</Version>
+    <Version>1.0.57</Version>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
@@ -9,9 +10,10 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
-    <PlatformTarget>x64</PlatformTarget>
-    <Platforms>x64</Platforms>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget Condition="'$(Platform)' == 'ARM64' or '$(RuntimeIdentifier)' == 'win-arm64'">arm64</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == ''">x64</PlatformTarget>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$(PlatformTarget)</RuntimeIdentifier>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -36,7 +38,7 @@
     <Content Include="Assets\WaterRipple.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Shared/Native/Shaders/Degauss.hlsl" Link="Shaders/Degauss.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BuildNativeRenderer" BeforeTargets="CopyFilesToOutputDirectory" Inputs="Native\RippleRenderer.cpp;Native\RippleRenderer.h;Native\CrtFrameExport.h;..\..\Shared\DesktopEffectInterop.h;..\..\Shared\EffectWindowCoverage.h;..\..\Shared\MonitorEffects.h;Shaders\Ripple.hlsl;build-native.ps1" Outputs="$(TargetDir)RippleRenderer.dll;$(TargetDir)Shaders\RippleVS.cso;$(TargetDir)Shaders\RipplePS.cso">
+  <Target Name="BuildNativeRenderer" BeforeTargets="CopyFilesToOutputDirectory" Inputs="Native\GpuMemoryPolicy.h;tests\GpuMemoryChecks.cpp;Native\RippleRenderer.cpp;Native\RippleRenderer.h;Native\CrtFrameExport.h;..\..\Shared\DesktopEffectInterop.h;..\..\Shared\EffectWindowCoverage.h;..\..\Shared\MonitorEffects.h;Shaders\Ripple.hlsl;build-native.ps1" Outputs="$(TargetDir)RippleRenderer.dll;$(TargetDir)Shaders\RippleVS.cso;$(TargetDir)Shaders\RipplePS.cso">
     <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File &quot;$(MSBuildProjectDirectory)\build-native.ps1&quot; -OutputDirectory &quot;$(TargetDir).&quot; -IntermediateDirectory &quot;$(IntermediateOutputPath)Native&quot; -Configuration &quot;$(Configuration)&quot;" />
   </Target>
 </Project>

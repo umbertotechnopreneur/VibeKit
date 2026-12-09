@@ -1,0 +1,147 @@
+name: Nostalgia suite packages
+
+on:
+  workflow_call:
+    inputs:
+      projects:
+        description: Changed products whose model and GTK checks should run
+        type: string
+        default: '["desktop-ripple","retro-terminal","vignette","crt-degauss","retro-sound"]'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SELECTED_PROJECTS: ${{ inputs.projects || '["desktop-ripple","retro-terminal","vignette","crt-degauss","retro-sound"]' }}
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NOSTALGIA_CHANNEL: public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v6
+        if: contains(fromJSON(env.SELECTED_PROJECTS), 'desktop-ripple')
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Debian packaging dependencies
+        run: |
+          packages=(libglib2.0-bin g++)
+          if [[ "$SELECTED_PROJECTS" == *desktop-ripple* || "$SELECTED_PROJECTS" == *retro-terminal* ]]; then
+            packages+=(gjs gir1.2-adw-1 gir1.2-gtk-4.0 xvfb xauth dbus-x11)
+          fi
+          sudo apt-get update && sudo apt-get install -y "${packages[@]}"
+      - name: Build the suite and five standalone packages
+        run: |
+          python3 Widgets/Nostalgia/build/build-linux.py
+      - name: Verify packages and embedded beta expiry
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import time
+
+          family = Path("Widgets/Nostalgia")
+          version = json.loads((family / "build/suite.json").read_text())["version"]
+          if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF_NAME"] != f"nostalgia/v{version}-beta":
+              raise SystemExit("The beta tag must match the Debian suite version.")
+          expected = {
+              "vibeware-nostalgia": ("amd64", 6),
+              "vibeware-retro-sound": ("amd64", 1),
+              "vibeware-ripple": ("all", 1),
+              "vibeware-vignette": ("all", 1),
+              "vibeware-retro-terminal": ("all", 1),
+              "vibeware-crt-degauss": ("all", 1),
+          }
+          assets = Path(os.environ["RUNNER_TEMP"]) / "nostalgia-debian"
+          assets.mkdir()
+          for package in sorted((family / "artifacts/packages/public/linux").rglob("*.deb")):
+              field = lambda name: subprocess.check_output(["dpkg-deb", "--field", package, name], text=True).strip()
+              name = field("Package")
+              architecture, count = expected.pop(name)
+              if architecture != field("Architecture") or (count == 6 and field("Version") != version):
+                  raise SystemExit(f"Unexpected Debian metadata for {package}")
+              with tempfile.TemporaryDirectory() as folder:
+                  subprocess.run(["dpkg-deb", "--extract", package, folder], check=True)
+                  stamps = list(Path(folder).rglob("beta-expiry"))
+                  if len(stamps) != count:
+                      raise SystemExit(f"{package} contains {len(stamps)} expiry stamps, expected {count}")
+                  now = int(time.time())
+                  if any(not 14 * 86400 - 1200 <= int(stamp.read_text().strip()) - now <= 14 * 86400
+                         for stamp in stamps):
+                      raise SystemExit(f"{package} contains a stale or invalid beta expiry.")
+              subprocess.run(["dpkg-deb", "--info", package], check=True)
+              package.rename(assets / package.name)
+          if expected:
+              raise SystemExit(f"Missing packages: {', '.join(expected)}")
+          PY
+      - name: Check changed models and GTK controls against the existing packages
+        run: python3 Widgets/Nostalgia/build/check-linux.py --projects "$SELECTED_PROJECTS" --packages "$RUNNER_TEMP/nostalgia-debian"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostalgia-debian
+          path: ${{ runner.temp }}/nostalgia-debian/*.deb
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            6.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify tag and run launcher checks
+        shell: pwsh
+        run: |
+          $suite = Get-Content Widgets/Nostalgia/build/suite.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -ne "nostalgia/v$($suite.windows_version)-beta") {
+            throw 'The beta tag must match the Windows suite version.'
+          }
+          dotnet run --project Widgets/Nostalgia/Launcher/tests/EffectSwitchChecks.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false
+          if ($LASTEXITCODE) { throw 'Launcher checks failed.' }
+      - name: Build and verify the six public MSIs
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/widget-wix"
+          if ($LASTEXITCODE) { throw 'Could not install WiX.' }
+          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget All -Channel public -RunChecks -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
+          $packages = @(Get-ChildItem 'Widgets/Nostalgia/artifacts/packages/public/windows/x64/*/*.msi' -File)
+          if ($packages.Count -ne 6) { throw 'Expected a suite MSI and five standalone MSIs.' }
+          $output = New-Item -ItemType Directory "$env:RUNNER_TEMP/nostalgia-windows"
+          foreach ($package in $packages) {
+            if ($package.Length -eq 0 -or (Get-AuthenticodeSignature -LiteralPath $package.FullName).Status -ne 'NotSigned') {
+              throw "Expected a nonempty unsigned public MSI: $($package.Name)"
+            }
+            Copy-Item -LiteralPath $package.FullName -Destination $output.FullName
+          }
+      - name: Check the production Retro Terminal shader entry points
+        shell: pwsh
+        run: |
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $fxc = Get-ChildItem $sdk -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64/fxc.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $fxc) { throw 'Windows SDK shader compiler is missing.' }
+          & $fxc /nologo /WX /T vs_5_0 /E VSMain /O3 /Fo "$env:RUNNER_TEMP/retro-vs.cso" Widgets/Nostalgia/RetroTerminal/Windows/Shaders/Retro.hlsl
+          if ($LASTEXITCODE) { throw 'Vertex shader compilation failed.' }
+          & $fxc /nologo /WX /T ps_5_0 /E PSMain /O3 /Fo "$env:RUNNER_TEMP/retro-ps.cso" Widgets/Nostalgia/RetroTerminal/Windows/Shaders/Retro.hlsl
+          if ($LASTEXITCODE) { throw 'Pixel shader compilation failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostalgia-windows
+          path: ${{ runner.temp }}/nostalgia-windows/*.msi
+          if-no-files-found: error

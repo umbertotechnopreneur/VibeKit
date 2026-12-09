@@ -87,7 +87,7 @@ python3 build/build-linux.py
 For example, on amd64 install the suite with:
 
 ```sh
-sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.2_amd64.deb
+sudo apt install ./artifacts/packages/local/linux/amd64/Nostalgia/vibeware-nostalgia_1.0.11_amd64.deb
 ```
 
 APT resolves the operating-system dependencies, including GNOME Shell 50. Open **Nostalgia** from the GNOME application menu to switch effects on or off, open their independent panels, and choose whether the launcher starts at sign-in. GNOME manages the extensions in the current session. Water Ripple and Retro Sound keep their existing sign-in controls in their own panels.

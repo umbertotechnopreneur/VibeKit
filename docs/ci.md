@@ -1,34 +1,42 @@
-> **File name:** `ci.md`<br>
-> **Full path (workspace file):** `E:\vibekit\docs\ci.md`<br>
-> **Full path (published document):** `https://github.com/umbertotechnopreneur/VibeKit/blob/main/docs/ci.md`<br>
-> **Relative path (VibeKit repository root):** `docs/ci.md`
-
 # CI and releases
 
 GitHub discovers workflows in the root `.github/workflows/` directory. The copies inside applications document their original configuration; they do not execute.
 
+[Guida alle release in italiano](release-it.md)
+
+Windows packages for development previews and stable releases use the Release configuration. Each Windows application produces portable ZIPs and MSIs for x64 and ARM64. Managed Windows packages require an external .NET 10 runtime of the same architecture. Vignette requires the .NET Desktop Runtime for WPF. The publisher checks managed Windows ZIPs for the expected runtime configuration and rejects bundled .NET runtime binaries. HelpMe keeps its Windows packages in signed-in Actions downloads. Public GitHub release assets exclude MSIX packages. Ghostty Shaders supports Linux only.
+
 ## Selective CI
 
-`monorepo.yml` starts on pushes to `main` and pull requests targeting `main`. It compares every commit in a push, or the pull request's merge base and head. Deleted and renamed files participate in selection. A missing comparison base checks every configured project rather than silently skipping checks. Selection uses Git directly and is not limited to the first 300 changed files.
+`monorepo.yml` starts on pushes to `main` and pull requests targeting `main` when they include a change outside the documentation filters. Markdown, MDX, reStructuredText and AsciiDoc files, plus images and PDFs under `docs/`, do not start CI by themselves. HelpMe's CodeQL and dependency review use the same exclusions for their automatic push and pull request triggers. Mixed code and documentation changes still run CI; manually started and scheduled workflows remain available. GitHub evaluates path filters on a limited change list, so unusually large changes may need a manual run.
+
+When started, `monorepo.yml` compares every commit in a push, or the pull request's merge base and head. Deleted and renamed files participate in selection. A missing comparison base checks every configured project rather than silently skipping checks. Project selection uses Git directly.
 
 | Directory | Pipeline |
 | --- | --- |
 | `Apps/HelpMe/` | Quality, Windows/Linux build and tests, Debian packages |
+| `Apps/RepoRadar/` | Offline integration checks, Windows x64 and ARM64 MSIs and portable ZIPs, Debian amd64 package |
 | `Apps/MarkVibe/` | Quick checks on Windows and Linux |
 | `Apps/ThermalRight Panel/` | Windows builds and packages, Linux UI checks and Debian package |
 | `Apps/UlanziDeck/` | Rust tests, builds and packages for the existing target matrix |
-| `Apps/VoiceDucker/` | Windows portable builds, regressions and ZIP verification |
+| `Apps/VoiceDucker/` | Windows x64 and ARM64 MSIs and portable ZIPs, regression checks and archive verification |
 | `Apps/WorkTrail/` | Windows x64/ARM64 compilation and PowerShell packaging safeguards; optional manual lint/tests |
 | `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
-| `Widgets/Nostalgia/` | Independent Windows and Linux pipelines for Water Ripple, Retro Terminal, Vignette, CRT Degauss and Retro Sound. Shared UI and family build changes select all five. |
+| `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform builds the suite and standalone packages once. |
 | `Widgets/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
-Changing an application selects its pipelines and the common selection and result jobs. The selector maps shared widget utilities to their consumers across VibeKit. CRT Degauss also builds Retro Terminal's renderer, so a change to that renderer selects both effects. [Project selector](../scripts/ci/select_projects.py)
+A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unknown shared file selects all projects until its consumers are recorded. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.
 
-OpenAI Usage checks use synthetic account data and isolated temporary storage. They do not contact the owner's Codex account or claim native WinUI/GTK validation. Ripple also checks the portable C# model and the recovery policy; its C# checks run in Debug because the preference-check helper is deliberately Debug-only. Adding a project requires an explicit entry in `scripts/ci/select_projects.py`, a reusable workflow, and the corresponding dispatcher and result jobs.
+Development takes place on `dev`. A promotion PR to `main` runs the selected checks. After merging a PR from this repository's `dev`, the push dispatcher can reuse a successful PR result when the previous `main` commit and the tested checkout tree both match. It runs the normal checks for direct pushes, different trees, unavailable results or a PR whose checks have yet to finish. Reuse applies to the monorepo checks only; release artifacts have a separate provenance check.
 
-The stable check for branch protection is **VibeKit CI required**. It requires successful selection and every selected reusable workflow, and accepts skips only for unrelated applications. Do not require individually path-filtered workflows, which can leave checks pending. HelpMe CodeQL and dependency review retain separate scoped triggers; the existing CodeQL schedule is preserved. They require the corresponding GitHub repository features. On private repositories, set `CODE_SECURITY_ENABLED=true` only after enabling GitHub Code Security. Otherwise, dependency checks use NuGet audit for direct and transitive high/critical vulnerabilities (including audit-source errors), and CodeQL reports that analysis is unavailable. NuGet audit does not replace dependency-diff or license review.
+A Nostalgia-only PR uses four runners: project selection, consolidated Linux checks/packages, consolidated Windows checks/packages and the required result. The individual effect packaging workflows remain available for explicit manual runs and their separate release tags, but the monorepo does not also invoke them. CI routing and validation code is checked by the coordinator's regression tests; changing that code alone does not rebuild unrelated applications. Changed workflow definitions also run actionlint in that coordinator job.
+
+The Nostalgia beta tag publisher reuses the two package artifacts from the successful promotion PR when the repository, merged `dev` PR, previous `main` base and tested Git tree match. Both nonempty artifacts must still be available and less than 24 hours old. The publisher checks the tag and suite package versions before uploading. Missing, expired, stale or unverifiable artifacts trigger one fresh consolidated build per platform. This avoids recompiling at the tag while retaining the beta's 14-day expiry from its original compilation.
+
+OpenAI Usage checks use synthetic account data and isolated temporary storage. They do not contact the owner's Codex account or claim native WinUI/GTK validation. Ripple also checks the portable C# model and the recovery policy; its checks run independently of release publication. Adding a project requires a catalog entry in `scripts/ci/projects.json`, a reusable workflow, and the corresponding dispatcher and result jobs.
+
+When CI runs, **VibeKit CI required** requires successful selection and every selected reusable workflow, and accepts skips only for unrelated applications. Do not make this or another path-filtered workflow a mandatory branch protection check: GitHub leaves skipped required checks pending and blocks documentation-only pull requests. HelpMe CodeQL and dependency review retain separate scoped triggers; the existing CodeQL schedule is preserved. They require the corresponding GitHub repository features. On private repositories, set `CODE_SECURITY_ENABLED=true` only after enabling GitHub Code Security. Otherwise, dependency checks use NuGet audit for direct and transitive high/critical vulnerabilities (including audit-source errors), and CodeQL reports that analysis is unavailable. NuGet audit does not replace dependency-diff or license review.
 
 Use **Actions → VibeKit CI → Run workflow** to select one project or all configured projects. Individual application workflows also retain manual entry points. Normal commits build CI artifacts; they do not publish releases or submit anything to the Microsoft Store.
 
@@ -72,10 +80,10 @@ The original local checkouts are separate backups. Archiving a repository on Git
 
 `studio-controls` selects `Widgets/StudioControls/` and its reusable workflow.
 It runs dependency-free .NET protocol/state checks on Linux and Windows, Linux
-Python/GTK checks on a private display with fake devices, and a Windows x64 WinUI
+Python/GTK checks on a private display with fake devices, and a Windows WinUI
 publish followed by synthetic DPAPI/card-rendering verification and isolated
 window startup/theme checks. These checks never enumerate cameras, capture
-media or connect to a live OBS instance. CI builds a Windows x64 ZIP and an
+media or connect to a live OBS instance. CI builds Windows x64 and ARM64 installers and portable ZIPs, plus an
 architecture-independent Debian package, checks package contents/exclusions and
 retains them as artifacts. It does not install packages or modify an OBS collection.
 Interactive device compatibility remains a separate check on both platforms.
@@ -87,8 +95,3 @@ release assets are never replaced, and the release does not become the monorepo'
 latest release. The normal CI workflow retains read-only repository permissions;
 only the final release job can write release metadata. Manual releases default to
 drafts. Website downloads use an explicit application/version URL.
-
-> **File name:** `ci.md`<br>
-> **Full path (workspace file):** `E:\vibekit\docs\ci.md`<br>
-> **Full path (published document):** `https://github.com/umbertotechnopreneur/VibeKit/blob/main/docs/ci.md`<br>
-> **Relative path (VibeKit repository root):** `docs/ci.md`

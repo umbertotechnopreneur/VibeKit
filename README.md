@@ -1,8 +1,3 @@
-> **File name:** `README.md`<br>
-> **Full path (workspace file):** `E:\vibekit\README.md`<br>
-> **Full path (published document):** `https://github.com/umbertotechnopreneur/VibeKit/blob/main/README.md`<br>
-> **Relative path (VibeKit repository root):** `README.md`
-
 <h1 align="center">VibeKit</h1>
 
 <p align="center">
@@ -25,6 +20,10 @@ VibeKit is my workbench for turning those everyday annoyances into applications 
   <a href="#want-to-help">Contribute</a> ·
   <a href="https://umbertogiacobbi.biz/vibeware/manifesto">VibeWare manifesto</a>
 </p>
+
+## Running the Windows previews
+
+Install the latest **.NET Desktop Runtime 10.0** for the architecture of the ZIP or MSI you download (x64 or ARM64). This covers Vignette’s WPF desktop framework and the shared .NET runtime used by the other managed Windows apps. UlanziDeck is native. The release packages use the system runtime, so one installation serves all matching apps. [Microsoft runtime downloads](https://dotnet.microsoft.com/download/dotnet/10.0) · [Italian release guide](docs/release-it.md)
 
 ## Meet the projects
 
@@ -201,8 +200,3 @@ To learn what VibeWare means and why I created it, read the [VibeWare manifesto]
   </a><br>
   <em>Human intent, AI execution, and plenty of tokens</em>
 </p>
-
-> **File name:** `README.md`<br>
-> **Full path (workspace file):** `E:\vibekit\README.md`<br>
-> **Full path (published document):** `https://github.com/umbertotechnopreneur/VibeKit/blob/main/README.md`<br>
-> **Relative path (VibeKit repository root):** `README.md`

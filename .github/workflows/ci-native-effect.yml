@@ -1,6 +1,13 @@
 name: Nostalgia native effect packages
 
 on:
+  workflow_dispatch:
+    inputs:
+      widget:
+        description: Effect to build
+        type: choice
+        required: true
+        options: [CrtDegauss, RetroSound]
   workflow_call:
     inputs:
       widget:

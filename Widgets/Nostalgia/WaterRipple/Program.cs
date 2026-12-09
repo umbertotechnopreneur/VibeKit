@@ -39,7 +39,7 @@ public partial class App : Application
         if (Array.IndexOf(arguments, "--check-capabilities") >= 0)
         {
             int hr = Native.RippleCheckCapabilities(0, 0, 1, 1, out var caps);
-            Console.WriteLine($"HRESULT=0x{hr:X8}; GPU={caps.AdapterName}; DedicatedVRAM={caps.DedicatedVideoMemory}; FeatureLevel=0x{caps.FeatureLevel:X}; Supported={caps.Supported}; Reason={caps.Reason}");
+            Console.WriteLine($"HRESULT=0x{hr:X8}; GPU={caps.AdapterName}; DedicatedVRAM={caps.DedicatedVideoMemory}; SharedMemory={caps.SharedSystemMemory}; FeatureLevel=0x{caps.FeatureLevel:X}; Supported={caps.Supported}; Reason={caps.Reason}");
             Environment.ExitCode = hr < 0 ? 1 : 0; return;
         }
 #endif
@@ -281,8 +281,20 @@ internal sealed class MainWindow : Window
         Ui.Bind(emergency.Toggle, ToggleSwitch.IsOnProperty, model.Settings,
             nameof(AppSettings.EmergencyShortcutEnabled), BindingMode.TwoWay);
         var statusBar = EffectStudioLayout.StatusBar(effectStatus, effectSwitch, isActive: () => model.State.IsCaptureValid);
-        Grid.SetRow(statusBar, 0);
-        root.Children.Add(statusBar);
+        var gpuNotice = new InfoBar
+        {
+            Title = "Screen effect unavailable",
+            Severity = InfoBarSeverity.Error,
+            IsClosable = false,
+            IsOpen = false,
+            Margin = new Thickness(12, 0, 12, 8),
+            ActionButton = new Button { Content = "Recheck GPU", Command = Controller.RestartCommand }
+        };
+        var statusHeader = new StackPanel();
+        statusHeader.Children.Add(statusBar);
+        statusHeader.Children.Add(gpuNotice);
+        Grid.SetRow(statusHeader, 0);
+        root.Children.Add(statusHeader);
 
         bool syncingEffect = false, changingEffect = false;
         void RefreshEffectSwitch()
@@ -297,12 +309,18 @@ internal sealed class MainWindow : Window
             string status = model.State.EmergencyShortcutStatus;
             emergency.SetStatus(status, status == EmergencyShortcut.RegisteredStatus);
         }
+        void RefreshGpuNotice()
+        {
+            gpuNotice.Message = model.State.CapabilityText;
+            gpuNotice.IsOpen = !model.State.CanApply && model.State.CapabilityText != "Checking the display GPU…";
+        }
         void EffectStateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName is nameof(AppState.EffectEnabled) or nameof(AppState.CanApply))
                 RefreshEffectSwitch();
             if (e.PropertyName == nameof(AppState.StatusMessage)) effectStatus.Text = model.State.StatusMessage;
             if (e.PropertyName == nameof(AppState.EmergencyShortcutStatus)) RefreshEmergencyStatus();
+            if (e.PropertyName is nameof(AppState.CanApply) or nameof(AppState.CapabilityText)) RefreshGpuNotice();
         }
         effectSwitch.Toggled += async (_, _) =>
         {

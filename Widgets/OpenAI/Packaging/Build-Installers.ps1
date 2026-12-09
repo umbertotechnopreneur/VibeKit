@@ -107,7 +107,14 @@ try {
     $deb = Join-Path $installerRoot "openai-usage_$appVersion-1_amd64.deb"
     & python 'Packaging/package.py' deb $linuxPayload $deb
     if ($LASTEXITCODE -ne 0) { throw 'Ubuntu package construction or verification failed.' }
-    $published = foreach ($candidate in @($msi, $deb)) {
+    $candidates = @($msi, $deb)
+    if ($Channel -eq 'public') {
+        $zip = Join-Path $installerRoot "OpenAIUsage-$appVersion-windows-x64-portable.zip"
+        & python Packaging/package.py zip $windowsPayload $zip
+        if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP creation or verification failed.' }
+        $candidates += $zip
+    }
+    $published = foreach ($candidate in $candidates) {
         Publish-OpenAIInstaller $projectRoot $candidate $Channel
     }
     $manifest = $published | ForEach-Object {

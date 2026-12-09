@@ -85,7 +85,7 @@ jobs:
         if: inputs.run_tests
         shell: pwsh
         run: |
-          cargo test --locked --lib --bins --target ${{ matrix.target }}
+          cargo test --release --locked --lib --bins --target ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
       - name: Build release executables
         shell: pwsh

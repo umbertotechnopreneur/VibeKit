@@ -12,7 +12,7 @@ This guide is for preparing downloads. For everyday use, start with [installatio
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 and ARM64 | One portable ZIP and one per-user MSI per architecture. |
+| Windows x64 and ARM64 | Portable ZIP and per-user MSI, both with the controller and Windows sign-in launcher. |
 | Linux x64 | tar.gz and a Debian `.deb` installer, built on Ubuntu 24.04 in CI. |
 
 See [platform coverage](PLATFORMS.md) for features and runtime limits.

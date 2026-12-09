@@ -4,7 +4,7 @@
 
 # Latest completed task
 
-First-run setup and Personalization share the assistant name used above chat replies. The chat guide groups commands by task. Chat goals show the observed result when a command provides matching evidence. Plans show confirmed steps and expected results. Terminal help documents command variants, file previews adapt to the actual path widths, and command review actions have distinct symbols.
+Chat command execution stays in the review dialog over the conversation. It labels stdout and stderr, shows elapsed time during silence, and accepts typed or pasted replies. When the process ends, the dialog closes and the captured result appears above the chat prompt.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

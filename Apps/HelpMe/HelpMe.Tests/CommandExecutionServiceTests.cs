@@ -73,6 +73,36 @@ public sealed class CommandExecutionServiceTests
         Assert.False(watchdog.IsCancellationRequested);
     }
 
+    /// <summary>Answers two prompts on different output streams, then observes exit with the input channel still open.</summary>
+    [Fact]
+    public async Task ExecuteAsync_LiveInput_AnswersRunningProcess()
+    {
+        const string script = "[Console]::Out.Write('first?'); [Console]::Out.Flush(); $a=[Console]::ReadLine();" +
+            "[Console]::Error.Write('second?'); [Console]::Error.Flush(); $b=[Console]::ReadLine();" +
+            "[Console]::Out.WriteLine($a + '-' + $b)";
+        var command = ApprovedCommand.Create(script, CommandRiskAssessmentService.AssessLocally(script, "en", CommandShell.PowerShell),
+            liveInput: true);
+        var writer = command.StandardInput!.Writer;
+        var first = false;
+        var second = false;
+        using var watchdog = new CancellationTokenSource(WatchdogDeadline);
+        var service = new CommandExecutionService(NullLogger<CommandExecutionService>.Instance);
+        var result = await service.ExecuteAsync(command, ProcessDeadline, watchdog.Token, update =>
+        {
+            var value = string.Concat(update.Spans.Select(span => span.Text));
+            if (!first && !update.IsError && value.Contains("first?", StringComparison.Ordinal))
+                first = writer.TryWrite("one\n");
+            if (!second && update.IsError && value.Contains("second?", StringComparison.Ordinal))
+                second = writer.TryWrite("two\n");
+        });
+
+        Assert.True(first && second);
+        Assert.False(result.TimedOut);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("one-two", result.StandardOutput);
+        Assert.Contains("second?", result.StandardError);
+    }
+
     /// <summary>Stops execution if the live renderer fails instead of leaving a blocked child behind.</summary>
     [Fact]
     public async Task ExecuteAsync_OutputCallbackFails_StopsAndPropagatesFailure()

@@ -684,11 +684,11 @@ public sealed class SqliteDatabaseService : IDatabaseService
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT COUNT(*) FILTER (WHERE event_type = 'command_output' AND COALESCE(json_extract(payload_json, '$.Cancelled'), 0) = 0),
+            SELECT COUNT(*) FILTER (WHERE event_type != 'command_interrupted' AND COALESCE(json_extract(payload_json, '$.Cancelled'), 0) = 0),
                    COUNT(*) FILTER (WHERE event_type = 'command_interrupted' OR json_extract(payload_json, '$.Cancelled') = 1) +
                    (SELECT COUNT(*) FROM activity_audit
                     WHERE session_id = $session AND activity_type = 'command_authorization' AND outcome = 'denied')
-            FROM ai_session_events WHERE session_id = $session AND event_type IN ('command_output', 'command_interrupted');
+            FROM ai_session_events WHERE session_id = $session AND event_type IN ('command_output', 'command_completed', 'command_interrupted');
             """;
         command.Parameters.AddWithValue("$session", sessionId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

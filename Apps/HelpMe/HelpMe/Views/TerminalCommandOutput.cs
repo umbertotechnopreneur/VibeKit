@@ -17,6 +17,7 @@
  * VBWR E */
 
 
+using System.Threading.Channels;
 using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
@@ -30,6 +31,8 @@ public interface ICommandOutputSession : IDisposable
     #region Properties
 
     CancellationToken StopToken { get; }
+
+    bool InputWasSent { get; }
 
     #endregion
 
@@ -52,6 +55,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
 
     private readonly IAnsiConsole _console;
     private readonly ILocalizationService _text;
+    private readonly CommandExecutionPopup? _popup;
     private readonly TimeSpan _silenceNoticeInterval;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly CancellationTokenSource _stop = new();
@@ -62,10 +66,23 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     private readonly Task _monitor;
     private string _rendered = "";
     private bool? _stream;
+    private bool? _labelledStream;
     private int _renderWidth;
     private long? _lastOutput;
     private long _lastNotice;
     private bool _disposed;
+    private const int ReplyLimit = 16_384;
+    private readonly ChannelWriter<string>? _input;
+    private readonly TerminalInputReader? _reader;
+    private readonly TerminalPasteScope? _paste;
+    private readonly bool _canRedraw;
+    private ChatInputBuffer _draft = new(ReplyLimit);
+    private bool _inputClosed;
+    private bool _detached;
+    private int _transientCells;
+    private bool _popupDirty;
+    private string? _popupInputNotice;
+    private (int Width, int Height, long Seconds)? _popupFrame;
 
     #endregion
 
@@ -75,21 +92,52 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <param name="console">The terminal receiving live output.</param>
     /// <param name="text">Localized status messages.</param>
     /// <param name="silenceNoticeInterval">Delay before a status notice when the child has no new output.</param>
-    internal TerminalCommandOutput(IAnsiConsole console, ILocalizationService text, TimeSpan silenceNoticeInterval, TimeProvider? clock = null)
+    /// <param name="clock">Clock used to measure elapsed time.</param>
+    /// <param name="input">The live input channel for this execution.</param>
+    /// <param name="popup">The existing chat popup used for execution, when available.</param>
+    internal TerminalCommandOutput(IAnsiConsole console, ILocalizationService text, TimeSpan silenceNoticeInterval,
+        TimeProvider? clock = null, ChannelWriter<string>? input = null, CommandExecutionPopup? popup = null)
     {
         _clock = clock ?? TimeProvider.System;
         _started = _clock.GetTimestamp();
         _lastNotice = _started;
         _console = console;
         _text = text;
-        _silenceNoticeInterval = silenceNoticeInterval;
-        _console.MarkupLine($"[{TerminalTheme.Info}]{Markup.Escape(text.Text("Command.Running"))}[/]");
+        _input = input;
+        _popup = popup;
+        _canRedraw = console.Profile.Capabilities.Interactive && console.Profile.Capabilities.Ansi && console.Profile.Out.IsTerminal;
+        _silenceNoticeInterval = _canRedraw ? TimeSpan.FromSeconds(1) : silenceNoticeInterval;
+        if (_popup is null)
+        {
+            TerminalTheme.WriteRule(_console, text.Text("Command.Running"), TerminalTheme.Info);
 
-        if (console.Profile.Capabilities.Interactive)
-            _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text("Command.LiveKeys"))}[/]");
+            if (console.Profile.Capabilities.Interactive)
+                _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(text.Text(input is null ? "Command.LiveKeys" : "Command.StdinInstructions"))}[/]");
 
-        _console.WriteLine();
-        _monitor = Task.Run(MonitorAsync);
+            _console.WriteLine();
+        }
+        if (input is not null)
+        {
+            _paste = new TerminalPasteScope(console);
+            if (!_paste.Enabled)
+            {
+                _paste.Dispose();
+                throw new InvalidOperationException(text.Text("Chat.PasteUnavailable"));
+            }
+            _reader = new TerminalInputReader(console.Input, ReplyLimit, win32Encoding: OperatingSystem.IsWindows());
+        }
+        if (_popup is not null)
+        {
+            try { PaintPopup(_started); }
+            catch
+            {
+                _paste?.Dispose();
+                _shutdown.Dispose();
+                _stop.Dispose();
+                throw;
+            }
+        }
+        _monitor = Task.WhenAll(MonitorSilenceAsync(), Task.Run(MonitorInputAsync));
     }
 
     #endregion
@@ -97,6 +145,8 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     #region Properties
 
     public CancellationToken StopToken => _stop.Token;
+
+    public bool InputWasSent { get; private set; }
 
     #endregion
 
@@ -109,6 +159,14 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         lock (_gate)
         {
             if (_disposed) return;
+            if (_popup is not null)
+            {
+                _popup.Write(update);
+                _lastOutput = _clock.GetTimestamp();
+                _popupDirty = true;
+                return;
+            }
+            ClearTransient();
 
             var plain = string.Concat(update.Spans.Select(span => span.Text));
             var skip = 0;
@@ -117,7 +175,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             {
                 skip = _rendered.Length;
             }
-            else if (_stream.HasValue)
+            else if (_stream.HasValue && !_detached)
             {
                 if (_stream == update.IsError && CanRewrite())
                 {
@@ -127,6 +185,20 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
                 else _console.WriteLine();
             }
 
+            if (_labelledStream != update.IsError)
+            {
+                var streamName = update.IsError ? "STDERR" : "STDOUT";
+                var streamColor = update.IsError ? TerminalTheme.Warning : TerminalTheme.Info;
+                _console.MarkupLine($"[bold {streamColor}]{streamName}[/]");
+                _labelledStream = update.IsError;
+            }
+
+            if (_detached && skip == plain.Length && _stream == update.IsError)
+            {
+                if (update.CompleteLine) FinishLine();
+                return;
+            }
+            _detached = false;
             var rendered = new Paragraph();
 
             foreach (var span in update.Spans)
@@ -149,14 +221,29 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             _renderWidth = _console.Profile.Width;
             _lastOutput = _clock.GetTimestamp();
 
-            if (update.CompleteLine) FinishLine();
+            if (update.CompleteLine)
+            {
+                FinishLine();
+                if (_draft.Text.Length > 0) ShowTransient(DraftLabel());
+            }
         }
     }
 
     /// <summary>Stops running or stopping notices after process completion.</summary>
     public void Complete(CommandExecutionResult result)
     {
-        lock (_gate) _state = result.State;
+        try
+        {
+            lock (_gate)
+            {
+                _state = result.State;
+                if (_popup is not null) PaintPopup(_clock.GetTimestamp(), result);
+            }
+        }
+        finally
+        {
+            _shutdown.Cancel();
+        }
     }
 
     /// <summary>Stops polling before the next prompt can acquire terminal input.</summary>
@@ -169,10 +256,15 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         {
             lock (_gate)
             {
-                if (_stream.HasValue) FinishLine();
-
+                if (_popup is null)
+                {
+                    ClearTransient();
+                    if (_stream.HasValue) FinishLine();
+                }
+                _input?.TryComplete();
                 _disposed = true;
             }
+            _paste?.Dispose();
             _shutdown.Dispose();
             _stop.Dispose();
         }
@@ -182,8 +274,25 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
 
     #region Implementation
 
-    /// <summary>Polls Escape without leaving pending reads and reports elapsed time during silence.</summary>
-    private async Task MonitorAsync()
+    /// <summary>Updates the clock even while the input reader waits for a complete key or paste.</summary>
+    private async Task MonitorSilenceAsync()
+    {
+        using var timer = new PeriodicTimer(_popup is null ? TimeSpan.FromSeconds(1) : TimeSpan.FromMilliseconds(100));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_shutdown.Token).ConfigureAwait(false))
+                ReportSilence();
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
+        catch
+        {
+            await _stop.CancelAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Polls for replies and Escape until the command releases the keyboard.</summary>
+    private async Task MonitorInputAsync()
     {
         try
         {
@@ -191,29 +300,38 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             {
                 if (_console.Profile.Capabilities.Interactive && !_stop.IsCancellationRequested)
                 {
-                    while (_console.Input.IsKeyAvailable())
+                    while (!_shutdown.IsCancellationRequested && (_reader?.HasPendingKey == true || _console.Input.IsKeyAvailable()))
                     {
-                        // Escape belongs to this command session rather than the surrounding chat flow.
-                        var key = await (_console.Input is EscapeAwareConsoleInput wrapped
-                            ? wrapped.ReadRawKeyAsync(true, _shutdown.Token)
-                            : _console.Input.ReadKeyAsync(true, _shutdown.Token)).ConfigureAwait(false);
-
-                        if (key is { Key: ConsoleKey.Escape })
+                        var entry = await ReadEventAsync().ConfigureAwait(false);
+                        if (_shutdown.IsCancellationRequested) break;
+                        if (entry.Key is { Key: ConsoleKey.Escape })
                         {
                             lock (_gate)
                             {
                                 if (_state != CommandRunState.Running) break;
                                 _state = CommandRunState.StopRequested;
-                                if (_stream.HasValue) FinishLine();
-                                _console.WriteLine(_text.Text("Command.Stopping"));
+                                if (_popup is null)
+                                {
+                                    ClearTransient();
+                                    if (_stream.HasValue) FinishLine();
+                                    _console.WriteLine(_text.Text("Command.Stopping"));
+                                }
+                                else PaintPopup(_clock.GetTimestamp());
                             }
                             await _stop.CancelAsync().ConfigureAwait(false);
                             break;
                         }
+                        if (_input is not null)
+                        {
+                            lock (_gate)
+                            {
+                                if (_state != CommandRunState.Running) break;
+                                EditReply(entry);
+                            }
+                        }
                     }
                 }
 
-                ReportSilence();
                 await Task.Delay(50, _shutdown.Token).ConfigureAwait(false);
             }
         }
@@ -225,25 +343,173 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         }
     }
 
-    /// <summary>Prints elapsed and idle durations at most once per interval while the process is running.</summary>
+    /// <summary>Reads one reply edit or stop request using the lifetime of this command.</summary>
+    private async Task<TerminalInputEvent> ReadEventAsync()
+    {
+        if (_reader is not null)
+        {
+            try { return await _reader.ReadAsync(_shutdown.Token).ConfigureAwait(false); }
+            catch (InteractiveFlowCanceledException)
+            {
+                return new(Key: new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false));
+            }
+        }
+        var key = await (_console.Input is EscapeAwareConsoleInput wrapped
+            ? wrapped.ReadRawKeyAsync(true, _shutdown.Token)
+            : _console.Input.ReadKeyAsync(true, _shutdown.Token)).ConfigureAwait(false);
+        return new(Key: key);
+    }
+
+    /// <summary>Buffers typed or pasted replies until Enter sends a line or Ctrl+D sends EOF.</summary>
+    private void EditReply(TerminalInputEvent entry)
+    {
+        if (_inputClosed || _input is null) return;
+        if (entry.Key is { } key && (key is { Key: ConsoleKey.Enter, Modifiers: 0 }
+            || key is { Key: ConsoleKey.D, Modifiers: ConsoleModifiers.Control }))
+        {
+            var eof = key.Key == ConsoleKey.D;
+            var reply = _draft.Text;
+            if (!eof && !reply.EndsWith('\n')) reply += "\n";
+            if (reply.Length > 0 && !_input.TryWrite(reply))
+            {
+                WriteInputNotice(_text.Text("Command.StdinUnsent"));
+                return;
+            }
+            InputWasSent |= reply.Length > 0;
+            _draft = new(ReplyLimit);
+            if (eof)
+            {
+                _input.TryComplete();
+                _inputClosed = true;
+            }
+            ShowReply(eof ? "stdin · EOF" : "stdin ↵");
+            return;
+        }
+
+        if (entry.PasteTooLong || (entry.Paste is { } paste && !_draft.Insert(paste))
+            || (entry.Key is { } edit && !_draft.Edit(edit)))
+        {
+            WriteInputNotice(_text.Text("Chat.InputTooLong", ReplyLimit));
+            return;
+        }
+        ShowReply();
+    }
+
+    /// <summary>Updates the reply editor or its transient confirmation without disturbing live output.</summary>
+    private void ShowReply(string? notice = null)
+    {
+        if (_popup is null) ShowTransient(notice ?? DraftLabel());
+        else
+        {
+            _popupInputNotice = notice;
+            PaintPopup(_clock.GetTimestamp());
+        }
+    }
+
+    /// <summary>Shows the editable text near the caret using safe terminal characters.</summary>
+    private string DraftLabel()
+    {
+        var width = Math.Max(1, _console.Profile.Width / 3);
+        var before = TerminalText.ClipMiddle(_draft.Text[.._draft.Cursor], width);
+        var after = TerminalText.Clip(_draft.Text[_draft.Cursor..], width);
+        return "stdin › " + TerminalText.Safe(before).Replace('\n', '↵') + "▏" + after;
+    }
+
+    /// <summary>Leaves a rejected reply editable and shows the reason beside the output.</summary>
+    private void WriteInputNotice(string message)
+    {
+        if (_popup is not null)
+        {
+            ShowReply(message);
+            return;
+        }
+        ClearTransient();
+        DetachOutput();
+        _console.WriteLine(message);
+    }
+
+    /// <summary>Leaves an unfinished child prompt visible above the temporary input or status row.</summary>
+    private void DetachOutput()
+    {
+        if (!_stream.HasValue || _detached) return;
+        _console.WriteLine();
+        _detached = true;
+    }
+
+    /// <summary>Replaces the command's status row without wrapping into the terminal corner.</summary>
+    private void ShowTransient(string message)
+    {
+        ClearTransient();
+        DetachOutput();
+        var line = TerminalText.Clip(message, Math.Max(0, _console.Profile.Width - 1));
+        _console.Write(new Text(line, Style.Parse(TerminalTheme.Info)));
+        _console.Profile.Out.Writer.Flush();
+        _transientCells = TerminalText.Width(line);
+    }
+
+    /// <summary>Clears only the current owned line when it still fits after a resize.</summary>
+    private void ClearTransient()
+    {
+        if (_transientCells == 0) return;
+        if (_canRedraw && _transientCells < _console.Profile.Width)
+            _console.Profile.Out.Writer.Write("\r\u001b[2K");
+        else
+            _console.WriteLine();
+        _transientCells = 0;
+    }
+
+    /// <summary>Updates elapsed and idle durations while the foreground command is quiet.</summary>
     internal void ReportSilence()
     {
         lock (_gate)
         {
-            if (_disposed || _state != CommandRunState.Running) return;
+            if (_disposed) return;
             var now = _clock.GetTimestamp();
+            if (_popup is not null)
+            {
+                if (_state is CommandRunState.Running or CommandRunState.StopRequested
+                    && (_popupDirty || _popupFrame != PopupFrame(_clock.GetElapsedTime(_started, now))))
+                {
+                    PaintPopup(now);
+                }
+                return;
+            }
+            if (_state != CommandRunState.Running) return;
             var idle = _clock.GetElapsedTime(_lastOutput ?? _started, now);
             if (idle < _silenceNoticeInterval || _clock.GetElapsedTime(_lastNotice, now) < _silenceNoticeInterval) return;
-            if (_stream.HasValue) FinishLine();
             var elapsed = TimeSpan.FromSeconds((long)_clock.GetElapsedTime(_started, now).TotalSeconds).ToString("c");
             var idleText = TimeSpan.FromSeconds((long)idle.TotalSeconds).ToString("c");
             var label = _lastOutput.HasValue ? _text.Text("Command.Quiet", elapsed, idleText)
                 : _text.Text("Command.NoOutputYet", elapsed);
             if (_console.Profile.Capabilities.Interactive) label += " · " + _text.Text("Command.StopKey");
-            _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(label)}[/]");
+            if (_canRedraw)
+            {
+                if (_draft.Text.Length > 0) label = DraftLabel() + "  ·  " + elapsed;
+                ShowTransient(label);
+            }
+            else
+            {
+                if (_stream.HasValue) FinishLine();
+                _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(label)}[/]");
+            }
             _lastNotice = now;
         }
     }
+
+    /// <summary>Draws one synchronized execution frame and coalesces stream updates between frames.</summary>
+    private void PaintPopup(long now, CommandExecutionResult? result = null)
+    {
+        var elapsed = _clock.GetElapsedTime(_started, now);
+        var idle = _clock.GetElapsedTime(_lastOutput ?? _started, now);
+        _popup!.Paint(elapsed, idle, _state, _input is null || result is not null ? null : _draft,
+            _inputClosed, _popupInputNotice, result);
+        _popupFrame = PopupFrame(elapsed);
+        _popupDirty = false;
+    }
+
+    /// <summary>Tracks the displayed timer and viewport so silent processes repaint on resize.</summary>
+    private (int Width, int Height, long Seconds) PopupFrame(TimeSpan elapsed) =>
+        (_console.Profile.Width, _console.Profile.Height, (long)elapsed.TotalSeconds);
 
     /// <summary>Restricts erasure to unwrapped ASCII rows with unchanged terminal dimensions.</summary>
     private bool CanRewrite() => _console.Profile.Capabilities.Ansi
@@ -254,7 +520,8 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <summary>Closes the current child-owned line without clearing terminal history.</summary>
     private void FinishLine()
     {
-        _console.WriteLine();
+        if (!_detached) _console.WriteLine();
+        _detached = false;
         _stream = null;
         _rendered = "";
     }
@@ -262,7 +529,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <summary>Maps supported SGR foreground colors to trusted Spectre styles.</summary>
     /// <param name="code">A normalized basic ANSI foreground code.</param>
     /// <param name="isError">Whether the text originated on stderr.</param>
-    private static string Foreground(int code, bool isError) => code switch
+    internal static string Foreground(int code, bool isError) => code switch
     {
         30 or 90 => TerminalTheme.Muted,
         31 => "red",

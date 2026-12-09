@@ -19,6 +19,7 @@
 
 using HelpMe.Services;
 using Spectre.Console;
+using Spectre.Console.Rendering;
 using CommandDecision = HelpMe.Views.CommandAuthorizationView.CommandDecision;
 
 namespace HelpMe.Views;
@@ -54,11 +55,7 @@ internal sealed class CommandCountdownView(
 
         ConversationText.Write(console, new Markup($"[{TerminalTheme.Warning}]{Markup.Escape(text.Text("Direct.Keys"))}[/]"));
 
-        var keys = $"[bold {TerminalTheme.Info}]C[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.CopyAndExit"))}[/]";
-        if (allowEdit) keys += $"   [bold {TerminalTheme.Info}]E[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.Edit"))}[/]";
-        if (allowEdit) keys += $"   [bold {TerminalTheme.Info}]T[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.TerminalTitle"))}[/]";
-        keys += $"   [bold {TerminalTheme.Info}]?[/] [{TerminalTheme.Primary}]{Markup.Escape(text.Text("Command.Explain"))}[/]";
-        ConversationText.Write(console, new Markup(keys));
+        ConversationText.Write(console, new Markup(ShortcutMarkup(allowEdit)));
 
         console.WriteLine();
         return await console.Progress().AutoClear(true).HideCompleted(false)
@@ -71,46 +68,69 @@ internal sealed class CommandCountdownView(
             .StartAsync(async context =>
             {
                 var task = context.AddTask(Description(5), maxValue: Duration.TotalMilliseconds);
-                var started = _time.GetTimestamp();
+                var decision = await WaitForDecisionAsync(cancellationToken, allowEdit, remaining =>
+                {
+                    task.Value = (Duration - remaining).TotalMilliseconds;
+                    task.Description = Description((int)Math.Ceiling(remaining.TotalSeconds));
+                    return true;
+                }).ConfigureAwait(false);
+                if (decision == CommandDecision.Execute)
+                {
+                    task.Value = task.MaxValue;
+                    task.Description = Markup.Escape(text.Text("Command.Running"));
+                }
+                task.StopTask();
+                return decision;
+            }).ConfigureAwait(false);
+    }
 
-                while (true)
+    /// <summary>Runs the same countdown in a caller-owned modal, stopping if the review can no longer be displayed.</summary>
+    internal async Task<CommandDecision> WaitForDecisionAsync(CancellationToken cancellationToken, bool allowEdit,
+        Func<TimeSpan, bool> paint, Action<ConsoleKey>? navigate = null, Func<bool>? isVisible = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!paint(Duration)) return CommandDecision.Cancel;
+
+        var started = _time.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Poll availability so no pending read can steal input from the next prompt.
+            while (console.Input.IsKeyAvailable())
+            {
+                var key = await console.Input.ReadKeyAsync(true, cancellationToken).ConfigureAwait(false);
+                var decision = InterpretKey(key, allowEdit);
+                if (decision.HasValue)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-
-                    // Poll availability so no pending read can steal input from the following chat turn.
-                    while (console.Input.IsKeyAvailable())
-                    {
-                        var key = await console.Input.ReadKeyAsync(true, cancellationToken).ConfigureAwait(false);
-
-                        var decision = InterpretKey(key, allowEdit);
-
-                        if (decision.HasValue)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (decision.Value == CommandDecision.Execute) task.Value = task.MaxValue;
-                            task.StopTask();
-
-                            return decision.Value;
-                        }
-                    }
-
-                    var elapsed = _time.GetElapsedTime(started);
-                    var remaining = Duration - elapsed;
-
-                    if (remaining <= TimeSpan.Zero)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        task.Value = task.MaxValue;
-                        task.Description = Markup.Escape(text.Text("Command.Running"));
-
-                        return CommandDecision.Execute;
-                    }
-
-                    task.Value = elapsed.TotalMilliseconds;
-                    task.Description = Description((int)Math.Ceiling(remaining.TotalSeconds));
-                    await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
+                    if (decision.Value == CommandDecision.Execute && isVisible?.Invoke() == false) return CommandDecision.Cancel;
+                    return decision.Value;
                 }
-            }).ConfigureAwait(false);
+                if (key.HasValue) navigate?.Invoke(key.Value.Key);
+            }
+
+            var remaining = Duration - _time.GetElapsedTime(started);
+            if (!paint(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero)) return CommandDecision.Cancel;
+            if (remaining <= TimeSpan.Zero)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return CommandDecision.Execute;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Creates the compact countdown status and keeps its execution shortcuts grouped.</summary>
+    internal IReadOnlyList<IRenderable> PopupRows(TimeSpan remaining, bool allowEdit)
+    {
+        return
+        [
+            new Markup(Description((int)Math.Ceiling(remaining.TotalSeconds)).TrimStart()),
+            new Text(text.Text("Direct.Keys"), Style.Parse(TerminalTheme.Warning)),
+            new Markup(ShortcutMarkup(allowEdit))
+        ];
     }
 
     /// <summary>Recognizes immediate execution and both cancellation shortcuts, treating end of input as cancellation.</summary>
@@ -134,6 +154,16 @@ internal sealed class CommandCountdownView(
     /// <summary>Formats a high-contrast localized countdown label.</summary>
     private string Description(int seconds) =>
         $"  [bold {TerminalTheme.Accent}]{Markup.Escape(text.Text("Direct.Countdown", seconds))}[/]";
+
+    /// <summary>Shares the same available shortcuts between the modal and inline countdowns.</summary>
+    private string ShortcutMarkup(bool allowEdit) => allowEdit
+        ? string.Join("   ", Key("C", "Command.CopyAndExit"), Key("E", "Command.Edit"),
+            Key("T", "Command.TerminalTitle"), Key("?", "Command.Explain"))
+        : string.Join("   ", Key("C", "Command.CopyAndExit"), Key("?", "Command.Explain"));
+
+    /// <summary>Highlights a key separately from its localized action.</summary>
+    private string Key(string key, string action) =>
+        $"[bold {TerminalTheme.Info}]{key}[/] {Markup.Escape(text.Text(action))}";
 
     #endregion
 }

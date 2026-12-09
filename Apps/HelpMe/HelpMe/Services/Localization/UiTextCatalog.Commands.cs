@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -111,6 +111,27 @@ internal static partial class UiTextCatalog
             German: "KI-Prüfung",
             Spanish: "Revisión de IA",
             Vietnamese: "Đánh giá AI"));
+        entries.Add("Command.StdinUnsent", new(
+            English: "Input was not accepted. The draft is still available.",
+            Italian: "Il processo non ha accettato l’input. La risposta è ancora nell’editor.",
+            French: "Entrée refusée. Le brouillon est encore disponible.",
+            German: "Eingabe nicht angenommen. Der Entwurf bleibt verfügbar.",
+            Spanish: "Entrada no aceptada. El borrador sigue disponible.",
+            Vietnamese: "Đầu vào chưa được nhận. Bản nháp vẫn còn."));
+        entries.Add("Command.StdinInstructions", new(
+            English: "Type or paste a reply · Enter sends · Ctrl+D closes stdin · Esc stops. If you send a reply, output stays local.",
+            Italian: "Scrivi o incolla una risposta · Invio invia · Ctrl+D chiude stdin · Esc interrompe. Se invii una risposta, l’output resta locale.",
+            French: "Saisissez ou collez une réponse · Entrée envoie · Ctrl+D ferme stdin · Échap arrête. Après une réponse, la sortie reste locale.",
+            German: "Antwort tippen oder einfügen · Enter sendet · Strg+D schließt stdin · Esc stoppt. Nach einer Antwort bleibt die Ausgabe lokal.",
+            Spanish: "Escribe o pega una respuesta · Intro envía · Ctrl+D cierra stdin · Esc detiene. Si respondes, la salida se queda en tu terminal.",
+            Vietnamese: "Nhập hoặc dán câu trả lời · Enter gửi · Ctrl+D đóng stdin · Esc dừng. Nếu bạn trả lời, đầu ra chỉ hiện tại đây."));
+        entries.Add("Command.StdinPopupKeys", new(
+            English: "Type or paste · Enter sends · Ctrl+D closes stdin · Esc stops. Reply keeps output local.",
+            Italian: "Scrivi o incolla · Invio invia · Ctrl+D chiude stdin · Esc interrompe. Se rispondi, l’output resta locale.",
+            French: "Saisir ou coller · Entrée envoie · Ctrl+D ferme stdin · Échap arrête. Une réponse garde la sortie locale.",
+            German: "Tippen oder einfügen · Enter sendet · Strg+D schließt stdin · Esc stoppt. Mit Antwort bleibt die Ausgabe lokal.",
+            Spanish: "Escribe o pega · Intro envía · Ctrl+D cierra stdin · Esc detiene. Si respondes, la salida queda en tu terminal.",
+            Vietnamese: "Nhập hoặc dán · Enter gửi · Ctrl+D đóng stdin · Esc dừng. Nếu trả lời, đầu ra chỉ hiện tại đây."));
         entries.Add("Command.Execute", new(
             English: "Run",
             Italian: "Esegui",
@@ -127,6 +148,23 @@ internal static partial class UiTextCatalog
             "Enter prüft den bearbeiteten Befehl. Umschalt+Enter fügt eine Zeile ein. Esc bricht ab.",
             "Intro vuelve a revisar el comando. Mayús+Intro añade una línea. Esc cancela.",
             "Enter để đánh giá lại lệnh. Shift+Enter thêm dòng. Esc để hủy."));
+        entries.Add("Command.EditPopupKeys", new(
+            "Enter Review · Shift+Enter New line · Ctrl+U Clear · Esc Back",
+            "Invio Anteprima · Maiusc+Invio A capo · Ctrl+U Svuota · Esc Indietro",
+            "Entrée Aperçu · Maj+Entrée Nouvelle ligne · Ctrl+U Effacer · Échap Retour",
+            "Enter Vorschau · Umschalt+Enter Neue Zeile · Strg+U Leeren · Esc Zurück",
+            "Intro Vista previa · Mayús+Intro Nueva línea · Ctrl+U Borrar · Esc Atrás",
+            "Enter Xem trước · Shift+Enter Xuống dòng · Ctrl+U Xóa · Esc Quay lại"));
+        entries.Add("Command.EditPopupLine", new(
+            "Line {0} of {1}", "Riga {0} di {1}", "Ligne {0} sur {1}",
+            "Zeile {0} von {1}", "Línea {0} de {1}", "Dòng {0} trên {1}"));
+        entries.Add("Command.ReviewingRevision", new(
+            "Checking the revised command…",
+            "Verifico il comando aggiornato…",
+            "Vérification de la commande modifiée…",
+            "Geänderter Befehl wird geprüft…",
+            "Revisando el comando modificado…",
+            "Đang kiểm tra lệnh đã sửa…"));
         entries.Add("Command.Authorize", new(
             English: "Run this command?",
             Italian: "Eseguo questo comando?",
@@ -134,6 +172,13 @@ internal static partial class UiTextCatalog
             German: "Diesen Befehl ausführen?",
             Spanish: "¿Ejecuto este comando?",
             Vietnamese: "Chạy lệnh này?"));
+        entries.Add("Command.ReviewScroll", new(
+            English: "{0}–{1} of {2} · PgUp/PgDn scroll",
+            Italian: "{0}–{1} di {2} · PgSu/PgGiù scorri",
+            French: "{0}–{1} sur {2} · PgUp/PgDn défiler",
+            German: "{0}–{1} von {2} · Bild↑/Bild↓ blättern",
+            Spanish: "{0}–{1} de {2} · RePág/AvPág desplaza",
+            Vietnamese: "{0}–{1} trên {2} · PgUp/PgDn cuộn"));
         entries.Add("Command.Accepted", new(
             English: "Command accepted: {0}",
             Italian: "Comando accettato: {0}",
@@ -155,6 +200,20 @@ internal static partial class UiTextCatalog
             German: "Befehl in die Zwischenablage kopieren und beenden",
             Spanish: "Copiar el comando al portapapeles y salir",
             Vietnamese: "Sao chép lệnh vào bảng nhớ tạm và thoát"));
+        entries.Add("Command.PopupCopy", new(
+            English: "Copy",
+            Italian: "Copia",
+            French: "Copier",
+            German: "Kopieren",
+            Spanish: "Copiar",
+            Vietnamese: "Sao chép"));
+        entries.Add("Command.PopupCopyAndExit", new(
+            English: "Copy and exit",
+            Italian: "Copia ed esci",
+            French: "Copier et quitter",
+            German: "Kopieren und beenden",
+            Spanish: "Copiar y salir",
+            Vietnamese: "Sao chép và thoát"));
         entries.Add("Command.CopyMenu", new(
             English: "Copy…", Italian: "Copia…", French: "Copier…",
             German: "Kopieren…", Spanish: "Copiar…", Vietnamese: "Sao chép…"));

@@ -69,7 +69,7 @@ public sealed class ApprovedCommand
     #region Initialization
 
     /// <summary>Creates the execution capability after the workflow completes the selected authorization gate.</summary>
-    private ApprovedCommand(string text, CommandRiskAssessment assessment)
+    private ApprovedCommand(string text, CommandRiskAssessment assessment, bool liveInput)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentNullException.ThrowIfNull(assessment);
@@ -77,6 +77,7 @@ public sealed class ApprovedCommand
             throw new ArgumentException("Approval requires a concrete shell.", nameof(assessment));
         Text = text;
         Assessment = assessment;
+        if (liveInput) StandardInput = System.Threading.Channels.Channel.CreateBounded<string>(4);
         ApprovedAt = DateTimeOffset.UtcNow;
         AuthorizationId = Guid.NewGuid().ToString("N");
     }
@@ -95,12 +96,15 @@ public sealed class ApprovedCommand
 
     internal string AuthorizationId { get; }
 
+    internal System.Threading.Channels.Channel<string>? StandardInput { get; }
+
     #endregion
 
     #region Methods
 
     /// <summary>Creates the short-lived capability after confirmation or an explicitly requested direct countdown.</summary>
-    internal static ApprovedCommand Create(string text, CommandRiskAssessment assessment) => new(text, assessment);
+    internal static ApprovedCommand Create(string text, CommandRiskAssessment assessment, bool liveInput = false) =>
+        new(text, assessment, liveInput);
 
     #endregion
 

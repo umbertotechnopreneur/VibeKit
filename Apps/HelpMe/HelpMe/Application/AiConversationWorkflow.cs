@@ -43,7 +43,7 @@ public interface IAiConversationWorkflow
         bool directModeOverride = false);
 
     /// <summary>Runs an interactive conversation using the current settings.</summary>
-    Task RunChatAsync(AppSettings settings, CancellationToken cancellationToken);
+    Task RunChatAsync(AppSettings settings, CancellationToken cancellationToken, bool practiceFirstCommand = false);
 
     /// <summary>Checks the configured provider with the localized diagnostic prompt.</summary>
     Task RunConnectionTestAsync(AppSettings settings, CancellationToken cancellationToken);
@@ -225,7 +225,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     /// <param name="cancellationToken">The token used to cancel conversation work.</param>
     /// <exception cref="ArgumentNullException">The settings are null.</exception>
     /// <exception cref="ApplicationExitRequestedException">The user successfully copied a command and requested exit.</exception>
-    public async Task RunChatAsync(AppSettings settings, CancellationToken cancellationToken)
+    public async Task RunChatAsync(AppSettings settings, CancellationToken cancellationToken, bool practiceFirstCommand = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var memory = new ConversationState(_memoryService.Create(settings), "chat-system")
@@ -238,6 +238,16 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         try
         {
             _chatView.RenderIntro();
+
+            if (practiceFirstCommand)
+            {
+                var practiceShell = settings.CommandShell is CommandShell.PowerShell or CommandShell.Bash
+                    ? settings.CommandShell : OperatingSystem.IsWindows() ? CommandShell.PowerShell : CommandShell.Bash;
+                var example = practiceShell == CommandShell.PowerShell ? "Get-ChildItem -Name | Select-Object -First 10" : "ls -1 | head -n 10";
+                _shell.RenderNotice(_text.Text("Oobe.PracticeHint"));
+                await _commandWorkflow.RunAsync(session.Id, example, settings with { CommandShell = practiceShell },
+                    cancellationToken, CommandExecutionMode.Confirm).ConfigureAwait(false);
+            }
 
             if (!CommandShellResolver.CanGenerate(settings.CommandShell))
                 _shell.RenderWarning(_text.Text("Shell.Choose"));
@@ -447,16 +457,20 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                         if (string.IsNullOrWhiteSpace(command)) continue;
                     }
 
-                    if (command.Length == 0)
-                    {
-                        _shell.RenderError(_text.Text("Chat.RunRequired"));
-                        continue;
-                    }
-
                     if (commandSettings.CommandShell == CommandShell.Cmd)
                     {
                         _shell.RenderNotice(_text.Text("Shell.CopyOnly"));
                         continue;
+                    }
+
+                    if (command.Length == 0)
+                    {
+                        try
+                        {
+                            command = _chatView.EditCommand(string.Empty, settings.MaxMessageCharacters);
+                        }
+                        catch (InteractiveFlowCanceledException) { continue; }
+                        if (string.IsNullOrWhiteSpace(command)) continue;
                     }
 
                     var response = await RunCommandTurnAsync(sessionId, command, memory, commandSettings, "chat-system", cancellationToken).ConfigureAwait(false);

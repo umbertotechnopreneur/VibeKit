@@ -27,22 +27,41 @@ namespace HelpMe.Application;
 /// <summary>Coordinates explicit onboarding consent, credential verification, and resumable preferences.</summary>
 public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecretService secrets,
     IOpenAiService openAi, SettingsFeatureOverviewService features, IFirstRunView view,
-    IConsoleShellView shell, ILocalizationService text, IDesktopLauncherService desktop, ILogger<FirstRunWorkflow> logger,
+    ILocalizationService text, IDesktopLauncherService desktop, ILogger<FirstRunWorkflow> logger,
     CommandGuideWorkflow guide)
 {
 
     #region Methods
 
-    /// <summary>Completes three guided steps without opening the general settings screen.</summary>
-    public async Task<bool> RunAsync(AppSettings current, bool openHome, CancellationToken ct)
+    /// <summary>Keeps the wizard open for setup and restores the terminal before opening the guide.</summary>
+    public async Task<FirstRunDestination> RunAsync(AppSettings current, bool openHome, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(current);
         logger.LogInformation("Onboarding started. Language={Language}, ProtectedStorage={ProtectedStorage}", current.Language, OperatingSystem.IsWindows());
+        FirstRunDestination destination;
+        using (view.BeginWizard())
+        {
+            destination = await RunWizardAsync(current, openHome, ct).ConfigureAwait(false);
+        }
+
+        if (destination != FirstRunDestination.Guide) return destination;
+
+        guide.Open();
+        return openHome ? FirstRunDestination.Home : FirstRunDestination.Finish;
+    }
+
+    #endregion
+
+    #region Implementation
+
+    /// <summary>Completes setup and chooses where to go next within the same wizard.</summary>
+    private async Task<FirstRunDestination> RunWizardAsync(AppSettings current, bool openHome, CancellationToken ct)
+    {
         var result = await RunStepsAsync(current, ct).ConfigureAwait(false);
 
         if (!result.Completed)
         {
-            return false;
+            return FirstRunDestination.Finish;
         }
 
         if (desktop.IsAvailable && await view.ChooseDesktopAsync(ct).ConfigureAwait(false))
@@ -51,7 +70,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
             {
                 var desktopResult = desktop.Create();
                 logger.LogInformation("Onboarding desktop shortcut result. Result={Result}", desktopResult);
-                shell.RenderSuccess(text.Text(desktopResult == DesktopLauncherResult.Created ? "Home.DesktopCreated" : "Home.DesktopExists"));
+                view.RenderWizardNotice(text.Text(desktopResult == DesktopLauncherResult.Created ? "Home.DesktopCreated" : "Home.DesktopExists"));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                 or System.Runtime.InteropServices.COMException or InvalidOperationException
@@ -59,26 +78,17 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
             {
                 logger.LogWarning("Onboarding desktop shortcut failed. ExceptionType={ExceptionType}, StackTrace={StackTrace}",
                     exception.GetType().FullName, new System.Diagnostics.StackTrace(exception, fNeedFileInfo: false).ToString());
-                shell.RenderWarning(text.Text("Home.DesktopFailed"));
+                view.RenderWizardNotice(text.Text("Home.DesktopFailed"), error: true);
             }
         }
 
         view.RenderReady(result.Name, guide.DocumentPath);
         logger.LogInformation("Onboarding completed.");
 
-        if (await view.ChooseGuideAsync(openHome, ct).ConfigureAwait(false))
-        {
-            guide.Open();
-        }
-
-        return true;
+        return await view.ChooseDestinationAsync(openHome, ct).ConfigureAwait(false);
     }
 
-    #endregion
-
-    #region Implementation
-
-    /// <summary>Collects and persists three resumable onboarding steps in ordinary terminal scrollback.</summary>
+    /// <summary>Collects and persists the resumable stages of onboarding.</summary>
     private async Task<FirstRunResult> RunStepsAsync(AppSettings current, CancellationToken ct)
     {
         view.RenderWelcome();
@@ -122,7 +132,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
                 if (result == FirstRunAction.Back) { continue; }
 
                 verified = true;
-                shell.RenderSuccess(text.Text("Oobe.Connected"));
+                view.RenderWizardNotice(text.Text("Oobe.Connected"));
                 step = 3;
             }
 
@@ -189,7 +199,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
                 using var temporary = secrets.UseTemporary(current.ApiKeyVariable, candidate);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(TimeSpan.FromSeconds(30));
-                await shell.RunWithStatusAsync(text.Text("Oobe.Verifying"),
+                await view.VerifyConnectionAsync(
                     () => openAi.TestConnectionAsync(current, text.Language, deadline.Token)).ConfigureAwait(false);
             }
             catch (OpenAiRequestException exception)

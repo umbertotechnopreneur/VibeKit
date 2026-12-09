@@ -60,10 +60,10 @@ internal static class FullscreenFooter
             new Layout("notice", new Rows(new Text(" "), Inset(notice))).Size(noticeRows),
             new Layout("actions", new Rows(
                 new ThemeSeparator(), Inset(actions))).Size(ActionsRows),
-            new Layout("hints", new Rows(new Text(" "), Inset(hints))).Size(HintRows));
+            new Layout("hints", new Rows(Inset(hints), new Text(" "))).Size(HintRows));
     }
 
-    /// <summary>Emphasizes shortcut actions after each colon while keeping labels and dividers subdued.</summary>
+    /// <summary>Highlights the keys and keeps their descriptions readable alongside the action row.</summary>
     internal static IRenderable Shortcuts(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -104,16 +104,16 @@ internal static class FullscreenFooter
         /// <summary>Preserves literal labels, punctuation, and actions while clipping complete terminal cells.</summary>
         public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
         {
-            var label = Style.Parse(TerminalTheme.Muted);
+            var label = Style.Parse(TerminalTheme.Primary);
             var divider = Style.Parse(TerminalTheme.Divider);
-            var action = Style.Parse($"bold {TerminalTheme.Info}");
+            var key = Style.Parse($"bold {TerminalTheme.Info}");
             var segments = new List<Segment>();
             var start = 0;
 
             while (start < value.Length)
             {
-                var separator = value.IndexOf('|', start);
-                var end = separator < 0 ? value.Length : separator;
+                var separator = value.AsSpan(start).IndexOfAny('|', '·');
+                var end = separator < 0 ? value.Length : start + separator;
                 var colon = value.IndexOf(':', start, end - start);
 
                 if (colon < 0)
@@ -122,14 +122,14 @@ internal static class FullscreenFooter
                 }
                 else
                 {
-                    segments.Add(new Segment(value[start..colon], label));
+                    segments.Add(new Segment(value[start..colon], key));
                     segments.Add(new Segment(":", divider));
-                    segments.Add(new Segment(value[(colon + 1)..end], action));
+                    segments.Add(new Segment(value[(colon + 1)..end], label));
                 }
 
                 if (separator >= 0)
                 {
-                    segments.Add(new Segment("|", divider));
+                    segments.Add(new Segment(value[end..(end + 1)], divider));
                 }
 
                 start = end + 1;

@@ -134,26 +134,33 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        var popup = _commandView as ICommandPopupReview;
         CommandExecutionResult result;
         ApprovedCommand? approved;
+        bool suppliedInput;
+        bool outputInPopup;
         try
         {
             approved = await ReviewCommandAsync(sessionId, command, settings, executionMode, allowEdit, cancellationToken).ConfigureAwait(false);
             if (approved is null) return null;
             if (allowEdit && InteractiveCommand.NeedsTerminal(approved.Text))
             {
+                popup?.ClosePopup();
                 _commandView.OfferTerminal(approved.Text, approved.Shell, approved.Assessment.WorkingDirectory);
                 return null;
             }
 
-            using var output = _commandView.BeginExecution(TimeSpan.FromSeconds(settings.CommandTimeoutSeconds));
+            outputInPopup = popup?.IsPopupOpen == true;
+            using var output = _commandView.BeginExecution(TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), approved.StandardInput?.Writer);
             // Foreground commands remain visible and interruptible, including long or silent transfers.
             result = await _commandExecution.ExecuteAsync(approved, Timeout.InfiniteTimeSpan,
                 cancellationToken, output.Write, output.StopToken).ConfigureAwait(false);
             output.Complete(result);
+            suppliedInput = approved.StandardInput is not null && output.InputWasSent;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            popup?.ClosePopup();
             // A process-wide interrupt has no command_output result. Record the attempt independently of shutdown.
             using var closing = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
@@ -166,7 +173,23 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
             }
             throw;
         }
-        _commandView.RenderExecutionResult(result);
+        finally
+        {
+            popup?.ClosePopup();
+        }
+
+        // Output from the alternate buffer disappears on close. Keep the bounded local result readable in chat.
+        _commandView.RenderExecutionResult(outputInPopup ? result with { OutputWasStreamed = false } : result);
+        if (suppliedInput)
+        {
+            // A program can echo arbitrary input. Keep this run's streams out of audit, history and AI follow-up.
+            await _audit.AppendSessionEventAsync(sessionId, "command_completed", new { result.Cancelled },
+                CancellationToken.None).ConfigureAwait(false);
+            if (InteractiveCommand.RequestedTerminal(result))
+                _commandView.OfferTerminal(approved.Text, approved.Shell, approved.Assessment.WorkingDirectory);
+            return null;
+        }
+
         var prepared = PrepareResult(result, settings.MaxCommandOutputCharacters);
         await _audit.AppendSessionEventAsync(
             sessionId,
@@ -205,6 +228,8 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
     private async Task<ApprovedCommand?> ReviewCommandAsync(string sessionId, string command, AppSettings settings,
         CommandExecutionMode executionMode, bool allowEdit, CancellationToken cancellationToken)
     {
+        var popup = _commandView as ICommandPopupReview;
+        var authorizationMode = executionMode;
         CommandRiskAssessment? explained = null;
         while (true)
         {
@@ -229,7 +254,9 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
 
             if (executionMode == CommandExecutionMode.Direct && !assessment.CanRunDirect)
             {
-                _shell.RenderWarning(_text.Text(assessment.UsedAi ? "Direct.Blocked" : "Direct.ReviewRequired"));
+                var reason = _text.Text(assessment.UsedAi ? "Direct.Blocked" : "Direct.ReviewRequired");
+                if (popup is null || !popup.ShowBlockedPreview(reason, cancellationToken))
+                    _shell.RenderWarning(reason);
                 await _audit.RecordAsync("command_authorization", "blocked", sessionId,
                     new { command, assessment.Shell, assessment.Score, assessment.Level, executionMode }, cancellationToken).ConfigureAwait(false);
 
@@ -240,7 +267,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
             CommandReviewDecision decision;
             try
             {
-                decision = await _commandView.AuthorizeAsync(executionMode, cancellationToken, limit).ConfigureAwait(false);
+                decision = await _commandView.AuthorizeAsync(authorizationMode, cancellationToken, limit).ConfigureAwait(false);
                 if (decision.Action == CommandReviewAction.Explain)
                 {
                     explained ??= assessment.UsedAi ? assessment : await _riskAssessment.AssessAsync(
@@ -253,6 +280,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
             }
             catch (InteractiveFlowCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                popup?.ClosePopup();
                 _shell.RenderWarning(_text.Text("Command.Cancelled"));
                 decision = new(CommandReviewAction.Cancel);
             }
@@ -273,6 +301,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                     throw new InvalidOperationException("Invalid command revision.");
                 await _audit.RecordAsync("command_authorization", "revised", sessionId,
                     new { assessment.Shell, assessment.Score, executionMode }, cancellationToken).ConfigureAwait(false);
+                if (decision.ConfirmRevision) authorizationMode = CommandExecutionMode.Confirm;
                 explained = null;
                 command = edited;
                 continue;
@@ -298,7 +327,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 new { command, assessment.Shell, assessment.Score, executionMode },
                 cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return ApprovedCommand.Create(command, assessment);
+            return ApprovedCommand.Create(command, assessment, decision.LiveInput);
         }
     }
 

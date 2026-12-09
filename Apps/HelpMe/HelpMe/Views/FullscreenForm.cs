@@ -80,7 +80,8 @@ internal sealed record FormPage(string TitleKey, IReadOnlyList<FormField> Fields
 }
 
 /// <summary>Owns keyboard navigation and rendering for temporary, passive terminal forms.</summary>
-internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService text, ConsoleRenderOptions? options = null)
+internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService text, ConsoleRenderOptions? options = null,
+    TerminalOverlayPainter? overlay = null)
 {
 
     #region Fields
@@ -88,6 +89,8 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
     private const int RowsPerField = 2;
     // Shared chrome, section heading, and the reserved terminal row, excluding the variable notice height.
     private const int FixedBodyRows = FullscreenHeader.Height + FullscreenFooter.ActionsRows + FullscreenFooter.HintRows + 3;
+    private const int ModalHeadingRows = 2;
+    private const int ModalFooterRows = 3;
     private readonly ConsoleRenderOptions _options = options ?? new(false, false);
     private readonly FullscreenSectionNavigator _sectionNavigator = new();
     private readonly FullscreenInput _inputReader = new(console, text);
@@ -97,7 +100,6 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
     private string? _error;
     private FormField? _editing;
     private readonly TerminalEditorBuffer _editor = new();
-    private int _messageHeight = FullscreenFooter.NoticeRows;
     private int _overviewOffset;
     private int _overviewMaximumOffset;
     private Func<IRenderable>? _overviewSource;
@@ -150,6 +152,7 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
             {
                 _pendingOpen = null;
                 _lastFrame = null;
+                overlay?.InvalidateBackdrop();
                 FullscreenViewport.Run(console, () => saved = RunLoop(titleKey, pages, validate));
                 // The terminal has one alternate buffer; put this page away before opening its child.
                 _pendingOpen?.Invoke();
@@ -211,7 +214,7 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
                     continue;
                 }
 
-                if (titleKey == "Settings.Title" && _allowSectionNavigation && console.Profile.Width < 96
+                if (IsCompactSettings(titleKey, _allowSectionNavigation, overlay?.ContentWidth ?? console.Profile.Width)
                     && !_sectionNavigator.IsFocused)
                 {
                     _sectionNavigator.IsFocused = true;
@@ -491,7 +494,9 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
     /// <summary>Draws a fixed viewport with sections, focus, contextual guidance and persistent actions.</summary>
     private void Render(string titleKey, IReadOnlyList<FormPage> pages, IReadOnlyList<FormField> fields)
     {
-        var frame = FullscreenViewport.BeginFrame(console, _lastFrame);
+        var frame = overlay is null
+            ? FullscreenViewport.BeginFrame(console, _lastFrame)
+            : new FullscreenFrame(console.Profile.Width, console.Profile.Height, TerminalTheme.Current.Id);
 
         if (_lastFrame.HasValue && _lastFrame.Value.Theme != frame.Theme)
         {
@@ -502,14 +507,18 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
 
         if (frame.Width < 60 || frame.Height < 20)
         {
-            console.Write(new Text(text.Text("Form.TooSmall"), Style.Parse(TerminalTheme.Warning)));
+            var warning = new Text(text.Text("Form.TooSmall"), Style.Parse(TerminalTheme.Warning));
+            if (overlay is null) console.Write(warning);
+            else overlay.Paint(warning, text.Text(titleKey));
 
             return;
         }
 
+        var width = overlay?.ContentWidth ?? frame.Width;
+        var height = overlay?.ContentHeight ?? frame.Height;
         var sectionNavigation = _allowSectionNavigation && pages.Count > 1;
         var settingsPages = sectionNavigation && titleKey == "Settings.Title";
-        var compact = settingsPages && frame.Width < 96;
+        var compact = IsCompactSettings(titleKey, sectionNavigation, width);
         var sectionIndex = compact && _sectionNavigator.IsFocused;
         var focused = !_sectionNavigator.IsFocused && _focus < fields.Count ? fields[_focus] : null;
         var overview = sectionIndex ? null : focused?.Overview ?? pages[_page].Overview;
@@ -531,24 +540,27 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
         }
 
         var hint = _error ?? (focused is null ? guidance : FieldLabel(focused, text) + ": " + guidance);
-        var hintWidth = Math.Max(1, frame.Width - 5);
+        var hintWidth = Math.Max(1, width - (overlay is null ? 5 : 0));
+        var fixedRows = overlay is null ? FixedBodyRows : ModalHeadingRows + ModalFooterRows;
+        var minimumNoticeRows = overlay is null ? FullscreenFooter.NoticeRows : 1;
         var minimumBodyRows = RowsPerField + (overview is not null ? 3 : 0);
-
-        _messageHeight = Math.Clamp((int)Math.Ceiling(Segment.CellCount([new Segment(hint)]) / (double)hintWidth) + 1,
-            FullscreenFooter.NoticeRows, Math.Min(6, frame.Height - FixedBodyRows - minimumBodyRows));
+        var maximumNoticeRows = Math.Clamp(height - fixedRows - minimumBodyRows, minimumNoticeRows, 6);
+        var messageHeight = Math.Clamp((int)Math.Ceiling(Segment.CellCount([new Segment(hint)]) / (double)hintWidth)
+            + (overlay is null ? 1 : 0), minimumNoticeRows, maximumNoticeRows);
         var section = SectionTitle(pages[_page]);
-        var availableRows = BodyRows();
+        var availableRows = Math.Max(RowsPerField, height - fixedRows - messageHeight);
         var reservedOverviewRows = focused?.Overview is null ? 3 : Math.Max(3, (availableRows + 1) / 2);
         var totalFieldRows = FieldRows(fields, 0, fields.Count, includeGroups: true);
         var fieldRows = overview is null ? availableRows
             : Math.Min(totalFieldRows, Math.Max(RowsPerField, availableRows - reservedOverviewRows));
         var fieldBody = FieldsBody(fields, fieldRows, out var renderedFieldRows);
 
+        var sidebarWidth = sectionNavigation && !compact ? FullscreenWorkspace.SidebarWidth(width) : 0;
         if (overview is not null)
         {
-            var overviewWidth = frame.Width - 5 - (sectionNavigation && !compact ? FullscreenWorkspace.SidebarWidth(frame.Width) : 0);
+            var overviewWidth = Math.Max(1, width - 5 - sidebarWidth);
             var overviewHeight = availableRows - renderedFieldRows;
-            var renderOptions = new RenderOptions(console.Profile.Capabilities, new Size(frame.Width, frame.Height));
+            var renderOptions = new RenderOptions(console.Profile.Capabilities, new Size(width, height));
             var lines = Segment.SplitLines(overview().Render(renderOptions, overviewWidth)).ToArray();
 
             _overviewMaximumOffset = Math.Max(0, lines.Length - overviewHeight);
@@ -556,7 +568,7 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
             fieldBody = new Rows(fieldBody, new OverviewLines(lines.Skip(_overviewOffset).Take(overviewHeight).ToArray()));
         }
 
-        if (pages[_page].Preview is { } preview && BodyRows() >= totalFieldRows + pages[_page].PreviewRows)
+        if (pages[_page].Preview is { } preview && availableRows >= totalFieldRows + pages[_page].PreviewRows)
         {
             fieldBody = new Rows(fieldBody, preview());
         }
@@ -570,25 +582,60 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
             : pages[_page].Open is not null ? "Form.OpenFooter"
             : _sectionNavigator.IsFocused ? "Form.SectionsFooter" : sectionNavigation ? "Form.NavigationFooter" : "Form.Footer";
         var shortcuts = compact && !_sectionNavigator.IsFocused && _editing is null
-            ? FullscreenFooter.Shortcuts(text.Text("Settings.DetailKeys"))
+            ? FullscreenFooter.Shortcuts(text.Text("Settings.DetailKeys"), text.Text("Settings.DetailKeysCompact"), hintWidth)
             : FullscreenFooter.Shortcuts(_sectionNavigator.IsFocused ? text.Text(footerKey, pages.Count) : text.Text(footerKey),
-                text.Text(footerKey + "Compact"), frame.Width - 5);
-        var footer = FullscreenFooter.Create(
-            new Text(SafeText(hint), Style.Parse(_error is null ? TerminalTheme.Muted : TerminalTheme.Error)),
-            Actions(fields.Count),
-            shortcuts,
-            _messageHeight);
+                text.Text(footerKey + "Compact"), hintWidth);
+        var notice = new Text(SafeText(hint), Style.Parse(_error is null ? TerminalTheme.Muted : TerminalTheme.Error));
+        var actions = Actions(fields.Count);
+        var sectionRows = overlay is null ? availableRows : availableRows + ModalHeadingRows;
+        var sidebar = sidebarWidth > 0 ? SectionNavigation(pages, sectionRows) : null;
+        var body = sectionIndex ? SettingsIndex(pages, width, sectionRows) : content;
+        var title = text.Text(titleKey);
 
-        var sidebar = sectionNavigation && !compact ? SectionNavigation(pages) : null;
-        var body = sectionIndex ? SettingsIndex(pages, frame.Width) : content;
-        console.Write(FullscreenWorkspace.Create(text.Text(titleKey), _options, frame.Width, body, sidebar, footer, _messageHeight));
+        if (overlay is not null)
+        {
+            overlay.Paint(CreateModal(body, sidebar, sidebarWidth, sectionRows, notice, messageHeight, actions, shortcuts), title);
+            return;
+        }
+
+        var footer = FullscreenFooter.Create(notice, actions, shortcuts, messageHeight);
+        console.Write(FullscreenWorkspace.Create(title, _options, width, body, sidebar, footer, messageHeight));
+    }
+
+    /// <summary>Switches settings to separate section and field panes when a split would crowd the fields.</summary>
+    private bool IsCompactSettings(string titleKey, bool sectionNavigation, int width) =>
+        sectionNavigation && titleKey == "Settings.Title" && width < (overlay is null ? 96 : 74);
+
+    /// <summary>Places scrollable settings content above one separator and a fixed action area inside the dialog.</summary>
+    private IRenderable CreateModal(IRenderable body, IRenderable? sidebar, int sidebarWidth, int bodyRows,
+        IRenderable notice, int noticeRows, IRenderable actions, IRenderable shortcuts)
+    {
+        var layout = new Layout("settings-dialog").SplitRows(
+            new Layout("body"),
+            new Layout("notice", notice).Size(noticeRows),
+            new Layout("actions", new Rows(new ThemeSeparator(), actions, shortcuts)).Size(ModalFooterRows));
+
+        if (sidebar is null)
+        {
+            layout["body"].Update(body);
+        }
+        else
+        {
+            var vertical = new Text(console.Profile.Capabilities.Unicode ? "│" : "|", Style.Parse(TerminalTheme.Divider));
+            layout["body"].SplitColumns(
+                new Layout("sections", sidebar).Size(sidebarWidth),
+                new Layout("divider", new Rows(Enumerable.Repeat(vertical, bodyRows))).Size(1),
+                new Layout("fields", body));
+        }
+
+        return layout;
     }
 
     /// <summary>Shows full section names beside a small ASCII mixer on compact settings screens.</summary>
-    private IRenderable SettingsIndex(IReadOnlyList<FormPage> pages, int width)
+    private IRenderable SettingsIndex(IReadOnlyList<FormPage> pages, int width, int availableRows)
     {
-        var sections = SectionNavigation(pages);
-        if (width < 72) return sections;
+        var sections = SectionNavigation(pages, availableRows);
+        if (overlay is not null || width < 72) return sections;
 
         var accent = TerminalTheme.Accent;
         var rails = TerminalTheme.Muted;
@@ -605,9 +652,9 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
             $"[{TerminalTheme.Divider}]{new string('-', count - index - 1)}[/]  [{TerminalTheme.Muted}]{index + 1}/{count}[/]");
 
     /// <summary>Renders the current section through the shared dot-numbered sidebar component.</summary>
-    private IRenderable SectionNavigation(IReadOnlyList<FormPage> pages)
+    private IRenderable SectionNavigation(IReadOnlyList<FormPage> pages, int bodyRows)
     {
-        return _sectionNavigator.Render(pages, SectionTitle, BodyRows(), text.Text("Form.Sections"),
+        return _sectionNavigator.Render(pages, SectionTitle, bodyRows, text.Text("Form.Sections"),
             console.Profile.Capabilities.Unicode);
     }
 
@@ -850,9 +897,6 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
     /// <summary>Gives all form regions consistent horizontal spacing without drawing a frame.</summary>
     private static Padder Inset(IRenderable content) => new(content, new Padding(2, 0, 2, 0));
 
-    /// <summary>Calculates field rows after the open headings and footer, preserving one complete spaced field.</summary>
-    private int BodyRows() => Math.Max(RowsPerField, console.Profile.Height - FixedBodyRows - _messageHeight);
-
     /// <summary>Checks field visibility against the current draft.</summary>
     private static bool IsVisible(FormField field) => field.IsVisible?.Invoke() != false;
 
@@ -968,13 +1012,14 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
 }
 
 /// <summary>Applies the theme background to every layout cell and avoids the terminal's wrapping corner.</summary>
-internal sealed class FormSurface(IRenderable content) : IRenderable
+internal sealed class FormSurface(IRenderable content, bool fitViewport = true) : IRenderable
 {
 
     #region Methods
 
     /// <summary>Measures the surface within the terminal's available width.</summary>
-    public Measurement Measure(RenderOptions options, int maxWidth) => content.Measure(options, Math.Max(1, maxWidth - 1));
+    public Measurement Measure(RenderOptions options, int maxWidth) =>
+        content.Measure(options, fitViewport ? Math.Max(1, maxWidth - 1) : maxWidth);
 
     /// <summary>Renders a bounded viewport while preserving explicit selection colors.</summary>
     public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
@@ -982,7 +1027,12 @@ internal sealed class FormSurface(IRenderable content) : IRenderable
         var foreground = Style.Parse(TerminalTheme.Primary).Foreground;
         var background = Style.Parse(TerminalTheme.Background).Foreground;
 
-        foreach (var segment in content.Render(options with { Height = Math.Max(1, options.ConsoleSize.Height - 1) }, Math.Max(1, maxWidth - 1)))
+        if (fitViewport)
+        {
+            options = options with { Height = Math.Max(1, options.ConsoleSize.Height - 1) };
+            maxWidth = Math.Max(1, maxWidth - 1);
+        }
+        foreach (var segment in content.Render(options, maxWidth))
         {
             if (segment.IsLineBreak || segment.IsControlCode)
             {

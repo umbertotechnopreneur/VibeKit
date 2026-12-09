@@ -81,6 +81,10 @@ public sealed class CommandLineParser : ICommandLineParser
             var argument = args[index];
             switch (argument.ToLowerInvariant())
             {
+                case "--":
+                    queryParts.AddRange(args.Skip(index + 1));
+                    index = args.Count;
+                    break;
                 case "--shell":
                     if (shell is not null || !TryReadValue(args, ref index, argument, out var shellName, out _))
                         return Failure("Shell.Usage");

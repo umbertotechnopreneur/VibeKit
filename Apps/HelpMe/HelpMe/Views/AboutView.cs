@@ -239,12 +239,8 @@ public sealed class AboutView(
             hint = new Segment(combinedHint).CellCount() <= width - 4 ? combinedHint : diagnosticsHint;
         }
         var footer = FullscreenFooter.Create(notice, close, FullscreenFooter.Shortcuts(hint));
-        var root = new Layout("about").SplitRows(
-            new Layout("header", FullscreenHeader.Create(text.Text("About.Title"), shell.Options)).Size(FullscreenHeader.Height),
-            new Layout("body", body),
-            new Layout("footer", footer).Size(FullscreenFooter.Height()));
-
-        console.Write(new FormSurface(root));
+        console.Write(FullscreenWorkspace.Create(text.Text("About.Title"), shell.Options, width, body, null, footer,
+            FullscreenFooter.NoticeRows, showRepository: true));
     }
 
     #endregion

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -16,6 +16,7 @@
  *
  * VBWR E */
 
+using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -39,12 +40,63 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
     internal CommandExecutionPopup CreateExecutionView(string command) =>
         new(console, text, OpenOverlay(), command);
 
-    /// <summary>Keeps the revised command and chat visible while the workflow checks it again.</summary>
-    internal void ShowRevision(string command) => OpenOverlay().Paint(new Rows(
-        new Text(text.Text("Command.ReviewingRevision"), Style.Parse($"bold {TerminalTheme.Info}")),
-        new Text(" "),
-        new Text(TerminalText.VisibleControls(command.ReplaceLineEndings("\n")), Style.Parse(TerminalTheme.Primary))),
-        text.Text("Command.Preview"));
+    /// <summary>Paints the review before invoking the assessment and updates only the modal while it is pending.</summary>
+    internal async Task<CommandRiskAssessment> WaitForReviewAsync(string command,
+        Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var state = new TerminalStateScope(console, text, TerminalActivityState.Working);
+        var overlay = OpenOverlay();
+        var title = text.Text("Command.Preview");
+        var label = text.Text("Command.Reviewing");
+        var commandText = new Text(TerminalText.VisibleControls(command.ReplaceLineEndings("\n")),
+            Style.Parse(TerminalTheme.Primary));
+        var cancelHint = new FullscreenLine("Esc " + text.Text("Common.Cancel"), Style.Parse(TerminalTheme.Muted));
+        var frames = console.Profile.Capabilities.Unicode ? "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" : "|/-\\";
+
+        void Paint(int frame) => overlay.Paint(new Rows(
+            new FullscreenLine($"{frames[frame % frames.Length]} {label}", Style.Parse($"bold {TerminalTheme.Info}")),
+            cancelHint,
+            new Text(" "),
+            commandText), title);
+
+        Paint(0);
+        var pending = assess(request.Token);
+        var frame = 0;
+        try
+        {
+            while (!pending.IsCompleted)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                while (console.Input.IsKeyAvailable())
+                {
+                    var key = console.Input is EscapeAwareConsoleInput wrapped
+                        ? await wrapped.ReadRawKeyAsync(true, cancellationToken).ConfigureAwait(false)
+                        : await console.Input.ReadKeyAsync(true, cancellationToken).ConfigureAwait(false);
+                    if (key is not null && key.Value.Key != ConsoleKey.Escape) continue;
+
+                    await request.CancelAsync().ConfigureAwait(false);
+                    try { await pending.ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new InteractiveFlowCanceledException();
+                }
+
+                var tick = Task.Delay(TimeSpan.FromMilliseconds(125), cancellationToken);
+                if (await Task.WhenAny(pending, tick).ConfigureAwait(false) == pending) break;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                Paint(++frame);
+            }
+
+            return await pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!pending.IsCompleted) await request.CancelAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Restores the original chat buffer before returning or executing the command.</summary>
     public void Dispose() => _viewport?.Dispose();
@@ -75,8 +127,15 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
                 return;
             }
 
+            if (choices.Count == 1 && EqualityComparer<T>.Default.Equals(choices[0].Value, cancelled))
+            {
+                var back = text.Text("Command.ReviewBack", choices[0].Label);
+                PaintReview(overlay, preview, title, [], back, back);
+                return;
+            }
+
             var split = overlay.ContentWidth >= 76 && overlay.ContentHeight >= 12;
-            var visible = Math.Min(choices.Count, split ? overlay.ContentHeight - 3 : overlay.ContentHeight >= 12 ? 2 : 1);
+            var visible = Math.Min(choices.Count, split ? overlay.ContentHeight - 2 : overlay.ContentHeight >= 12 ? 2 : 1);
             var first = Math.Clamp(selected - visible / 2, 0, choices.Count - visible);
             var choicesToPaint = new List<IRenderable>();
             for (var index = first; index < first + visible; index++)
@@ -88,11 +147,15 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
                 var marker = focused ? console.Profile.Capabilities.Unicode ? "› " : "> " : "  ";
                 choicesToPaint.Add(new FullscreenLine(marker + choice.Label, Style.Parse(style)));
             }
-            var navigation = new Text(text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count), Style.Parse(TerminalTheme.Muted));
+            var navigation = text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count);
+            var compact = text.Text("Command.ReviewKeysCompact", selected + 1, choices.Count);
             if (split)
-                PaintWideReview(overlay, preview, title, choicesToPaint, navigation);
+            {
+                var actionWidth = Math.Min(overlay.ContentWidth / 3, choices.Max(choice => TerminalText.Width(choice.Label)) + 2);
+                PaintWideReview(overlay, preview, title, choicesToPaint, actionWidth, navigation, compact);
+            }
             else
-                PaintReview(overlay, preview, title, [.. choicesToPaint, navigation]);
+                PaintReview(overlay, preview, title, choicesToPaint, navigation, compact);
         }
 
         try
@@ -125,14 +188,13 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
 
     /// <summary>Uses a split preview and action list when both can remain readable at once.</summary>
     private void PaintWideReview(TerminalOverlayPainter overlay, Preview preview, string title,
-        IReadOnlyList<IRenderable> actions, IRenderable navigation)
+        IReadOnlyList<IRenderable> actions, int actionsWidth, string navigation, string compactNavigation)
     {
         var width = overlay.ContentWidth;
         var height = overlay.ContentHeight;
-        var actionsWidth = Math.Min(34, width / 3);
         var bodyWidth = width - actionsWidth - 3;
         var options = new RenderOptions(console.Profile.Capabilities, new Size(width, height)) { Height = height };
-        var bodyRows = height - 3;
+        var bodyRows = height - 2;
         var body = preview.VisibleRows(options, bodyWidth, bodyRows);
         var rows = new List<IRenderable>(height);
         var color = Style.Parse(TerminalTheme.Divider);
@@ -144,9 +206,8 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
                 + (console.Profile.Capabilities.Unicode ? " │ " : " | "), color);
             rows.Add(new SegmentRow(left.Append(separator).Concat(action)));
         }
-        rows.Add(preview.PageHint(text, width));
         rows.Add(new ThemeSeparator(width: width));
-        rows.Add(navigation);
+        rows.Add(preview.Footer(text, navigation, compactNavigation, width));
         overlay.Paint(new Rows(rows), title);
     }
 
@@ -167,7 +228,8 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
             if (current != previous)
             {
                 previous = current;
-                PaintReview(overlay, preview, title, countdown.PopupRows(remaining, allowEdit));
+                PaintReview(overlay, preview, title, [], string.Empty, string.Empty,
+                    countdown.PopupStatus(remaining), (scroll, width) => countdown.PopupKeys(allowEdit, scroll, width));
             }
             return true;
         }
@@ -183,18 +245,29 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
     }
 
     /// <summary>Fits the review between a fixed action footer and the visible scroll indicator.</summary>
-    private void PaintReview(TerminalOverlayPainter overlay, Preview preview, string title, IReadOnlyList<IRenderable> actions)
+    private void PaintReview(TerminalOverlayPainter overlay, Preview preview, string title,
+        IReadOnlyList<IRenderable> actions, string navigation, string compactNavigation, IRenderable? status = null,
+        Func<bool, int, IRenderable>? shortcutRow = null)
     {
         var width = overlay.ContentWidth;
         var height = overlay.ContentHeight;
         var options = new RenderOptions(console.Profile.Capabilities, new Size(width, height)) { Height = height };
-        IRenderable footerContent = new Rows(new IRenderable[] { new ThemeSeparator(width: width) }.Concat(actions));
-        var footer = Segment.SplitLines(footerContent.Render(options, width)).Select(line => new SegmentRow(line)).ToArray();
-        var bodyRows = Math.Max(1, height - footer.Length - 1);
+        SegmentRow[] footer = actions.Count == 0 ? []
+            : Segment.SplitLines(((IRenderable)new Rows(actions)).Render(options, width))
+                .Select(line => new SegmentRow(line)).ToArray();
+        var statusRows = status is null ? 0 : 2;
+        var bodyRows = Math.Max(1, height - statusRows - footer.Length - 2);
         var body = preview.VisibleRows(options, width, bodyRows);
-        var rows = new List<IRenderable>(body);
-        rows.Add(preview.PageHint(text, width));
+        var rows = new List<IRenderable>(height);
+        if (status is not null)
+        {
+            rows.Add(status);
+            rows.Add(new Text(" "));
+        }
+        rows.AddRange(body);
         rows.AddRange(footer);
+        rows.Add(new ThemeSeparator(width: width));
+        rows.Add(shortcutRow?.Invoke(preview.CanScroll, width) ?? preview.Footer(text, navigation, compactNavigation, width));
         overlay.Paint(new Rows(rows), title);
     }
 
@@ -218,7 +291,7 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
         {
             if (recent.Count >= bodyHeight) break;
             var label = turn.Speaker ?? text.Text("Terminal.Role." + turn.Kind);
-            var color = turn.Kind == TerminalTurnKind.Assistant ? TerminalTheme.Accent : TerminalTheme.Primary;
+            var color = TerminalTurnHeader.Color(turn.Kind);
             var children = new List<IRenderable> { new ThemeSeparator(label.Replace('\n', ' '), color, width) };
             if (turn.Title.Length > 0 && !string.Equals(turn.Title, label, StringComparison.Ordinal))
                 children.Add(new Text(turn.Title, Style.Parse($"bold {TerminalTheme.Primary}")));
@@ -249,6 +322,7 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
         private SegmentLine[] _lines = [];
 
         internal int Offset { get; private set; }
+        internal bool CanScroll => _lines.Length > _pageSize;
 
         /// <summary>Moves the preview independently of the selected action.</summary>
         internal void Scroll(ConsoleKey key) => Offset = key switch
@@ -272,11 +346,18 @@ internal sealed class CommandReviewPopup(IAnsiConsole console, ILocalizationServ
                 ? (IRenderable)new SegmentRow(_lines[Offset + index]) : new Text(" ")).ToArray();
         }
 
-        /// <summary>Indicates when part of the preview is outside the current page.</summary>
-        internal IRenderable PageHint(ILocalizationService text, int width) => _lines.Length <= _pageSize
-            ? new Text(" ")
-            : new FullscreenLine(text.Text("Command.ReviewScroll", Offset + 1, Math.Min(Offset + _pageSize, _lines.Length), _lines.Length),
-                Style.Parse(TerminalTheme.Muted));
+        /// <summary>Fits navigation and the current scroll range in a single line.</summary>
+        internal IRenderable Footer(ILocalizationService text, string navigation, string compactNavigation, int width)
+        {
+            var label = CanScroll ? navigation + " · " + text.Text("Command.ReviewScroll",
+                Offset + 1, Math.Min(Offset + _pageSize, _lines.Length), _lines.Length) : navigation;
+            if (TerminalText.Width(label) > width)
+            {
+                var compactWithScroll = compactNavigation + " · " + text.Text("Command.ReviewScrollKeys");
+                label = CanScroll && TerminalText.Width(compactWithScroll) <= width ? compactWithScroll : compactNavigation;
+            }
+            return new FullscreenLine(label, Style.Parse(TerminalTheme.Muted));
+        }
     }
 
     /// <summary>Reuses one wrapped row of an existing renderable without parsing its text as markup.</summary>

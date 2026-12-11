@@ -308,7 +308,9 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                 }
 
                 var promptStatus = await CreateSessionSnapshotAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
-                var input = _chatView.ReadMessage(settings.MaxMessageCharacters, settings.PreferredName, promptStatus).Trim();
+                var draft = memory.PromptDraft;
+                memory.PromptDraft = null;
+                var input = _chatView.ReadMessage(settings.MaxMessageCharacters, settings.PreferredName, promptStatus, draft).Trim();
 
                 if (input.Equals("/suspend", StringComparison.OrdinalIgnoreCase))
                 {
@@ -475,7 +477,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                     var response = await RunCommandTurnAsync(sessionId, command, memory, commandSettings, "chat-system", cancellationToken).ConfigureAwait(false);
                     if (response is not null)
-                        await OfferSuggestedActionsAsync(sessionId, response, memory, commandSettings, "chat-system", cancellationToken).ConfigureAwait(false);
+                        await OfferSuggestedActionsAsync(sessionId, response, memory, commandSettings, "chat-system",
+                            cancellationToken, afterCommandExecution: true).ConfigureAwait(false);
 
                     continue;
                 }
@@ -571,7 +574,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         ConversationState memory,
         AppSettings settings,
         string promptId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool afterCommandExecution = false)
     {
         ArgumentNullException.ThrowIfNull(response);
         ArgumentException.ThrowIfNullOrWhiteSpace(promptId);
@@ -582,7 +585,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         }
 
         var activeResponse = response;
-        var directCommands = 0;
+        var directCommands = afterCommandExecution ? 1 : 0;
 
         while (true)
         {
@@ -610,12 +613,12 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 return;
             }
-            // In chat a single suggestion goes straight to its preview and authorization gate.
             var copyOnly = settings.CommandShell == CommandShell.Cmd;
-            var canSelectDirectly = !copyOnly && suggestions.Count == 1;
+            var canSelectDirectly = !copyOnly && suggestions.Count == 1 && memory.ExecutionMode == CommandExecutionMode.Direct
+                && (directCommands == 0 || memory.Goal is not null);
             var selection = canSelectDirectly
                 ? new CommandSuggestionDecision(CommandSuggestionAction.SelectCommand, suggestions[0])
-                : _suggestionView.Select(suggestions, copyOnly);
+                : _suggestionView.Select(suggestions, copyOnly, canInsertDraft: promptId is "chat-system" or "query-system");
 
             switch (selection.Action)
             {
@@ -630,6 +633,14 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     var copied = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
                     await _audit.AppendSessionEventAsync(sessionId, "command_suggestion_copied",
                         new { copied.Label, shell = settings.CommandShell }, cancellationToken).ConfigureAwait(false);
+                    return;
+                case CommandSuggestionAction.InsertDraft when selection.SuggestedCommand is not null:
+                    var staged = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
+                    var draft = "/run " + staged.Command;
+                    if (draft.Length > settings.MaxMessageCharacters)
+                        _shell.RenderWarning(_text.Text("Chat.InputTooLong", settings.MaxMessageCharacters));
+                    else
+                        memory.PromptDraft = draft;
                     return;
                 case CommandSuggestionAction.SelectCommand when selection.SuggestedCommand is not null:
                     var command = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
@@ -1095,6 +1106,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         public string? Goal { get; set; }
 
         public FailedCommand? LastFailure { get; set; }
+
+        public string? PromptDraft { get; set; }
 
         public CommandShell? SessionShell { get; set; }
 

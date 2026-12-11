@@ -48,7 +48,7 @@ public interface IChatView
     void RenderMemoryHint();
 
     /// <summary>Reads one bounded message while showing the full editing guide only on the first prompt.</summary>
-    string ReadMessage(int maximumCharacters, string? userName = null, ShellRuntimeStatus? status = null);
+    string ReadMessage(int maximumCharacters, string? userName = null, ShellRuntimeStatus? status = null, string? initialDraft = null);
 
     /// <summary>Renders the user label above an indented text column, matching the typed-input rhythm.</summary>
     void RenderUser(string text);
@@ -232,12 +232,13 @@ public sealed class ChatView : IChatView
     }
 
     /// <summary>Reads one bounded message while showing the full editing guide only on the first prompt.</summary>
-    public string ReadMessage(int maximumCharacters, string? userName = null, ShellRuntimeStatus? status = null)
+    public string ReadMessage(int maximumCharacters, string? userName = null, ShellRuntimeStatus? status = null, string? initialDraft = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCharacters);
         var name = string.IsNullOrWhiteSpace(userName) ? _text.Text("Chat.You") : userName.Trim();
         var label = $"{name} ›";
-        var input = new MultilineChatPrompt(_console, _text).Read(label, maximumCharacters, status, showHint: !_inputHintShown);
+        var input = new MultilineChatPrompt(_console, _text).Read(label, maximumCharacters, status,
+            showHint: !_inputHintShown, initialDraft: initialDraft);
 
         _inputHintShown = true;
 

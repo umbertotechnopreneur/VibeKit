@@ -182,7 +182,8 @@ public enum CommandSuggestionAction
     DoNotExecute,
     SelectCommand,
     Copy,
-    CopyAndExit
+    CopyAndExit,
+    InsertDraft
 }
 
 /// <summary>Returns the chosen suggestion action and its optional command.</summary>

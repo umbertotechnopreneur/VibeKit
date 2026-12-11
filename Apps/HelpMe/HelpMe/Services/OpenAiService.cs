@@ -273,7 +273,7 @@ public sealed class OpenAiService : IOpenAiService
             [new ChatMessage("user", command)],
             BuildInstructions(prompt, settings, language),
             settings,
-            500,
+            maxOutputTokens: 1_000,
             cancellationToken).ConfigureAwait(false);
         return OpenAiResponseParser.ParseRiskAssessment(response.Text);
     }

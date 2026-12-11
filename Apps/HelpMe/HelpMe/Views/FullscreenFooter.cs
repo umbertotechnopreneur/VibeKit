@@ -31,6 +31,7 @@ internal static class FullscreenFooter
     internal const int NoticeRows = 2;
     internal const int ActionsRows = 2;
     internal const int HintRows = 2;
+    internal const int SingleLineHeight = NoticeRows + ActionsRows;
 
     #endregion
 
@@ -48,19 +49,19 @@ internal static class FullscreenFooter
     internal static IRenderable Create(
         IRenderable notice,
         IRenderable actions,
-        IRenderable hints,
+        IRenderable? hints = null,
         int noticeRows = NoticeRows)
     {
         ArgumentNullException.ThrowIfNull(notice);
         ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(hints);
         _ = Height(noticeRows);
 
-        return new Layout("fullscreen-footer").SplitRows(
-            new Layout("notice", new Rows(new Text(" "), Inset(notice))).Size(noticeRows),
-            new Layout("actions", new Rows(
-                new ThemeSeparator(), Inset(actions))).Size(ActionsRows),
-            new Layout("hints", new Rows(Inset(hints), new Text(" "))).Size(HintRows));
+        var footer = new Layout("fullscreen-footer");
+        var noticeLayout = new Layout("notice", new Rows(new Text(" "), Inset(notice))).Size(noticeRows);
+        var actionLayout = new Layout("actions", new Rows(new ThemeSeparator(), Inset(actions))).Size(ActionsRows);
+        return hints is null ? footer.SplitRows(noticeLayout, actionLayout)
+            : footer.SplitRows(noticeLayout, actionLayout,
+                new Layout("hints", new Rows(Inset(hints), new Text(" "))).Size(HintRows));
     }
 
     /// <summary>Highlights the keys and keeps their descriptions readable alongside the action row.</summary>

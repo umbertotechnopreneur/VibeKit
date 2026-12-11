@@ -231,17 +231,33 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         var popup = _commandView as ICommandPopupReview;
         var authorizationMode = executionMode;
         CommandRiskAssessment? explained = null;
+
+        Task<CommandRiskAssessment> AssessAsync(bool useAi)
+        {
+            Task<CommandRiskAssessment> Assess(CancellationToken token) => _riskAssessment.AssessAsync(
+                sessionId, command, useAi, settings, _text.Language, token);
+
+            return popup is null ? Assess(cancellationToken) : popup.WaitForReviewAsync(command, Assess, cancellationToken);
+        }
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             settings = settings with { CommandShell = CommandShellResolver.Require(settings.CommandShell, _text.Language) };
-            var assessment = explained ?? await _riskAssessment.AssessAsync(
-                sessionId,
-                command,
-                executionMode == CommandExecutionMode.Direct || settings.ReviewCommandsWithAi,
-                settings,
-                _text.Language,
-                cancellationToken).ConfigureAwait(false);
+            CommandRiskAssessment assessment;
+            try
+            {
+                assessment = explained ?? await AssessAsync(
+                    executionMode == CommandExecutionMode.Direct || settings.ReviewCommandsWithAi).ConfigureAwait(false);
+            }
+            catch (InteractiveFlowCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                popup?.ClosePopup();
+                _shell.RenderWarning(_text.Text("Command.Cancelled"));
+                await _audit.RecordAsync("command_authorization", "denied", sessionId,
+                    new { stage = "review", executionMode }, cancellationToken).ConfigureAwait(false);
+                return null;
+            }
             assessment = assessment with { WorkingDirectory = settings.WorkingDirectory };
             if (assessment.Shell != settings.CommandShell)
                 throw new InvalidOperationException("The reviewed shell differs from the selected shell.");
@@ -270,8 +286,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 decision = await _commandView.AuthorizeAsync(authorizationMode, cancellationToken, limit).ConfigureAwait(false);
                 if (decision.Action == CommandReviewAction.Explain)
                 {
-                    explained ??= assessment.UsedAi ? assessment : await _riskAssessment.AssessAsync(
-                        sessionId, command, true, settings, _text.Language, cancellationToken).ConfigureAwait(false);
+                    explained ??= assessment.UsedAi ? assessment : await AssessAsync(useAi: true).ConfigureAwait(false);
                     if (explained.Shell != settings.CommandShell)
                         throw new InvalidOperationException("The explanation used a different shell.");
                     if (_commandView.ShowExplanation(explained)) continue;

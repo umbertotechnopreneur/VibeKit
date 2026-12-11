@@ -40,16 +40,15 @@ internal static class TerminalTurnHeader
     internal static void Write(IAnsiConsole console, ILocalizationService text, TerminalTurnKind kind,
         string? title = null, string? speaker = null)
     {
-        var color = kind == TerminalTurnKind.Assistant ? TerminalTheme.Accent : TerminalTheme.Primary;
+        var color = Color(kind);
         var heading = string.IsNullOrWhiteSpace(speaker) ? text.Text("Terminal.Role." + kind)
             : TerminalText.Safe(speaker).Replace('\n', ' ');
-        var indent = TerminalSession.For(console).ChatIndent;
+        var (width, indent) = ConversationText.Column(console);
 
         console.WriteLine();
 
-        if (kind is TerminalTurnKind.User or TerminalTurnKind.Assistant)
+        if (kind is TerminalTurnKind.User or TerminalTurnKind.Assistant or TerminalTurnKind.Tool)
         {
-            var width = Math.Max(1, Math.Min(ConversationText.MaximumWidth, console.Profile.Width - 1) - indent);
             console.Write(new Padder(new ThemeSeparator(heading, color, width, fadeToBackground: true),
                 new Padding(indent, 0, 0, 0)));
             if (!string.IsNullOrWhiteSpace(title))
@@ -60,6 +59,14 @@ internal static class TerminalTurnHeader
         if (!string.IsNullOrWhiteSpace(title)) heading += " · " + TerminalText.Safe(title).Replace('\n', ' ');
         console.MarkupLine($"{new string(' ', indent)}[bold {color}]{Markup.Escape(heading)}[/]");
     }
+
+    /// <summary>Keeps the speaker and command roles recognizable in both the transcript and its backdrop.</summary>
+    internal static string Color(TerminalTurnKind kind) => kind switch
+    {
+        TerminalTurnKind.Assistant => TerminalTheme.Accent,
+        TerminalTurnKind.Tool => TerminalTheme.Info,
+        _ => TerminalTheme.Primary
+    };
 
     #endregion
 }

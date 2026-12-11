@@ -226,6 +226,13 @@ internal static partial class UiTextCatalog
             German: "↑/↓ Wählen · Enter Öffnen · 1–8 Öffnen · Esc Beenden",
             Spanish: "↑/↓ Elegir · Intro Abrir · 1–8 Abrir · Esc Salir",
             Vietnamese: "↑/↓ Chọn · Enter Mở · 1–8 Mở · Esc Thoát"));
+        entries.Add("Home.CompactKeys", new(
+            "/ Search · F1 Help · F2 Info · ↑/↓ · Enter/1–8 · Esc",
+            "/ Cerca · F1 Guida · F2 Info · ↑/↓ · Invio/1–8 · Esc",
+            "/ Chercher · F1 Aide · F2 Info · ↑/↓ · Entrée/1–8 · Échap",
+            "/ Suche · F1 Hilfe · F2 Info · ↑/↓ · Enter/1–8 · Esc",
+            "/ Buscar · F1 Ayuda · F2 Info · ↑/↓ · Intro/1–8 · Esc",
+            "/ Tìm · F1 Trợ giúp · F2 Info · ↑/↓ · Enter/1–8 · Esc"));
         entries.Add("Home.Question", new(
             English: "What would you like to do?",
             Italian: "Cosa vuoi fare?",

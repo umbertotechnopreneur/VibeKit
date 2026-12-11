@@ -4,9 +4,9 @@
 
 # Latest completed task
 
-## 2026-12-09 — Terminal dialogs and command execution
+## 2026-12-10 — Command preview alignment and shortcuts
 
-Public update: First-run setup and Settings open over Home, and you can search CLI features by task. In chat, preview, edit, and run commands in one dialog. The timer keeps running while a command is quiet, stdout and stderr are labeled, and you can type or paste replies before returning to the chat prompt.
+The command preview aligns shell and working-directory details in two columns. The direct countdown footer gives each visible shortcut an action label. It uses semantic colors and fits complete actions on one line at different widths.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

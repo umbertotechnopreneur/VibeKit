@@ -122,15 +122,54 @@ internal sealed class CommandCountdownView(
         }
     }
 
-    /// <summary>Creates the compact countdown status and keeps its execution shortcuts grouped.</summary>
-    internal IReadOnlyList<IRenderable> PopupRows(TimeSpan remaining, bool allowEdit)
+    /// <summary>Displays the remaining time independently of the dialog shortcut row.</summary>
+    internal IRenderable PopupStatus(TimeSpan remaining) =>
+        new FullscreenLine(text.Text("Direct.Countdown", (int)Math.Ceiling(remaining.TotalSeconds)),
+            Style.Parse($"bold {TerminalTheme.Accent}"));
+
+    /// <summary>Fits complete, labeled shortcuts on one row, prioritizing execution, cancellation and scrolling.</summary>
+    internal IRenderable PopupKeys(bool allowEdit, bool canScroll, int width)
     {
-        return
-        [
-            new Markup(Description((int)Math.Ceiling(remaining.TotalSeconds)).TrimStart()),
-            new Text(text.Text("Direct.Keys"), Style.Parse(TerminalTheme.Warning)),
-            new Markup(ShortcutMarkup(allowEdit))
-        ];
+        const string separator = " · ";
+        var escape = text.Text("Chat.Key.Escape");
+        var cancel = text.Text("Common.Cancel");
+        var actions = new List<(string Hint, string Color)>
+        {
+            ($"{text.Text("Chat.Key.Enter")} {text.Text("Command.Execute")}", TerminalTheme.Success),
+            ($"{escape} {cancel}", TerminalTheme.Warning)
+        };
+        var cells = TerminalText.Width(JoinHints());
+
+        bool AddIfFits(string hint, string color, int index)
+        {
+            var needed = TerminalText.Width(separator + hint);
+            if (cells + needed > width) return false;
+            actions.Insert(index, (hint, color));
+            cells += needed;
+            return true;
+        }
+
+        string JoinHints() => string.Join(separator, actions.Select(action => action.Hint));
+
+        AddIfFits("? " + text.Text("Direct.PopupExplain"), TerminalTheme.Accent, actions.Count);
+        if (canScroll)
+            AddIfFits(text.Text("Command.ReviewScrollKeys"), TerminalTheme.Info, actions.Count);
+        var index = 2;
+        if (AddIfFits("C " + text.Text("Command.PopupCopyAndExit"), TerminalTheme.Info, index))
+            index++;
+        if (allowEdit)
+        {
+            if (AddIfFits("E " + text.Text("Direct.PopupEdit"), TerminalTheme.AccentSecondary, index))
+                index++;
+            AddIfFits("T " + text.Text("Direct.PopupTerminal"), TerminalTheme.Info, index);
+        }
+
+        var alias = "/" + text.Text("Direct.PopupCancelAlias");
+        if (cells + TerminalText.Width(alias) <= width)
+            actions[1] = ($"{escape}{alias} {cancel}", TerminalTheme.Warning);
+
+        return new TerminalShortcutHint(JoinHints(), TerminalSession.For(console).Options,
+            [], actions.Select(action => action.Color).ToArray(), width);
     }
 
     /// <summary>Recognizes immediate execution and both cancellation shortcuts, treating end of input as cancellation.</summary>

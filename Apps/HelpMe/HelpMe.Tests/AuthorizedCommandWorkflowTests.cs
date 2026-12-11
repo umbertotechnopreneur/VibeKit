@@ -791,6 +791,11 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <summary>Records restoration of the chat after the popup closes.</summary>
         public void ClosePopup() => IsPopupOpen = false;
 
+        /// <summary>Runs the supplied assessment without a terminal or animation.</summary>
+        public Task<CommandRiskAssessment> WaitForReviewAsync(string command,
+            Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken) =>
+            assess(cancellationToken);
+
         /// <summary>Leaves blocked notices to the fallback view during workflow tests.</summary>
         public bool ShowBlockedPreview(string reason, CancellationToken cancellationToken) => false;
 

@@ -304,11 +304,11 @@ public sealed class HomeView(IAnsiConsole console, ILocalizationService text, IC
         var body = new Padder(new Rows(content), new Padding(2, 0, 2, 0));
         IRenderable notice = showDetails ? Text.Empty : new FullscreenLine(selected.Detail ?? string.Empty,
             Style.Parse(TerminalTheme.Muted));
-        var actions = new TerminalShortcutHint(text.Text("Home.ViewKeys"), options, [], [], available);
-        var shortcuts = new TerminalShortcutHint(text.Text("Home.NavigationKeys"), options, [], [], available);
-        var footer = FullscreenFooter.Create(notice, actions, shortcuts);
+        var keys = text.Text("Home.ViewKeys") + " · " + text.Text("Home.NavigationKeys");
+        if (TerminalText.Width(keys) > available) keys = text.Text("Home.CompactKeys");
+        var footer = FullscreenFooter.Create(notice, new TerminalShortcutHint(keys, options, [], [], available));
         return FullscreenWorkspace.Create(text.Text("Home.Title"), options, frame.Width, body, null, footer,
-            FullscreenFooter.NoticeRows, showRepository: true);
+            FullscreenFooter.NoticeRows, showRepository: true, footerHeight: FullscreenFooter.SingleLineHeight);
     }
 
     #endregion

@@ -36,6 +36,8 @@ class ProjectSelectionTests(unittest.TestCase):
             self.assertEqual(select_paths([".github/workflows/" + workflow]), list(NOSTALGIA))
         self.assertEqual(select_paths(["Widgets/Nostalgia/RetroTerminal/Windows/Renderer.cpp"]),
                          ["retro-terminal", "crt-degauss"])
+        self.assertEqual(select_paths(["Widgets/Shared/MonitorEffects.h"]),
+                         ["desktop-ripple", "retro-terminal", "crt-degauss"])
         self.assertEqual(select_paths([".github/workflows/widget-releases.yml"]), ["openai-usage"])
 
     def test_vignette_isolated_selection(self):

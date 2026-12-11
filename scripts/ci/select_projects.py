@@ -83,6 +83,9 @@ def select_paths(paths):
         if path in {".github/workflows/ci-nostalgia-suite.yml", ".github/workflows/nostalgia-beta.yml"}:
             selected.update(EFFECTS)
             continue
+        if path == "Widgets/Shared/MonitorEffects.h":
+            selected.update({"desktop-ripple", "retro-terminal", "crt-degauss"})
+            continue
         if path in {"Widgets/Shared/WidgetTrayIcon.cs", "Widgets/Shared/WidgetTrayMenu.cs", "Widgets/Shared/DesktopEffectStop.cs"}:
             selected.add("studio-controls")
         if path.startswith("Widgets/Shared/"):

@@ -6,7 +6,7 @@
 
 ## 2026-12-10 — Command preview alignment and shortcuts
 
-The command preview aligns shell and working-directory details in two columns. The direct countdown footer gives each visible shortcut an action label. It uses semantic colors and fits complete actions on one line at different widths.
+Public update: Setup separates its steps, explanations, and controls with more space. Home and command review show their shortcuts on one line, and typing in chat updates only changed rows. When HelpMe suggests commands, you can preview them for execution, copy them, or insert one into the prompt as an editable draft.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

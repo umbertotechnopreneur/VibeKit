@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -159,7 +159,7 @@ public sealed class DirectModeTests
         var workflow = CreateWorkflow(new(15, CommandRiskLevel.Low, "Read-only", true, null), calls);
         var followUp = await workflow.RunAsync("direct-test", "Get-Location", AppSettings.Default, default, CommandExecutionMode.Direct);
         Assert.NotNull(followUp);
-        Assert.Contains("Analyze this result", followUp.Text);
+        Assert.Contains("If this result answers", followUp.Text);
         Assert.DoesNotContain("synthetic-secret", followUp.Text);
         Assert.DoesNotContain("synthetic-secret", followUp.Result.StandardOutput);
         Assert.Equal(new[] { "risk:True", "command_preview", "preview", "authorize:Direct", "approved", "execute", "result", "command_output" }, calls);

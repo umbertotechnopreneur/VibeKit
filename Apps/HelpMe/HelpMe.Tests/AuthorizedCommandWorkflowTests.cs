@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -260,7 +260,7 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.DoesNotContain("synthetic-", followUp.Result.StandardError, StringComparison.Ordinal);
         Assert.DoesNotContain("syntheticSuffixSentinel", followUp.Text, StringComparison.Ordinal);
         Assert.Contains("keep", ExtractSection(followUp.Text, "Standard output:", "Standard error:"), StringComparison.Ordinal);
-        Assert.Contains("error-keep", ExtractSection(followUp.Text, "Standard error:", "Analyze this result"), StringComparison.Ordinal);
+        Assert.Contains("error-keep", ExtractSection(followUp.Text, "Standard error:", "If this result answers"), StringComparison.Ordinal);
 
         foreach (var eventType in new[] { "command_preview", "command_output" })
         {
@@ -463,7 +463,7 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Contains("[redacted-openai-key]", followUp.Text, StringComparison.Ordinal);
         Assert.Contains("[redacted-bearer-token]", followUp.Text, StringComparison.Ordinal);
         Assert.True(ExtractSection(followUp.Text, "Standard output:", "Standard error:").Length <= streamLimit);
-        Assert.True(ExtractSection(followUp.Text, "Standard error:", "Analyze this result").Length <= streamLimit);
+        Assert.True(ExtractSection(followUp.Text, "Standard error:", "If this result answers").Length <= streamLimit);
         Assert.Equal(2, CountOccurrences(followUp.Text, "characters omitted"));
     }
 

@@ -72,6 +72,7 @@ jobs:
           name: studio-controls-linux-deb
           path: ${{ runner.temp }}/studio-controls-linux/StudioControls-linux-all.deb
           if-no-files-found: error
+          retention-days: 7
   windows:
     if: inputs.platform != 'linux'
     name: Build Windows ${{ matrix.arch }} UI and verify synthetic rendering
@@ -158,6 +159,7 @@ jobs:
           name: studio-controls-windows-${{ matrix.arch }}-timer-previews
           path: ${{ runner.temp }}/studio-timer-previews/*.png
           if-no-files-found: error
+          retention-days: 2
       - uses: actions/upload-artifact@v6
         with:
           name: studio-controls-windows-${{ matrix.arch }}
@@ -165,3 +167,4 @@ jobs:
             ${{ runner.temp }}/studio-controls-release/*.msi
             ${{ runner.temp }}/studio-controls-release/*-portable.zip
           if-no-files-found: error
+          retention-days: 7

@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +17,8 @@ def is_documentation(path):
     return file.suffix in {".md", ".mdx", ".markdown", ".rst", ".adoc"} or (
         "docs" in file.parts[:-1] and file.suffix in {".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf"}
     )
+
+
 FAMILY_ROOT = "Widgets/Nostalgia/"
 NOSTALGIA = {
     "desktop-ripple": FAMILY_ROOT + "WaterRipple/",
@@ -28,23 +29,26 @@ NOSTALGIA = {
 }
 
 
-
-# The five effect products build independently, but changes to their common host,
-# contracts or build entry points must reach every affected job in the monorepo.
 EFFECTS = set(NOSTALGIA)
-DIAGNOSTIC_APPS = {"helpme", "markvibe", "thermalright", "voiceducker", "worktrail"}
-SHARED_CONSUMERS = {
-    "Build-WindowsMsi.ps1": EFFECTS | {"helpme", "voiceducker", "studio-controls"},
-    "create-widget-wix.py": EFFECTS | {"helpme", "ulanzideck", "voiceducker"},
-    "VibeWareDiagnostics.cs": EFFECTS | DIAGNOSTIC_APPS | {"openai-usage"},
-    "ProcessMemoryWatchdog.cs": {"helpme", "markvibe", "thermalright", "worktrail",
-                                "desktop-ripple", "retro-terminal", "studio-controls"},
-    "WidgetAbout.cs": EFFECTS | {"openai-usage"},
-    "DiagnosticAboutActions.cs": EFFECTS | {"openai-usage"},
-    "DesktopEffectStop.cs": EFFECTS | {"studio-controls"},
-    "WidgetTrayIcon.cs": EFFECTS | {"studio-controls"},
-    "WidgetTrayMenu.cs": EFFECTS | {"studio-controls"},
+NON_BUILD_INPUTS = {
+    "scripts/bash/common.sh",
+    "scripts/powershell/Common.ps1",
+    "scripts/packaging/Import-VibeWareDevelopmentSigning.cmd",
+    "scripts/packaging/Import-VibeWareDevelopmentSigning.ps1",
+    "scripts/release/projects.json",
+    "scripts/release/release.py",
+    "scripts/release/test_release.py",
+    "scripts/ci/projects.json",
+    "scripts/ci/check_required.py",
+    "scripts/ci/reuse_nostalgia.py",
+    "scripts/ci/reuse_pr.py",
+    "scripts/ci/select_projects.py",
 }
+
+
+class SelectionError(ValueError):
+    '''An input could not be routed safely.'''
+
 
 # CRT Degauss also compiles Retro Terminal's capture implementation from source.
 CRT_RENDERER_INPUTS = {
@@ -59,44 +63,29 @@ def select_paths(paths):
     for path in paths:
         if is_documentation(path):
             continue
-        if path == "scripts/release/Build-PortableMsi.ps1":
-            selected.update({"ulanzideck", "worktrail"})
-            continue
-        if path.startswith("scripts/release/"):
-            # The coordinator runs the release command's tests directly.
-            continue
         if path == ".github/workflows/package-missing.yml":
             selected.update({"ghostty-shaders", "worktrail"})
             continue
-        # Routing/validation edits are exercised by the coordinator's own tests;
-        # they do not change every application's source or packaging inputs.
-        if path in {".github/workflows/monorepo.yml", "scripts/ci/projects.json"} or (
-            path.startswith("scripts/ci/") and (
-                PurePosixPath(path).name.startswith("test_") or PurePosixPath(path).name in {
-                    "select_projects.py", "reuse_pr.py", "reuse_nostalgia.py", "check_required.py"})):
-            continue
-        if path.startswith(("scripts/", ".github/actions/")):
-            return list(PROJECTS)
         if path == ".github/workflows/widget-releases.yml":
             selected.add("openai-usage")
             continue
         if path in {".github/workflows/ci-nostalgia-suite.yml", ".github/workflows/nostalgia-beta.yml"}:
             selected.update(EFFECTS)
             continue
-        if path == "Widgets/Shared/MonitorEffects.h":
-            selected.update({"desktop-ripple", "retro-terminal", "crt-degauss"})
-            continue
-        if path in {"Widgets/Shared/WidgetTrayIcon.cs", "Widgets/Shared/WidgetTrayMenu.cs", "Widgets/Shared/DesktopEffectStop.cs"}:
-            selected.add("studio-controls")
-        if path.startswith("Widgets/Shared/"):
-            consumers = {slug for slug, item in CATALOG.items()
-                         if any(path == shared or (shared.endswith("/") and path.startswith(shared))
-                                for shared in item["shared"])}
-            selected.update(consumers or PROJECTS)
+        consumers = {
+            slug for slug, item in CATALOG.items()
+            if any(path == shared or (shared.endswith("/") and path.startswith(shared))
+                   for shared in item["shared"])
+        }
+        selected.update(consumers)
+        if path.startswith(("Widgets/Shared/", "scripts/", ".github/actions/")):
+            coordinator_test = path.startswith("scripts/ci/test_") and path.endswith(".py")
+            if not (consumers or coordinator_test or path in NON_BUILD_INPUTS):
+                raise SelectionError(f"Declare the consumers of {path} in scripts/ci/projects.json, "
+                                     "or mark it as a non-build input in the selector.")
             continue
         if path.startswith(FAMILY_ROOT) and not path.startswith(tuple(NOSTALGIA.values())):
-            if not path.lower().endswith(".md"):
-                selected.update(EFFECTS)
+            selected.update(EFFECTS)
             continue
         if path in CRT_RENDERER_INPUTS:
             selected.add("crt-degauss")
@@ -116,20 +105,35 @@ def select_paths(paths):
 
 
 def changed_projects(base, head, event):
-    """Compare the full push or PR; fall back to all projects without a base."""
+    """Compare the full push or pull request against its Git base."""
     if not base or set(base) == {"0"}:
-        return list(PROJECTS)
+        raise SelectionError("The comparison requires a Git base commit.")
+    # PRs compare with their merge base; pushes include every pushed commit.
+    comparison = f"{base}{'...' if event == 'pull_request' else '..'}{head}"
     try:
-        # PRs compare with their merge base; pushes include every pushed commit.
-        comparison = f"{base}{'...' if event == 'pull_request' else '..'}{head}"
         result = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", comparison, "--"],
             check=True, capture_output=True,
         )
-    except subprocess.CalledProcessError:
-        print("Cannot resolve the change base; checking every project.", file=sys.stderr)
-        return list(PROJECTS)
-    return select_paths(os.fsdecode(result.stdout).rstrip("\0").split("\0"))
+    except subprocess.CalledProcessError as error:
+        raise SelectionError(f"Cannot resolve Git comparison {comparison}.") from error
+    paths = os.fsdecode(result.stdout).rstrip("\0").split("\0")
+    return select_paths(path for path in paths if not retention_only(comparison, path))
+
+
+def retention_only(comparison, path):
+    workflow = PurePosixPath(path)
+    if workflow.parent != PurePosixPath(".github/workflows") or not (
+            workflow.name.startswith("ci-") and workflow.suffix == ".yml"):
+        return False
+    # The coordinator still lints the workflow. An expiry-only edit needs no package build.
+    difference = subprocess.run(
+        ["git", "--literal-pathspecs", "diff", "--exit-code", "--no-ext-diff",
+         "-I", "^          retention-days: [0-9]+$", comparison, "--", path],
+        capture_output=True,
+    )
+    return difference.returncode == 0
+
 
 
 def main():
@@ -144,7 +148,10 @@ def main():
     if args.event == "workflow_dispatch":
         projects = list(PROJECTS) if args.project == "all" else [args.project]
     else:
-        projects = changed_projects(args.base, args.head, args.event)
+        try:
+            projects = changed_projects(args.base, args.head, args.event)
+        except SelectionError as error:
+            parser.exit(1, f"{error}\n")
     result = json.dumps(projects, separators=(",", ":"))
     if output := os.getenv("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:

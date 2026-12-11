@@ -45,6 +45,7 @@ jobs:
         if: always()
         with:
           name: checks-${{ matrix.os }}
+          retention-days: 2
           path: Apps/MarkVibe/artifacts/checks/
     defaults:
       run:
@@ -69,6 +70,7 @@ jobs:
         if: always()
         with:
           name: checks-windows-interface
+          retention-days: 2
           path: Apps/MarkVibe/artifacts/checks/
     defaults:
       run:

@@ -56,6 +56,7 @@ jobs:
             Apps/ThermalRight Panel/artifacts/packages/*.zip
             Apps/ThermalRight Panel/artifacts/packages/*.msi
           if-no-files-found: error
+          retention-days: 7
       - name: Remove generated Windows files
         if: always()
         shell: pwsh
@@ -106,6 +107,7 @@ jobs:
           name: ThermalrightVibeWare-linux-amd64-Release
           path: Apps/ThermalRight Panel/artifacts/packages/*.deb
           if-no-files-found: error
+          retention-days: 7
     defaults:
       run:
         working-directory: Apps/ThermalRight Panel

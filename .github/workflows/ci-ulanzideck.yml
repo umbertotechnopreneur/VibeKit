@@ -119,6 +119,7 @@ jobs:
             Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware_*.deb
             Apps/UlanziDeck/artifacts/ulanzi-dock-vibeware_*.deb.sha256
           if-no-files-found: error
+          retention-days: 7
     defaults:
       run:
         working-directory: Apps/UlanziDeck

@@ -1,4 +1,4 @@
-"""Recognize a successful CI run for exactly the tree being promoted from dev."""
+"""Recognize a successful CI run for exactly the tree merged from a pull request."""
 import json
 import os
 import subprocess
@@ -15,13 +15,14 @@ def successful_run(repo, head, base, tree, api=github):
     for pr in prs:
         source = pr["head"]
         if not (pr["merged_at"] and pr["merge_commit_sha"] == head
-                and pr["base"]["ref"] == "main" and source["ref"] == "dev"
+                and pr["base"]["ref"] == "main"
                 and source["repo"] and source["repo"]["full_name"] == repo):
             continue
         runs = api(f"{endpoint}/actions/workflows/monorepo.yml/runs?event=pull_request"
                    f"&head_sha={source['sha']}&status=success&per_page=100")["workflow_runs"]
         for run in runs:
-            if run["head_branch"] != "dev" or run["head_repository"]["full_name"] != repo:
+            if not (run["head_branch"] == source["ref"] and run["head_sha"] == source["sha"]
+                    and (run["head_repository"] or {}).get("full_name") == repo):
                 continue
             jobs = api(f"{endpoint}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
             for job in jobs:

@@ -89,7 +89,7 @@ jobs:
           fi
       - id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - name: Cerca una verifica già riuscita nella PR di dev
+      - name: Find a successful check of the merged pull request
         if: github.event_name == 'push'
         id: previous
         env:

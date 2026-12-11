@@ -125,7 +125,9 @@ class ReleaseTests(unittest.TestCase):
     def test_catalog_covers_all_projects_with_registered_workflows(self):
         root = CATALOG.parents[2]
         projects = json.loads(CATALOG.read_text())
-        self.assertEqual(set(projects), set(json.loads((root/"scripts/ci/projects.json").read_text())))
+        build_projects = set(json.loads((root/"scripts/ci/projects.json").read_text()))
+        suite_components = {"desktop-ripple", "vignette", "retro-terminal", "crt-degauss", "retro-sound"}
+        self.assertEqual(set(projects), build_projects - suite_components)
         for project in projects.values():
             self.assertTrue((root/".github/workflows"/project["workflow"]).is_file())
             self.assertTrue(project["assets"])
@@ -135,8 +137,7 @@ class ReleaseTests(unittest.TestCase):
         for slug, config in projects.items():
             public = [item["file"].lower() for item in config["assets"]]
             if slug not in {"ulanzideck", "ghostty-shaders"}:
-                framework = "Microsoft.WindowsDesktop.App" if slug == "vignette" else "Microsoft.NETCore.App"
-                self.assertEqual(config["windows_framework"], framework)
+                self.assertEqual(config["windows_framework"], "Microsoft.NETCore.App")
             self.assertFalse(any(".msix" in name or "debug" in name for name in public), slug)
             if slug == "ghostty-shaders":
                 self.assertTrue(all("linux" in name for name in public))
@@ -145,11 +146,6 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual({a["artifact"] for a in config["linked_artifacts"]},
                                  {f"helpme-windows-{kind}-{arch}" for kind in ("msi", "portable")
                                   for arch in ("x64", "arm64")})
-            elif config["version_file"].startswith("Widgets/Nostalgia/"):
-                self.assertEqual(len([name for name in public if name.endswith(".msi")]), 1, slug)
-                self.assertTrue(any("windows-x64" in name and name.endswith(".msi") for name in public), slug)
-                self.assertTrue(any(name.endswith(".deb") for name in public), slug)
-                self.assertFalse(any("arm64" in name or name.endswith(".zip") for name in public), slug)
             else:
                 for arch in ("x64", "arm64"):
                     for extension in (".zip", ".msi"):

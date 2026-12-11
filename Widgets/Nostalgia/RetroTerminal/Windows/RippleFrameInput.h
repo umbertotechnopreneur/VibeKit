@@ -136,7 +136,7 @@ private:
         if (!GetWindowTextW(window, title, ARRAYSIZE(title)) ||
             std::wcscmp(title, L"Water Ripple screen effect") != 0 ||
             !ipc::IsEffectWindow(window, search.monitor, search.bounds) ||
-            !ipc::OpenPeer(window, L"WaterRipple.exe", 0))
+            !ipc::IsHostedWindow(window))
             return TRUE;
         search.found = true;
         return FALSE;
@@ -175,11 +175,10 @@ private:
         const auto width = UINT(bounds.right - bounds.left);
         const auto height = UINT(bounds.bottom - bounds.top);
         if (!ipc::HasTextureBudget(adapter, width, height)) return false;
-        auto process = ipc::OpenPeer(producer, L"WaterRipple.exe", PROCESS_DUP_HANDLE);
-        if (!process) return false;
+        if (!ipc::IsHostedWindow(producer)) return false;
         const auto handle = GetPropW(producer, ipc::RippleHandle);
         winrt::handle duplicate;
-        if (!handle || !DuplicateHandle(process.get(), handle, GetCurrentProcess(), duplicate.put(),
+        if (!handle || !DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), duplicate.put(),
             0, FALSE, DUPLICATE_SAME_ACCESS) || GetPropW(producer, ipc::RippleGeneration) != generation)
             return false;
 

@@ -16,21 +16,22 @@ namespace Tools.Widgets;
 /// <summary>Shows the family About surface with the owning product’s identity and diagnostics.</summary>
 public sealed class WidgetAboutWindow : Window
 {
-    private static WidgetAboutWindow? current;
+    private static readonly Dictionary<string, WidgetAboutWindow> OpenWindows = [];
 
     /// <summary>Open or reactivate the current product’s About window.</summary>
-    public static async void Show(Window owner, WidgetIdentity product, Action<Window, Grid>? appearance = null)
+    public static async void Show(Window owner, WidgetIdentity product)
     {
         try
         {
             product.Validate();
-            if (current is null)
+            if (!OpenWindows.TryGetValue(product.DisplayName, out var current))
             {
-                var window = new WidgetAboutWindow(owner, product, appearance);
+                var window = new WidgetAboutWindow(owner, product);
                 current = window;
+                OpenWindows.Add(product.DisplayName, window);
                 void CloseWithOwner(object sender, WindowEventArgs args) => window.Close();
                 owner.Closed += CloseWithOwner;
-                window.Closed += (_, _) => { owner.Closed -= CloseWithOwner; current = null; };
+                window.Closed += (_, _) => { owner.Closed -= CloseWithOwner; OpenWindows.Remove(product.DisplayName); };
             }
             if (current.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
                 presenter.Restore();
@@ -46,7 +47,7 @@ public sealed class WidgetAboutWindow : Window
         }
     }
 
-    private WidgetAboutWindow(Window owner, WidgetIdentity product, Action<Window, Grid>? appearance)
+    private WidgetAboutWindow(Window owner, WidgetIdentity product)
     {
         Title = "About " + product.DisplayName;
         var iconPath = Path.Combine(AppContext.BaseDirectory, product.IconPath);
@@ -58,21 +59,7 @@ public sealed class WidgetAboutWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
-        if (appearance is not null) appearance(this, root);
-        else
-        {
-            root.Style = (Style)Application.Current.Resources["WindowSurfaceStyle"];
-            if (owner.Content is FrameworkElement host) root.RequestedTheme = host.RequestedTheme;
-            try
-            {
-                if (owner.SystemBackdrop is DesktopAcrylicBackdrop)
-                {
-                    SystemBackdrop = new DesktopAcrylicBackdrop();
-                    root.Background = new SolidColorBrush(Colors.Transparent);
-                }
-            }
-            catch (COMException) { SystemBackdrop = null; }
-        }
+        SuiteSettings.AttachAppearance(this, root);
 
         var content = WidgetAbout.Create(
             ProductIcon(iconPath),
@@ -81,7 +68,7 @@ public sealed class WidgetAboutWindow : Window
             product.DisplayName, "Version " + product.Version.ToString(3),
             product.Description, product.ProductUrl,
             "I provide this software independently and as-is, without warranty.",
-            details: DiagnosticAboutActions.Create(product.DiagnosticsId, product.DisplayName), followTheme: true, license: product.License);
+            followTheme: true, license: product.License);
         content.Margin = new Thickness(0, 12, 0, 12);
         var scroll = new ScrollViewer
         {

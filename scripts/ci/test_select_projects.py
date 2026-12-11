@@ -23,7 +23,6 @@ class ProjectSelectionTests(unittest.TestCase):
         self.assertEqual(select_paths(["Widgets/OpenAI/Shared/Analytics.cs"]), ["openai-usage"])
         self.assertEqual(select_paths(["Widgets/Nostalgia/RetroTerminal/Linux/extension/retro-terminal@vibeware.local/persistence.js"]), ["retro-terminal"])
         self.assertEqual(select_paths(["Widgets/Nostalgia/RetroTerminal/Windows/RetroEngine.cpp"]), ["retro-terminal"])
-        self.assertEqual(select_paths([".github/workflows/ci-retro-terminal.yml"]), ["retro-terminal"])
         self.assertEqual(select_paths(["Widgets/Shared/WidgetAbout.cs"]), ["openai-usage", *NOSTALGIA])
 
     def test_nostalgia_routes_and_external_consumers(self):
@@ -33,17 +32,16 @@ class ProjectSelectionTests(unittest.TestCase):
                      "Widgets/Nostalgia/build/Build-Windows.ps1"):
             self.assertEqual(select_paths([path]), list(NOSTALGIA))
         self.assertEqual(select_paths(["Widgets/Shared/WidgetTrayMenu.cs"]), [*NOSTALGIA, "studio-controls"])
-        self.assertEqual(select_paths([".github/workflows/ci-native-effect.yml"]), ["crt-degauss", "retro-sound"])
         for workflow in ("ci-nostalgia-suite.yml", "nostalgia-beta.yml"):
             self.assertEqual(select_paths([".github/workflows/" + workflow]), list(NOSTALGIA))
         self.assertEqual(select_paths(["Widgets/Nostalgia/RetroTerminal/Windows/Renderer.cpp"]),
                          ["retro-terminal", "crt-degauss"])
-        self.assertEqual(select_paths([".github/workflows/widget-releases.yml"]),
-                         ["openai-usage", "desktop-ripple", "retro-terminal", "vignette"])
+        self.assertEqual(select_paths(["Widgets/Shared/MonitorEffects.h"]),
+                         ["desktop-ripple", "retro-terminal", "crt-degauss"])
+        self.assertEqual(select_paths([".github/workflows/widget-releases.yml"]), ["openai-usage"])
 
     def test_vignette_isolated_selection(self):
         self.assertEqual(select_paths(["Widgets/Nostalgia/Vignette/Tests/gradient-checks.mjs"]), ["vignette"])
-        self.assertEqual(select_paths([".github/workflows/ci-vignette.yml"]), ["vignette"])
 
     def test_studio_controls_isolated_selection(self):
         self.assertEqual(select_paths(["Widgets/StudioControls/Windows/MainWindow.cs"]), ["studio-controls"])

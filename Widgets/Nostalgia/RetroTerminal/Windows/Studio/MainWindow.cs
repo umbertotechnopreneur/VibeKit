@@ -21,13 +21,8 @@ internal sealed class MainWindow : Window
 {
     private readonly nint engine;
     private readonly DesktopEffectRecovery recovery;
-    private bool autoRecover;
-    private int recoveryDelaySeconds;
     private readonly StudioPages pages;
-    private readonly WidgetCloseDialog closeDialog = new();
     private readonly Action applyDisplaySelection;
-    private readonly WidgetTrayMenu trayMenu;
-    private readonly Native.TrayMenuCallback showTrayMenu;
     private readonly DisplayTargetPicker displayPicker;
     private uint displayTopologyGeneration;
     private readonly int builtInPresetCount = Native.RetroBuiltInPresetCount();
@@ -47,7 +42,7 @@ internal sealed class MainWindow : Window
     private readonly CheckBox[] types = new CheckBox[4];
     private readonly ColorPicker color = new() { IsAlphaEnabled = false, IsAlphaSliderVisible = false, IsAlphaTextInputVisible = false };
     private FrameworkElement colorSection = null!;
-    private bool syncing, closing, closePrompt, systemCloseQueued, saveFailed, inTray;
+    private bool syncing, closing, closePrompt, systemCloseQueued, saveFailed;
     private string? loggedStatus;
     private readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -72,16 +67,12 @@ internal sealed class MainWindow : Window
     public MainWindow()
     {
         Title="VibeWare – Retro Terminal";
-        var initialTheme = ReadPreference("WindowTheme", 0, 0, 2);
-        ApplyTheme(initialTheme);
         Initialize(this, root, "Retro Terminal", "RetroTerminal");
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "RetroTerminal.ico");
         AppWindow.SetIcon(iconPath);
         var owner = WinRT.Interop.WindowNative.GetWindowHandle(this);
         engine = Native.RetroCreate(owner, out var initializationError);
         if (engine == 0) throw new InvalidOperationException(Marshal.PtrToStringUni(initializationError));
-        autoRecover = ReadPreference("AutoRestart", 1, 0, 1) == 1;
-        recoveryDelaySeconds = ReadPreference("RecoveryDelaySeconds", 60, 30, 300);
         recovery = new DesktopEffectRecovery("Retro Terminal", ResumeRecovery);
         const string displayPreference = "SelectedDisplays";
         var storedDisplays = ReadPreferenceValue(displayPreference);
@@ -189,53 +180,6 @@ internal sealed class MainWindow : Window
             apply.Click += (_, _) => ApplyPreset(menuIndex);
             presets.Children.Add(Card(Columns(Text(Native.BuiltInPresetName(index - 1), 15), apply)));
         }
-        var theme = new ComboBox { ItemsSource = new[] { "System", "Light", "Dark" }, SelectedIndex = initialTheme };
-        theme.SelectionChanged += (_, _) =>
-        {
-            if (theme.SelectedIndex < 0) return;
-            ApplyTheme(theme.SelectedIndex);
-            SavePreference("WindowTheme", theme.SelectedIndex);
-        };
-        const string acrylicPreference = "UseAcrylic";
-        var acrylic = new ToggleSwitch { IsOn = ReadPreference(acrylicPreference, 0, 0, 1) == 1 };
-        ApplyBackdrop(acrylic.IsOn);
-        acrylic.Toggled += (_, _) =>
-        {
-            ApplyBackdrop(acrylic.IsOn);
-            SavePreference(acrylicPreference, acrylic.IsOn ? 1 : 0);
-        };
-        var startup = new ToggleSwitch();
-        var startupStatus = SettingsHint("");
-        bool syncingStartup = false;
-        void UpdateStartup(bool? requested)
-        {
-            syncingStartup = true;
-            try
-            {
-                if (requested.HasValue) App.SignIn.SetEnabled(requested.Value);
-                var state = App.SignIn.Read();
-                startup.IsOn = state.Enabled;
-                startup.IsEnabled = !state.Blocked;
-                startupStatus.Text = state.Blocked
-                    ? "Disabled in Windows Startup Apps. Re-enable it there to allow startup."
-                    : "Open in tray at sign-in. Start the effect manually.";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException)
-            {
-                startup.IsOn = requested == false;
-                startup.IsEnabled = requested.HasValue;
-                startupStatus.Text = "Could not update the Windows startup setting.";
-                Log.Warning("Windows startup setting unavailable Type={Type}", ex.GetType().Name);
-            }
-            finally { syncingStartup = false; }
-        }
-        UpdateStartup(null);
-        startup.Toggled += (_, _) =>
-        {
-            if (!syncingStartup) UpdateStartup(startup.IsOn);
-        };
-        var startupRow = PreferenceRow("Start with Windows", startupStatus, startup);
-
         displayPicker = new DisplayTargetPicker(() => selectedDisplays, ids =>
         {
             selectedDisplays = ids;
@@ -257,82 +201,22 @@ internal sealed class MainWindow : Window
             else { recovery.Cancel(); Native.RetroStop(engine); }
             RefreshStatus();
         };
-        settings.Children.Add(AppearanceGroup("Enable or disable the retro terminal effect.", effectSwitch, theme, acrylic));
+        settings.Children.Add(PreferenceRow("Effect", "Enable or disable the retro terminal effect.", effectSwitch));
         settings.Children.Add(displayPicker);
 
-        const string animationPreference = "AnimationFps", capturePreference = "CaptureFps";
-        var animationLimit = FrameLimitSlider(animationPreference, 60, 15, 120);
-        var captureLimit = FrameLimitSlider(capturePreference, 30, 5, 60);
-        void ApplyFrameLimits() => Native.RetroSetFrameLimits(engine, (int)animationLimit.Value, (int)captureLimit.Value);
-        var animationRow = FrameLimitRow("Animation limit", "Maximum animation frame rate for the effect.",
-            animationLimit, animationPreference, ApplyFrameLimits);
-        var captureRow = FrameLimitRow("Capture limit", "Maximum screen capture frame rate.",
-            captureLimit, capturePreference, ApplyFrameLimits);
+        void ApplyFrameLimits() => Native.RetroSetFrameLimits(engine, SuiteSettings.AnimationFps, SuiteSettings.CaptureFps);
         ApplyFrameLimits();
+        SuiteSettings.FrameLimitsChanged += ApplyFrameLimits;
+        Closed += (_, _) => SuiteSettings.FrameLimitsChanged -= ApplyFrameLimits;
 
-        var autoRestart = new ToggleSwitch
+        void RecoverySettingsChanged()
         {
-            IsOn = autoRecover
-        };
-        var recoveryDelay = new NumberBox
-        {
-            Header = "Minimum recovery delay (seconds)",
-            Minimum = 30, Maximum = 300, MinWidth = 112,
-            SmallChange = 10, LargeChange = 30, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
-            Value = recoveryDelaySeconds,
-        };
-        var recoveryTiming = SettingsHint("");
-        recoveryTiming.TextAlignment = TextAlignment.Right;
-        var recoveryDetails = Stack(8);
-        recoveryDetails.Children.Add(recoveryDelay);
-        recoveryDetails.Children.Add(SettingsHint("Requires 30 seconds of stability. Up to 2 retries until the effect runs stably again."));
-        var recoveryButton = new Button
-        {
-            Content = recoveryTiming,
-            Flyout = new Flyout { Content = recoveryDetails },
-            Padding = new Thickness(0), BorderThickness = new Thickness(0),
-            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            IsEnabled = autoRestart.IsOn
-        };
-        ToolTipService.SetToolTip(recoveryButton, "Change minimum recovery delay");
-        AutomationProperties.SetHelpText(recoveryButton, "Opens minimum recovery delay settings.");
-        void UpdateRecoveryTiming(int seconds)
-        {
-            string delay = seconds % 60 == 0 ? $"{seconds / 60} min" : $"{seconds} s";
-            recoveryTiming.Text = $"At least {delay} delay · 30 s stable";
-        }
-        void ApplyRecovery()
-        {
-            autoRecover = autoRestart.IsOn;
-            recoveryDelaySeconds = (int)recoveryDelay.Value;
-            if (!autoRecover) recovery.Cancel();
-        }
-        autoRestart.Toggled += (_, _) =>
-        {
-            recoveryButton.IsEnabled = autoRestart.IsOn;
-            ApplyRecovery();
-            SavePreference("AutoRestart", autoRestart.IsOn ? 1 : 0);
+            if (!SuiteSettings.AutomaticRecovery) recovery.Cancel();
             RefreshStatus();
-        };
-        recoveryDelay.ValueChanged += (_, args) =>
-        {
-            if (!double.IsFinite(args.NewValue))
-            {
-                recoveryDelay.Value = double.IsFinite(args.OldValue) ? args.OldValue : 60;
-                return;
-            }
-            var seconds = (int)Math.Round(args.NewValue);
-            if (args.NewValue != seconds) { recoveryDelay.Value = seconds; return; }
-            ApplyRecovery();
-            SavePreference("RecoveryDelaySeconds", seconds);
-            UpdateRecoveryTiming(seconds);
-        };
-        ApplyRecovery();
-        UpdateRecoveryTiming((int)recoveryDelay.Value);
-        settings.Children.Add(RowGroup("Startup", startupRow,
-            PreferenceRow("Resume automatically", "Resume after a temporary desktop interruption.", autoRestart)));
-        settings.Children.Add(RowGroup("Performance protection", animationRow, captureRow,
-            PreferenceRow("Recovery", "Resume only after the system becomes stable again.", recoveryButton)));
+        }
+        SuiteSettings.RecoveryChanged += RecoverySettingsChanged;
+        Closed += (_, _) => SuiteSettings.RecoveryChanged -= RecoverySettingsChanged;
+
         diagnostics.Children.Add(Text("Live renderer status", 18));
         for (int i = 0; i < 4; i++) diagnosticMetrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var statusContent = Stack(10); statusContent.Children.Add(status); statusContent.Children.Add(diagnosticMetrics);
@@ -380,17 +264,9 @@ internal sealed class MainWindow : Window
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Save(); };
         Refresh();
         RefreshStatus();
-        trayMenu = new WidgetTrayMenu(this, RestoreWindow, () => { pages.Select("Settings"); RestoreWindow(); },
-            ShowAbout, () => _ = CloseOrHideAsync(fromTray: true), () => (Native.RetroIsArmed(engine) != 0, true),
-            enabled => HandleTrayAction(enabled ? TrayAction.Enable : TrayAction.Stop), AddTrayCommands);
-        showTrayMenu = (x, y) => DispatcherQueue.TryEnqueue(() => { if (!closing) trayMenu.Show(x, y); });
-        Native.RetroSetTrayMenu(engine, showTrayMenu);
         statusTimer.Tick += PollStatus;
         statusTimer.Start();
-        AppWindow.Closing+=OnClosing;
-        var control = new EffectControl("RetroTerminal", DispatcherQueue,
-            () => !closing && Native.RetroIsArmed(engine) != 0, SetEffectFromLauncher);
-        Closed += (_, _) => control.Dispose();
+        AppWindow.Closing += OnClosing;
     }
 
     private const string PreferencesPath = @"Software\VibeWare\RetroTerminal";
@@ -403,50 +279,10 @@ internal sealed class MainWindow : Window
             _ => throw new InvalidDataException($"Preference '{name}' must be an integer between {minimum} and {maximum}.")
         };
 
-    private static Slider FrameLimitSlider(string preference, int initialValue, int minimum, int maximum) => new()
-    {
-        Minimum = minimum, Maximum = maximum, StepFrequency = 1, MinHeight = 28,
-        Value = ReadPreference(preference, initialValue, minimum, maximum)
-    };
-
-    private Grid FrameLimitRow(string label, string description, Slider slider, string preference, Action apply)
-    {
-        var value = Text($"{slider.Value:0} fps", 14);
-        slider.ValueChanged += (_, args) =>
-        {
-            value.Text = $"{args.NewValue:0} fps";
-            apply();
-            SavePreference(preference, (int)args.NewValue);
-        };
-        return SliderRow(label, description, slider, value);
-    }
-
     private static object? ReadPreferenceValue(string name)
     {
         using var key = Registry.CurrentUser.OpenSubKey(PreferencesPath);
         return key?.GetValue(name);
-    }
-
-    private void ApplyTheme(int index) => root.RequestedTheme = index switch
-    {
-        1 => ElementTheme.Light,
-        2 => ElementTheme.Dark,
-        _ => ElementTheme.Default
-    };
-
-    private void ApplyBackdrop(bool acrylic)
-    {
-        root.ClearValue(Grid.BackgroundProperty);
-        try
-        {
-            SystemBackdrop = acrylic ? new DesktopAcrylicBackdrop() : null;
-            if (SystemBackdrop is not null) root.Background = new SolidColorBrush(Colors.Transparent);
-        }
-        catch (COMException)
-        {
-            // Keep the themed solid surface if the graphics session cannot create acrylic.
-            SystemBackdrop = null;
-        }
     }
 
     private void SavePreference(string name, object value)
@@ -587,7 +423,7 @@ internal sealed class MainWindow : Window
     private void PollStatus(object? sender, object args)
     {
         int recoveryEvent = Native.RetroTakeRecoveryEvent(engine);
-        if (recoveryEvent == 1 && !recovery.Pause(autoRecover, recoveryDelaySeconds) && autoRecover && !recovery.Available)
+        if (recoveryEvent == 1 && !recovery.Pause(SuiteSettings.AutomaticRecovery, SuiteSettings.RecoveryDelay) && SuiteSettings.AutomaticRecovery && !recovery.Available)
             Notice("Automatic recovery is unavailable; enable the effect manually.");
         else if (recoveryEvent == 2) recovery.Cancel();
         recovery.Tick(!closing && !closePrompt && !systemCloseQueued, Native.RetroRunning(engine) != 0);
@@ -600,15 +436,7 @@ internal sealed class MainWindow : Window
         HandleTrayAction(Native.RetroTakeTrayAction(engine));
     }
 
-    private void AddTrayCommands(WidgetTrayMenu.Items menu)
-    {
-        menu.Add("Try for 15 seconds", () => HandleTrayAction(TrayAction.Preview), Native.RetroIsArmed(engine) == 0);
-        menu.Add("Green phosphor", () => HandleTrayAction(TrayAction.Green));
-        menu.Add("Amber terminal", () => HandleTrayAction(TrayAction.Amber));
-        menu.Add("Arcade color", () => HandleTrayAction(TrayAction.Arcade));
-        menu.Add("Try a glitch now", () => HandleTrayAction(TrayAction.Glitch), Native.RetroRunning(engine) != 0);
-        menu.Add("Stop", () => HandleTrayAction(TrayAction.Stop));
-    }
+    internal bool IsEffectActive => !closing && Native.RetroIsArmed(engine) != 0;
 
     internal void SetEffectFromLauncher(bool enabled)
     {
@@ -644,21 +472,11 @@ internal sealed class MainWindow : Window
     internal void RestoreWindow()
     {
         if (closing) return;
-        if (inTray) inTray = false;
-        Native.RetroLeaveTray(engine);
+        AppWindow.Show();
         Activate();
     }
 
-    internal bool HideToTray()
-    {
-        if (Native.RetroKeepInTray(engine) == 0) return false;
-        inTray = true;
-        AppWindow.Hide();
-        Log.Information("Control window minimized to the notification area");
-        return true;
-    }
-
-    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if(closing) return;
         args.Cancel=true;
@@ -676,7 +494,7 @@ internal sealed class MainWindow : Window
             DispatcherQueue.TryEnqueue(FinishClose);
             return;
         }
-        await CloseOrHideAsync(fromTray: false);
+        sender.Hide();
     }
 
     private void FinishClose()
@@ -685,8 +503,6 @@ internal sealed class MainWindow : Window
         closing = true;
         statusTimer.Stop();
         recovery.Dispose();
-        Native.RetroSetTrayMenu(engine, null);
-        trayMenu.Dispose();
         Native.RetroDestroy(engine);
         Close();
     }
@@ -698,42 +514,17 @@ internal sealed class MainWindow : Window
         displayPicker.Refresh();
     }
 
-    internal void RequestMemoryShutdown() => _ = CloseOrHideAsync(fromTray: true);
-
-    private async Task CloseOrHideAsync(bool fromTray)
+    internal async Task QuitAsync()
     {
-        if (systemCloseQueued || closing) return;
-        if (fromTray ? closeDialog.RequestQuitIfOpen() : closeDialog.FocusIfOpen(this)) return;
-        if (closePrompt) return;
+        if (systemCloseQueued || closing || closePrompt) return;
         closePrompt = true;
         try
         {
-            if (!fromTray)
-            {
-                bool canMinimize = Native.RetroKeepInTray(engine) != 0;
-                WidgetCloseChoice choice;
-                try
-                {
-                    choice = await closeDialog.ChooseAsync(this, "Retro Terminal", canMinimize,
-                        "Emergency stop: Ctrl + Alt + F11.");
-                    if (systemCloseQueued || closing) return;
-                    if (choice == WidgetCloseChoice.Minimize)
-                    {
-                        if (!HideToTray()) Notice("The notification area is unavailable. Retro Terminal is still open.");
-                        return;
-                    }
-                }
-                finally
-                {
-                    if (canMinimize && !inTray && !closing && !systemCloseQueued) Native.RetroLeaveTray(engine);
-                }
-                if (choice != WidgetCloseChoice.Quit) return;
-            }
             Native.RetroStop(engine);
             saveTimer.Stop();
             if(Native.RetroSave(engine)==0)
             {
-                if (inTray) RestoreWindow();
+                RestoreWindow();
                 var dialog=new ContentDialog { XamlRoot=root.XamlRoot, RequestedTheme=root.ActualTheme,
                     DefaultButton=ContentDialogButton.Close, Title="Preferences could not be saved",
                     Content="Your changes are still in this window. Retry saving, keep the window open, or close without saving.",

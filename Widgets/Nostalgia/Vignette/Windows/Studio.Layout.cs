@@ -66,7 +66,6 @@ internal sealed partial class Studio
         Grid.SetRow(footer, 2);
         root.Children.Add(footer);
         ShowSettings();
-        ApplyTheme();
     }
 
     private void ShowSettings() => pages.Select(SettingsPageName);
@@ -253,82 +252,13 @@ internal sealed partial class Studio
     private FrameworkElement BuildSettings()
     {
         var page = StudioSectionPage("Settings");
-        var theme = new ComboBox { ItemsSource = new[] { "System", "Light", "Dark" }, SelectedIndex = (int)preferences.Theme };
-        theme.SelectionChanged += (_, _) =>
-        {
-            if (theme.SelectedIndex < 0) return;
-            preferences = preferences.WithTheme((ThemeMode)theme.SelectedIndex);
-            ApplyTheme();
-            ScheduleSave();
-        };
-        var acrylic = new ToggleSwitch { IsOn = preferences.UseAcrylic };
-        acrylic.Toggled += (_, _) =>
-        {
-            preferences = preferences with { UseAcrylic = acrylic.IsOn };
-            ApplyTheme();
-            ScheduleSave();
-        };
-        page.Children.Add(AppearanceGroup("Enable or disable the vignette effect.", effect, theme, acrylic));
+        page.Children.Add(PreferenceRow("Effect", "Enable or disable the vignette effect.", effect));
 
         var monitors = new StackPanel { Spacing = 8 };
         monitors.Children.Add(RowGroup("Monitors", monitorRows));
         monitors.Children.Add(monitorHint);
         page.Children.Add(monitors);
 
-        var signIn = App.SignIn;
-        var startup = new ToggleSwitch();
-        var startupDetail = SettingsHint("");
-        bool readingStartup = false;
-        void ReadStartup()
-        {
-            if (signIn is null)
-            {
-                startup.IsEnabled = false;
-                startupDetail.Text = "Available in the installed version.";
-                return;
-            }
-
-            readingStartup = true;
-            try
-            {
-                var state = signIn.Read();
-                startup.IsOn = state.Enabled;
-                startup.IsEnabled = !state.Blocked;
-                startupDetail.Text = state.Blocked ? "Windows Startup Apps has disabled this entry."
-                    : state.Enabled ? "Open in the notification area at sign-in. Start the effect manually."
-                    : "Open only when you launch it.";
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-            {
-                startup.IsEnabled = false;
-                startupDetail.Text = "The Windows startup setting is unavailable.";
-            }
-            finally { readingStartup = false; }
-        }
-        ReadStartup();
-        startup.Toggled += (_, _) =>
-        {
-            if (readingStartup || signIn is null) return;
-            try { signIn.SetEnabled(startup.IsOn); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
-            {
-                ShowMessage(error.Message);
-            }
-            ReadStartup();
-        };
-        var autoRecover = new ToggleSwitch { IsOn = preferences.AutoRecover };
-        autoRecover.Toggled += (_, _) =>
-        {
-            preferences = preferences with { AutoRecover = autoRecover.IsOn };
-            if (!autoRecover.IsOn && recovery.Pending)
-            {
-                recovery.Cancel();
-                status.Text = "Automatic recovery cancelled. Vignette is off.";
-            }
-            ScheduleSave();
-        };
-        page.Children.Add(RowGroup("Startup", PreferenceRow("Start with Windows", startupDetail, startup),
-            PreferenceRow("Resume automatically", "Resume after a temporary desktop interruption when the system is stable.", autoRecover)));
         return page;
     }
 

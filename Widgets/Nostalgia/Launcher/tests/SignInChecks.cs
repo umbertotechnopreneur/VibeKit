@@ -36,7 +36,6 @@ internal static class SignInChecks
             catch (InvalidDataException) { }
             LauncherEffectPreferences.Save("Vignette", true, path);
             Expect(LauncherEffectPreferences.Read("Vignette", path) == true, "An explicit choice should repair damaged data.");
-            StandaloneSignIn(path);
         }
         finally
         {
@@ -44,38 +43,55 @@ internal static class SignInChecks
         }
     }
 
-    private static void StandaloneSignIn(string keyPath)
-    {
-        var installation = Directory.CreateTempSubdirectory("NostalgiaSignInChecks-");
-        try
-        {
-            var launcherDirectory = installation.CreateSubdirectory("Nostalgia");
-            string launcher = Path.Combine(launcherDirectory.FullName, "NostalgiaLauncher.exe");
-            string catalog = Path.Combine(launcherDirectory.FullName, "executables.json");
-            string effect = Path.Combine(installation.CreateSubdirectory("Retro Terminal").FullName, "RetroStudio.exe");
-            File.WriteAllText(launcher, "");
-            File.WriteAllText(effect, "");
-            File.WriteAllText(catalog, """{"RetroTerminal":"RetroStudio.exe"}""");
-            bool Managed(bool startup = true) => LauncherEffectPreferences.LauncherManagesSignIn(
-                "RetroTerminal", "Retro Terminal", effect, keyPath, path => startup && path == launcher);
-            Expect(!Managed(), "With no saved choice the effect keeps its own sign-in behavior.");
-            foreach (bool enabled in new[] { false, true })
-            {
-                LauncherEffectPreferences.Save("RetroTerminal", enabled, keyPath);
-                Expect(Managed(), "The registered suite launcher owns either saved choice at sign-in.");
-            }
-            Expect(!Managed(startup: false), "Disabling suite startup should restore standalone startup.");
-            File.WriteAllText(catalog, """{"RetroTerminal":"OtherStudio.exe"}""");
-            Expect(!Managed(), "The suite must not take over an unrelated installation.");
-            File.WriteAllText(catalog, """{"RetroTerminal":"RetroStudio.exe"}""");
-            File.Delete(launcher);
-            Expect(!Managed(), "An uninstalled launcher must leave standalone startup working.");
-        }
-        finally { installation.Delete(recursive: true); }
-    }
-
     private static void Expect(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    internal static void ReplacesOnlyOrphanedSuiteEntry()
+    {
+        string name = "Nostalgia.SignInCheck." + Guid.NewGuid().ToString("N");
+        string root = @"Software\VibeWare\" + name;
+        string runPath = root + @"\Run";
+        string approvalPath = root + @"\Approval";
+        string directory = Path.Combine(Path.GetTempPath(), name);
+        string exe = Path.Combine(directory, "Nostalgia.exe");
+        string oldExe = Path.Combine(directory, "NostalgiaLauncher.exe");
+        string command = $"\"{oldExe}\" {WindowsSignIn.StartArgument}";
+        var signIn = new WindowsSignIn(name, exe, "NostalgiaLauncher.exe", runPath, approvalPath);
+        using var run = Registry.CurrentUser.CreateSubKey(runPath);
+        using var approval = Registry.CurrentUser.CreateSubKey(approvalPath);
+        try
+        {
+            run.SetValue(name, command);
+            approval.SetValue(name, new byte[] { 3 }, RegistryValueKind.Binary);
+            signIn.SetEnabled(true);
+            Expect((string?)run.GetValue(name) == command, "A Windows-disabled entry must stay untouched.");
+            approval.DeleteValue(name);
+            signIn.SetEnabled(true);
+            Expect(signIn.Read().Enabled, "The new executable should replace the orphaned suite entry.");
+            signIn.Remove();
+            using (var stored = Registry.CurrentUser.OpenSubKey(runPath))
+                Expect(stored?.GetValue(name) is null, "Disabling startup should remove the new entry.");
+
+            string other = $"\"{Path.Combine(directory, "Other.exe")}\" {WindowsSignIn.StartArgument}";
+            run.SetValue(name, other);
+            try
+            {
+                signIn.SetEnabled(true);
+            }
+            catch (InvalidOperationException)
+            {
+                Expect((string?)run.GetValue(name) == other, "An unrelated entry should remain untouched.");
+                return;
+            }
+            throw new InvalidOperationException("An unrelated startup command was accepted.");
+        }
+        finally
+        {
+            run.Dispose();
+            approval.Dispose();
+            Registry.CurrentUser.DeleteSubKeyTree(root, throwOnMissingSubKey: false);
+        }
     }
 }

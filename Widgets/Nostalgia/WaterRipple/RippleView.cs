@@ -30,7 +30,7 @@ internal sealed class RippleView : Grid
         pipelines = model.Pipelines;
         var displayPicker = new DisplayTargetPicker(() => controller.DisplaySelection,
             ids => model.Settings.TargetDisplays = ids);
-        var settings = BuildSettings(model, displayPicker, effectSwitch);
+        var settings = BuildSettings(displayPicker, effectSwitch);
         var diagnostics = StudioSectionPage("Diagnostics");
         var pages = StandardPages(effects, library, settings, diagnostics, () =>
         {
@@ -229,48 +229,12 @@ internal sealed class RippleView : Grid
         Unloaded += (_, _) => pipelines.PropertyChanged -= Changed;
         Refresh();
     }
-    private static FrameworkElement BuildSettings(StudioModel model, DisplayTargetPicker displayPicker, ToggleSwitch effectSwitch)
+    private static FrameworkElement BuildSettings(DisplayTargetPicker displayPicker, ToggleSwitch effectSwitch)
     {
-        var theme = new ComboBox { ItemsSource = new[] { "System", "Light", "Dark" } };
-        Ui.Bind(theme, ComboBox.SelectedIndexProperty, model.Settings, nameof(AppSettings.ThemeIndex), BindingMode.TwoWay);
-        var acrylic = new ToggleSwitch();
-        Ui.Bind(acrylic, ToggleSwitch.IsOnProperty, model.Settings, nameof(AppSettings.UseAcrylic), BindingMode.TwoWay);
-
-        var startup = new ToggleSwitch();
-        Ui.Bind(startup, ToggleSwitch.IsOnProperty, model.State, nameof(AppState.StartWithWindows), BindingMode.TwoWay);
-        Ui.Bind(startup, Control.IsEnabledProperty, model.State, nameof(AppState.CanManageStartup));
-        var startupStatus = SettingsHint("");
-        Ui.Bind(startupStatus, TextBlock.TextProperty, model.State, nameof(AppState.StartupStatus), converter: new StartupDescriptionConverter());
-
-        var recovery = new ToggleSwitch();
-        Ui.Bind(recovery, ToggleSwitch.IsOnProperty, model.Settings, nameof(AppSettings.AutoRecover), BindingMode.TwoWay);
-        var recoveryTiming = SettingsHint("At least 1 min delay · 30 s stable");
-        recoveryTiming.TextAlignment = TextAlignment.Right;
         var settings = StudioSectionPage("Settings");
-        settings.Children.Add(AppearanceGroup("Enable or disable the water ripple effect.", effectSwitch, theme, acrylic));
+        settings.Children.Add(PreferenceRow("Effect", "Enable or disable the water ripple effect.", effectSwitch));
         settings.Children.Add(displayPicker);
-        settings.Children.Add(RowGroup("Startup",
-            PreferenceRow("Start with Windows", startupStatus, startup),
-            PreferenceRow("Resume automatically", "Resume after a temporary desktop interruption.", recovery)));
-        settings.Children.Add(RowGroup("Performance protection",
-            Ui.PreferenceSlider("Animation limit", "Maximum animation frame rate for the effect.",
-                model.Settings, nameof(AppSettings.AnimationFps), 15, 120, 1, "fps"),
-            Ui.PreferenceSlider("Capture limit", "Maximum screen capture frame rate.",
-                model.Settings, nameof(AppSettings.CaptureFps), 5, 60, 1, "fps"),
-            PreferenceRow("Recovery", "Resume only after the system becomes stable again.", recoveryTiming)));
         return settings;
-    }
-
-    private sealed class StartupDescriptionConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, string language) => value switch
-        {
-            "Water Ripple will start in the notification area and apply click ripples when you sign in." => "Apply click ripples at sign-in.",
-            "Water Ripple will open only when you launch it." => "Open only when you launch it.",
-            _ => value
-        };
-
-        public object ConvertBack(object value, Type targetType, object parameter, string language) => DependencyProperty.UnsetValue;
     }
 
     private static Button MakeButton(string title, Action action)

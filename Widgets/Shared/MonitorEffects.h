@@ -90,13 +90,13 @@ namespace vibeware::desktop_effect
                 auto& filter = *reinterpret_cast<Search*>(context);
                 wchar_t title[64]{};
                 if (GetWindowTextW(window, title, ARRAYSIZE(title)) && !std::wcscmp(title, filter.title) &&
-                    IsEffectWindow(window, filter.monitor, filter.bounds)) {
+                    IsHostedWindow(window) && IsEffectWindow(window, filter.monitor, filter.bounds)) {
                     filter.window = window;
                     return FALSE;
                 }
                 return TRUE;
             }, reinterpret_cast<LPARAM>(&search));
-            if (search.window && OpenPeer(search.window, retro ? L"RetroStudio.exe" : L"WaterRipple.exe", 0))
+            if (search.window)
                 return {search.window, GetPropW(search.window, EffectStage) ==
                     reinterpret_cast<HANDLE>(static_cast<uintptr_t>(stage))};
         }
@@ -126,7 +126,7 @@ namespace vibeware::desktop_effect
                 const HWND candidate = FindWindowW(DegaussOverlayClass, nullptr);
                 if (candidate != source)
                     source = candidate && IsEffectWindow(candidate, monitor, bounds) &&
-                        OpenPeer(candidate, L"CrtDegauss.exe", 0) ? candidate : nullptr;
+                        IsHostedWindow(candidate) ? candidate : nullptr;
             }
             if (!source || GetPropW(source, PulseSource) != reinterpret_cast<HANDLE>(1) ||
                 GetPropW(source, PulseTarget) != owner) return false;

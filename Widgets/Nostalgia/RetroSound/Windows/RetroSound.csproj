@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Version>0.2.11</Version>
+    <DefineConstants>$(DefineConstants);RETROSOUND_ENGINE</DefineConstants>
     <ApplicationIcon>RetroSound.ico</ApplicationIcon>
     <ApplicationManifest>RetroSound.manifest</ApplicationManifest>
   </PropertyGroup>

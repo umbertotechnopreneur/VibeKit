@@ -15,11 +15,11 @@ public static class EffectStudioLayout
 {
     public static void Initialize(Window window, Grid root, string title, string productId, int width = 720, int height = 880)
     {
-        root.Style = GetStyle("WindowSurfaceStyle");
         foreach (var rowHeight in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             root.RowDefinitions.Add(new RowDefinition { Height = rowHeight });
         AutomationProperties.SetName(root, title);
         window.Content = root;
+        SuiteSettings.AttachAppearance(window, root);
         var accessibility = new Windows.UI.ViewManagement.AccessibilitySettings();
         void UpdateTitleBar()
         {
@@ -160,23 +160,6 @@ public static class EffectStudioLayout
         return page;
     }
 
-    public static StackPanel AppearanceGroup(string effectDescription, ToggleSwitch effect,
-        ComboBox theme, ToggleSwitch acrylic)
-    {
-        var enableAll = new Button { Content = "Enable all" };
-        var disableAll = new Button { Content = "Disable all" };
-        enableAll.Click += (_, _) => DesktopEffectStop.BroadcastEnable();
-        disableAll.Click += (_, _) => DesktopEffectStop.Broadcast();
-        var globalActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        globalActions.Children.Add(enableAll);
-        globalActions.Children.Add(disableAll);
-        return RowGroup("Appearance",
-            PreferenceRow("Effect", effectDescription, effect),
-            PreferenceRow("All open effects", "Turn participating VibeWare effects on or off together.", globalActions),
-            PreferenceRow("Theme", "App theme.", theme),
-            PreferenceRow("Acrylic background", "Use a translucent background for this window.", acrylic));
-    }
-
     public static StackPanel RowGroup(string title, params FrameworkElement[] rows)
     {
         var heading = new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold,
@@ -275,7 +258,7 @@ public static class EffectStudioLayout
         new StudioPage("Settings", "\uE713", settings, onSettings),
         new StudioPage("Diagnostics", "\uE9D9", diagnostics));
 
-    internal sealed record StudioPage(string Title, string Glyph, FrameworkElement Content, Action? OnSelected = null);
+    public sealed record StudioPage(string Title, string Glyph, FrameworkElement Content, Action? OnSelected = null);
 
     public sealed class StudioPages : Grid
     {
@@ -286,7 +269,7 @@ public static class EffectStudioLayout
             get { foreach (var entry in pages.Values) yield return entry.Scroll; }
         }
 
-        internal StudioPages(params StudioPage[] definitions)
+        public StudioPages(params StudioPage[] definitions)
         {
             navigation = new NavigationView
             {

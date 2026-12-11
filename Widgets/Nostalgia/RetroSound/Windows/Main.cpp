@@ -7,9 +7,7 @@
 
 namespace {
 constexpr wchar_t Name[] = L"Retro Sound";
-constexpr wchar_t WindowClass[] = L"VibeWareHardDriveSound";
 constexpr wchar_t Key[] = L"Software\\VibeWare\\HardDriveSound";
-constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr UINT_PTR Poll = 0x5653504C, Render = 0x5653524E;
 std::filesystem::path Executable()
 {
@@ -18,16 +16,6 @@ std::filesystem::path Executable()
     if (!count || count >= path.size()) return {};
     path.resize(count);
     return path;
-}
-
-bool StartupEnabled()
-{
-    wchar_t value[261]{};
-    DWORD size = sizeof(value);
-    if (RegGetValueW(HKEY_CURRENT_USER, RunKey, WindowClass, RRF_RT_REG_SZ, nullptr, value, &size) != ERROR_SUCCESS)
-        return false;
-    const auto command = L"\"" + Executable().wstring() + L"\" --autostart";
-    return _wcsicmp(value, command.c_str()) == 0;
 }
 
 struct Options
@@ -92,7 +80,7 @@ struct Application final : WidgetEngine
     DiskCounter disk;
     Options options;
     std::filesystem::path directory;
-    bool profileReady{}, failed{}, ending{}, panelOnly{};
+    bool profileReady{}, failed{}, panelOnly{};
 
     bool LoadProfile(const std::wstring& profile, int retry)
     {
@@ -114,7 +102,7 @@ struct Application final : WidgetEngine
         return true;
     }
 
-    bool Initialize(bool startup, bool startInactive) override
+    bool Initialize(bool, bool startInactive) override
     {
         panelOnly = startInactive;
         if (!audio.mixer) { Status(L"Could not initialize the audio mixer."); return false; }
@@ -125,7 +113,6 @@ struct Application final : WidgetEngine
         directory = Executable().parent_path();
         if (directory.empty()) { Status(L"Could not locate the application directory."); return false; }
         if (LoadProfile(options.profile, options.retry)) Apply();
-        if (startup && StartupEnabled() && Active()) Preview(0);
         if (SetTimer(window, Poll, 250, nullptr)) return true;
         Status(L"Could not start disk activity monitoring.");
         return false;
@@ -175,21 +162,12 @@ struct Application final : WidgetEngine
         BeginOutput();
     }
 
-    void EndSession()
-    {
-        if (ending || !StartupEnabled() || !Active() || options.volume == 0) return;
-        ending = true;
-        audio.Stop();
-        hdd_trigger(audio.mixer, 1);
-        BeginOutput();
-    }
-    void OnMessage(UINT message, WPARAM wp, LPARAM lp) override
+    void OnMessage(UINT message, WPARAM wp, LPARAM) override
     {
         if (message == WM_TIMER && wp == Poll) {
             const float rate = disk.Read();
             if (Active()) { hdd_activity(audio.mixer, rate); BeginOutput(); }
         } else if (message == WM_TIMER && wp == Render) Pump();
-        else if (message == WM_ENDSESSION && wp && (lp & ENDSESSION_LOGOFF)) EndSession();
     }
 };
 Application& Sound() { return static_cast<Application&>(CurrentEngine()); }

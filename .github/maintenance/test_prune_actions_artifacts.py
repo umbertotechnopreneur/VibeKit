@@ -22,7 +22,7 @@ def error(code):
 
 
 def run(rid, **fields):
-    return {"id": rid, "status": "completed", "conclusion": "success", "event": "push",
+    return {"id": rid, "status": "completed", "conclusion": "failure", "event": "push", "head_branch": "main",
             "path": ".github/workflows/build.yml", "updated_at": NOW.isoformat(), **fields}
 
 
@@ -86,13 +86,24 @@ class RetentionTests(unittest.TestCase):
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
 
-    def test_only_actions_artifacts_even_for_release_store_and_last_two(self):
-        api = FakeAPI([artifact(i, i) for i in range(1, 5)], [
-            run(1, event="release"), run(2, head_branch="refs/tags/v1"),
-            run(3, conclusion="failure"), run(4)])
+    def test_preserves_release_store_and_two_distinct_successful_runs_per_artifact(self):
+        artifacts = [dict(artifact(i, i), name="windows-x64") for i in range(1, 9)]
+        artifacts += [dict(artifact(9, 7), name="windows-x64"),
+                      dict(artifact(10, 2), name="windows-arm64")]
+        api = FakeAPI(artifacts, [
+            run(1, event="release"),
+            run(2, conclusion="success"),
+            run(3, head_branch="nostalgia/v1.0.14-beta"),
+            run(4, event="workflow_dispatch", path=".github/workflows/helpme-store-msix.yml"),
+            run(5, conclusion="success"),
+            run(6),
+            run(7, conclusion="success"),
+            run(8, conclusion="success"),
+        ])
         api.active["in_progress"] = [777]
         policy.audit(api, REPO, True, False, own_id=777)
-        self.assertEqual(api.deleted, [1, 2, 3, 4])
+        self.assertEqual(api.deleted, [2, 5, 6])
+        self.assertEqual(set(api.artifacts), {1, 3, 4, 7, 8, 9, 10})
 
     def test_all_active_states_and_cleanup_identity(self):
         for state in policy.ACTIVE_STATES:
@@ -166,14 +177,15 @@ class RetentionTests(unittest.TestCase):
                 self.assertEqual(api.deleted, [])
 
     def test_manual_handoff_boundary_and_normal_events(self):
-        path = ".github/workflows/helpme-store-msix.yml"
+        repo = policy.OWNER + "/HelpMe"
+        path = ".github/workflows/store-msix.yml"
         for hours, expected in ((23, "manual-pickup-24h"), (24, None), (72, None)):
             r = run(7, event="workflow_dispatch", path=path,
                     updated_at=(NOW - timedelta(hours=hours)).isoformat())
-            self.assertEqual(policy.keep_reason(REPO, r, 7, NOW), expected)
-        self.assertIsNone(policy.keep_reason(REPO, run(7, event="push", path=path), 7, NOW))
-        self.assertIsNone(policy.keep_reason(REPO, run(7, event="workflow_dispatch"), 7, NOW))
-        self.assertEqual(policy.keep_reason(REPO, run(7, event="workflow_dispatch", path=path,
+            self.assertEqual(policy.keep_reason(repo, r, 7, NOW), expected)
+        self.assertIsNone(policy.keep_reason(repo, run(7, event="push", path=path), 7, NOW))
+        self.assertIsNone(policy.keep_reason(repo, run(7, event="workflow_dispatch"), 7, NOW))
+        self.assertEqual(policy.keep_reason(repo, run(7, event="workflow_dispatch", path=path,
                                                      updated_at=None), 7, NOW), "unknown-handoff-time")
 
     def test_unidentified_or_active_producer_is_protected(self):

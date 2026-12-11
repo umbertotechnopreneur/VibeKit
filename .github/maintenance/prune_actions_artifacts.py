@@ -1,4 +1,4 @@
-"""Remove completed Actions artifacts after their publication or manual handoff."""
+"""Remove completed Actions artifacts according to repository retention rules."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -25,8 +25,9 @@ MANUAL_HANDOFFS = {
     "helpme": {"store-msix.yml", "release.yml"},
     "markvibe": {"package-windows.yml"},
     "vibekit": {"helpme-store-msix.yml", "helpme-release.yml",
-                "markvibe-package-windows.yml", "worktrail-release.yml"},
+                "markvibe-package-windows.yml", "worktrail-release.yml", "package-missing.yml"},
 }
+VIBEKIT = f"{OWNER}/VibeKit".lower()
 ACTIVE_STATES = ("requested", "pending", "waiting", "queued", "in_progress")
 
 
@@ -173,8 +174,16 @@ def keep_reason(repo, run, run_id, now):
         return "active-or-unknown-producer"
     if not run.get("conclusion") or not run.get("event"):
         return "incomplete-producer"
+    path = (run.get("path") or "").split("@", 1)[0].lower()
+    if repo.lower() == VIBEKIT:
+        filename = path.removeprefix(".github/workflows/")
+        if (run["event"] == "release" or str(run.get("head_branch", "")).startswith("refs/tags/")
+                or (run["event"] == "push" and run.get("head_branch") not in {"main", "dev"})
+                or filename.endswith("-release.yml")
+                or filename in {"widget-releases.yml", "nostalgia-beta.yml", "markvibe-package-windows.yml"}
+                or "store" in filename and ("msix" in filename or "release" in filename)):
+            return "release-or-store"
     if run["event"] == "workflow_dispatch":
-        path = (run.get("path") or "").split("@", 1)[0].lower()
         if not path.startswith(".github/workflows/"):
             return "unknown-manual-workflow"
         if path.removeprefix(".github/workflows/") in MANUAL_HANDOFFS.get(repo.split("/")[1].lower(), ()):
@@ -187,6 +196,19 @@ def keep_reason(repo, run, run_id, now):
             if now < completed + timedelta(hours=24):
                 return "manual-pickup-24h"
     return None
+
+
+def recent_successes(artifacts, runs):
+    """Preserve two distinct successful runs for each artifact name."""
+    by_name = defaultdict(set)
+    for artifact in artifacts.values():
+        producer_id = (artifact.get("workflow_run") or {}).get("id")
+        run = runs.get(producer_id)
+        if run and run.get("status") == "completed" and run.get("conclusion") == "success":
+            by_name[artifact["name"]].add(producer_id)
+    return {name: set(sorted(ids, key=lambda rid: (runs[rid].get("created_at") or "", rid),
+                             reverse=True)[:2])
+            for name, ids in by_name.items()}
 
 
 def other_active_run(api, root, own_id):
@@ -263,12 +285,15 @@ def audit(api, repo, apply, details, own_id=None):
     artifacts = artifact_list(api, root)
     runs = load_runs(api, root, artifacts)
     busy = other_active_run(api, root, own_id) if artifacts else None
+    latest = recent_successes(artifacts, runs) if repo.lower() == VIBEKIT else {}
     keep = {}
     candidates = []
     now = datetime.now(timezone.utc)
     for aid, artifact in sorted(artifacts.items()):
         rid = (artifact.get("workflow_run") or {}).get("id")
         reason = "repository-active" if busy else keep_reason(repo, runs.get(rid), rid, now)
+        if not reason and rid in latest.get(artifact["name"], ()):
+            reason = "latest-two-successes"
         if reason:
             keep[aid] = reason
         else:

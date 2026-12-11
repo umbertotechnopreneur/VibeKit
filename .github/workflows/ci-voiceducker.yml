@@ -72,6 +72,7 @@ jobs:
           name: voiceducker-windows-msi-${{ matrix.architecture }}
           path: ${{ runner.temp }}/VoiceDucker-windows-${{ matrix.architecture }}.msi
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: VoiceDucker-${{ matrix.runtime }}
@@ -79,6 +80,7 @@ jobs:
             Apps/VoiceDucker/artifacts/VoiceDucker-${{ matrix.runtime }}.zip
             Apps/VoiceDucker/artifacts/VoiceDucker-${{ matrix.runtime }}.zip.sha256
           if-no-files-found: error
+          retention-days: 7
 
     defaults:
       run:

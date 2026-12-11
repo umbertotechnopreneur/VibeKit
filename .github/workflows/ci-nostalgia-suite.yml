@@ -86,6 +86,7 @@ jobs:
           name: nostalgia-debian
           path: ${{ runner.temp }}/nostalgia-debian/*.deb
           if-no-files-found: error
+          retention-days: 7
 
   windows:
     runs-on: windows-2022
@@ -136,3 +137,4 @@ jobs:
           name: nostalgia-windows
           path: ${{ runner.temp }}/nostalgia-windows/*.msi
           if-no-files-found: error
+          retention-days: 7

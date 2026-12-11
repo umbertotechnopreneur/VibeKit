@@ -3,38 +3,55 @@
     "path": "Apps/HelpMe/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py",
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
-      "Widgets/Shared/VibeWareDiagnostics.cs"
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "Widgets/Shared/LennaConsole.cs",
+      "scripts/ci/create-app-msi.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "markvibe": {
     "path": "Apps/MarkVibe/",
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
-      "Widgets/Shared/VibeWareDiagnostics.cs"
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "thermalright": {
     "path": "Apps/ThermalRight Panel/",
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
-      "Widgets/Shared/VibeWareDiagnostics.cs"
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "Widgets/Shared/LennaConsole.cs",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "ulanzideck": {
     "path": "Apps/UlanziDeck/",
     "shared": [
-      "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py"
+      "Widgets/Shared/create-widget-wix.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "voiceducker": {
     "path": "Apps/VoiceDucker/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/VibeWareDiagnostics.cs"
+      "Widgets/Shared/VibeWareDiagnostics.cs",
+      "scripts/ci/create-app-msi.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "worktrail": {
@@ -42,8 +59,12 @@
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
       "Widgets/Shared/VibeWareDiagnostics.cs",
-      "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py"
+      "scripts/release/Build-PortableMsi.ps1",
+      "scripts/ci/create-app-msi.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "ghostty-shaders": {
@@ -53,12 +74,15 @@
   "openai-usage": {
     "path": "Widgets/OpenAI/",
     "shared": [
-      "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py",
       "Widgets/Shared/DiagnosticAboutActions.cs",
       "Widgets/Shared/VibeWareDiagnostics.cs",
       "Widgets/Shared/WidgetAbout.cs",
-      "Widgets/Shared/package-portable.py"
+      "Widgets/Shared/package-portable.py",
+      "scripts/ci/run_isolated_gtk.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "desktop-ripple": {
@@ -83,10 +107,18 @@
       "Widgets/Shared/WidgetFooter.cs",
       "Widgets/Shared/WindowsSignIn.cs",
       "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py",
       "Widgets/Shared/DesktopEffectStop.cs",
       "Widgets/Shared/WidgetTrayIcon.cs",
-      "Widgets/Shared/WidgetTrayMenu.cs"
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "Widgets/Shared/DesktopEffectCommands.h",
+      "Widgets/Shared/DesktopEffectRecovery.h",
+      "scripts/ci/run_isolated_gtk.py",
+      "Widgets/Shared/DesktopEffectRecovery.cs",
+      "Widgets/Shared/MonitorEffects.h",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "retro-terminal": {
@@ -110,11 +142,20 @@
       "Widgets/Shared/WidgetFooter.cs",
       "Widgets/Shared/WindowsSignIn.cs",
       "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py",
       "Widgets/Shared/WidgetAbout.cs",
       "Widgets/Shared/DesktopEffectStop.cs",
       "Widgets/Shared/WidgetTrayIcon.cs",
-      "Widgets/Shared/WidgetTrayMenu.cs"
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "Widgets/Shared/DesktopEffectCommands.h",
+      "Widgets/Shared/DesktopEffectRecovery.h",
+      "scripts/ci/run_isolated_gtk.py",
+      "Widgets/Shared/DesktopEffectRecovery.cs",
+      "Widgets/Shared/MonitorEffects.h",
+      "Widgets/Shared/tests/recovery-native-worker.cpp",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "vignette": {
@@ -130,13 +171,21 @@
       "Widgets/Shared/Linux/",
       "Widgets/Shared/WindowsSignIn.cs",
       "Widgets/Shared/create-widget-wix.py",
-      "Widgets/Shared/package-portable.py",
       "Widgets/Shared/VibeWareDiagnostics.cs",
       "Widgets/Shared/WidgetAbout.cs",
       "Widgets/Shared/DiagnosticAboutActions.cs",
       "Widgets/Shared/DesktopEffectStop.cs",
       "Widgets/Shared/WidgetTrayIcon.cs",
-      "Widgets/Shared/WidgetTrayMenu.cs"
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "Widgets/Shared/DesktopEffectCommands.h",
+      "Widgets/Shared/DesktopEffectRecovery.h",
+      "scripts/ci/run_isolated_gtk.py",
+      "Widgets/Shared/DesktopEffectRecovery.cs",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1",
+      "Widgets/Shared/ProcessMemoryWatchdog.cs"
     ]
   },
   "crt-degauss": {
@@ -154,7 +203,17 @@
       "Widgets/Shared/DiagnosticAboutActions.cs",
       "Widgets/Shared/DesktopEffectStop.cs",
       "Widgets/Shared/WidgetTrayIcon.cs",
-      "Widgets/Shared/WidgetTrayMenu.cs"
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "Widgets/Shared/DesktopEffectCommands.h",
+      "Widgets/Shared/DesktopEffectRecovery.h",
+      "scripts/ci/run_isolated_gtk.py",
+      "Widgets/Shared/MonitorEffects.h",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1",
+      "Widgets/Shared/ProcessMemoryWatchdog.cs",
+      "Widgets/Shared/WindowsSignIn.cs"
     ]
   },
   "retro-sound": {
@@ -172,20 +231,40 @@
       "Widgets/Shared/DiagnosticAboutActions.cs",
       "Widgets/Shared/DesktopEffectStop.cs",
       "Widgets/Shared/WidgetTrayIcon.cs",
-      "Widgets/Shared/WidgetTrayMenu.cs"
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "Widgets/Shared/DesktopEffectCommands.h",
+      "Widgets/Shared/DesktopEffectRecovery.h",
+      "scripts/ci/run_isolated_gtk.py",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1",
+      "Widgets/Shared/ProcessMemoryWatchdog.cs",
+      "Widgets/Shared/WindowsSignIn.cs"
     ]
   },
   "studio-controls": {
     "path": "Apps/StudioControls/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
-      "Widgets/Shared/create-widget-wix.py",
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
-      "Widgets/Shared/package-portable.py"
+      "Widgets/Shared/package-portable.py",
+      "Widgets/Shared/LennaConsole.cs",
+      "Widgets/Shared/DesktopEffectStop.cs",
+      "Widgets/Shared/WidgetTrayIcon.cs",
+      "Widgets/Shared/WidgetTrayMenu.cs",
+      "scripts/packaging/vibeware_msi.py",
+      "scripts/packaging/VibeWareInstallerUI.wxs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
     ]
   },
   "reporadar": {
     "path": "Apps/RepoRadar/",
-    "shared": []
+    "shared": [
+      "Widgets/Shared/LennaConsole.cs",
+      "scripts/packaging/Sign-VibeWareDevelopmentFile.ps1",
+      "scripts/packaging/Get-VibeWareDevelopmentCertificate.ps1"
+    ]
   }
 }

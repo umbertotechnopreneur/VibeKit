@@ -78,6 +78,7 @@ jobs:
             Widgets/OpenAI/artifacts/installers/public/windows-${{ matrix.arch }}/*.msi
             Widgets/OpenAI/artifacts/installers/public/windows-${{ matrix.arch }}/*-portable.zip
           if-no-files-found: error
+          retention-days: 7
   debian:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -98,3 +99,4 @@ jobs:
           name: openai-usage-linux-amd64
           path: Widgets/OpenAI/artifacts/installers/public/linux-amd64/*.deb
           if-no-files-found: error
+          retention-days: 7

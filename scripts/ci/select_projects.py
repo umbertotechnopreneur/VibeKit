@@ -129,7 +129,7 @@ def retention_only(comparison, path):
     # The coordinator still lints the workflow. An expiry-only edit needs no package build.
     difference = subprocess.run(
         ["git", "--literal-pathspecs", "diff", "--exit-code", "--no-ext-diff",
-         "-I", "^          retention-days: [0-9]+$", comparison, "--", path],
+         "-I", "^          retention-days: [0-9]+[[:space:]]*$", comparison, "--", path],
         capture_output=True,
     )
     return difference.returncode == 0

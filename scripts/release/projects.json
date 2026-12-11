@@ -193,7 +193,7 @@
         "file": "StudioControls-{version}-windows-arm64-portable.zip"
       }
     ],
-    "version_file": "Widgets/StudioControls/Windows/StudioControls.Windows.csproj",
+    "version_file": "Apps/StudioControls/Windows/StudioControls.Windows.csproj",
     "version_pattern": "<Version>(\\d+\\.\\d+\\.\\d+)</Version>",
     "windows_framework": "Microsoft.NETCore.App"
   },

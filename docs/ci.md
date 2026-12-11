@@ -24,7 +24,7 @@ When started, `monorepo.yml` compares every commit in a push, or the pull reques
 | `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
 | `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform builds the suite and standalone packages once. |
-| `Widgets/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
+| `Apps/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
 A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unknown shared file selects all projects until its consumers are recorded. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.
 
@@ -78,7 +78,7 @@ The original local checkouts are separate backups. Archiving a repository on Git
 
 ## Studio Controls
 
-`studio-controls` selects `Widgets/StudioControls/` and its reusable workflow.
+`studio-controls` selects `Apps/StudioControls/` and its reusable workflow.
 It runs dependency-free .NET protocol/state checks on Linux and Windows, Linux
 Python/GTK checks on a private display with fake devices, and a Windows WinUI
 publish followed by synthetic DPAPI/card-rendering verification and isolated

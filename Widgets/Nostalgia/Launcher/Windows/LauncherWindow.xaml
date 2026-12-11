@@ -36,7 +36,12 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <CheckBox x:Name="LaunchAtSignIn" Content="Avvia il launcher con Windows" VerticalAlignment="Center" />
+                <Button Click="OpenSettings" VerticalAlignment="Center" AutomationProperties.AutomationId="SuiteSettings">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <SymbolIcon Symbol="Setting" />
+                        <TextBlock Text="Impostazioni" />
+                    </StackPanel>
+                </Button>
                 <Grid Grid.Column="1" SizeChanged="UpdateWebsiteLink">
                     <HyperlinkButton x:Name="WebsiteLink" Content="UmbertoGiacobbi.biz"
                                      NavigateUri="https://umbertogiacobbi.biz/"

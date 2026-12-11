@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Nostalgia launcher suite and its four individual Debian packages."""
+"""Build the single Nostalgia Debian suite package."""
 import argparse
 import json
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from linux_package import FAMILY, package_workspace, stamp_beta
 
@@ -23,7 +24,12 @@ def add_payload(package, target, scratch):
     extracted = scratch / package.stem
     subprocess.run(["dpkg-deb", "--extract", str(package), str(extracted)], check=True)
     for source in sorted(extracted.rglob("*")):
-        destination = target / source.relative_to(extracted)
+        relative = source.relative_to(extracted)
+        if source.suffix == ".desktop" and relative.parent in {
+            Path("usr/share/applications"), Path("etc/xdg/autostart")
+        }:
+            continue
+        destination = target / relative
         if source.is_dir() and not source.is_symlink():
             if destination.is_symlink():
                 raise RuntimeError(f"Duplicate Nostalgia payload path: {destination}")
@@ -116,20 +122,18 @@ def main():
     parser.add_argument("--output-dir", type=Path, help="Override the suite's final output folder")
     args = parser.parse_args()
     architecture = subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip()
-    channel = os.environ.get("NOSTALGIA_CHANNEL", "local")
-    root = (FAMILY / Path(os.environ.get("NOSTALGIA_ARTIFACTS") or "artifacts").expanduser()).resolve()
-    packages = []
-    for product in PRODUCTS:
-        arch = "all"
-        destination = root / "packages" / channel / "linux" / arch / product
-        completed = subprocess.run([sys.executable, str(FAMILY / product / "Linux/build-package.py"),
-                                    "--output-dir", str(destination)], check=True, stdout=subprocess.PIPE, text=True)
-        print(completed.stdout, end="")
-        built = [Path(line) for line in completed.stdout.splitlines() if line.endswith(".deb")]
-        if len(built) != 1 or not built[0].is_file() or deb_field(built[0], "Architecture") != arch:
-            raise RuntimeError(f"Expected one freshly built {arch} Debian package for {product}")
-        packages.extend(built)
-    build_suite(packages, architecture, args.output_dir)
+    with tempfile.TemporaryDirectory(prefix="nostalgia-debian-") as scratch:
+        packages = []
+        for product in PRODUCTS:
+            arch = "all"
+            destination = Path(scratch) / product
+            completed = subprocess.run([sys.executable, str(FAMILY / product / "Linux/build-package.py"),
+                                        "--output-dir", str(destination)], check=True, stdout=subprocess.PIPE, text=True)
+            built = [Path(line) for line in completed.stdout.splitlines() if line.endswith(".deb")]
+            if len(built) != 1 or not built[0].is_file() or deb_field(built[0], "Architecture") != arch:
+                raise RuntimeError(f"Expected one freshly built {arch} Debian package for {product}")
+            packages.extend(built)
+        build_suite(packages, architecture, args.output_dir)
 
 
 if __name__ == "__main__":

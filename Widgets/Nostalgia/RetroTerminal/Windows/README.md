@@ -17,28 +17,9 @@ cmake -S . -B ../../artifacts/work/windows/x64/RetroTerminal/native -A x64 -DCMA
 cmake --build ../../artifacts/work/windows/x64/RetroTerminal/native --config Release --target RetroEngine
 ```
 
-## Windows installer
+## Use in Nostalgia
 
-Use PowerShell, Python 3 and WiX 5.0.2 to build the signed local per-user x64 MSI.
-
-```powershell
-..\..\build\Build-Windows.ps1 -Widget RetroTerminal -WixPath <path-to-wix.exe-or-wix.dll>
-```
-
-The installer is under `../../artifacts/packages/local/windows/x64/RetroTerminal/`. It adds Retro Terminal to Start and installs the WinUI studio, native engine and shader. It uses the shared .NET runtime. Use `msiexec /i <path-to-msi> /quiet /norestart` for automation.
-
-The engine stores its preferences under `HKCU\Software\VibeWare\RetroTerminal`. Windows Installer leaves user settings in place on uninstall.
-
-
-## Controls
-
-Enable **Start with Windows** under **Settings** to open the MSI edition in the notification area at sign-in with the CRT effect off. The option is off by default.
-
-Place the panel on the target monitor and choose **Enable effect**. **Disable
-effect**, **Stop**, **Ctrl+Alt+F11**, closing the panel, or an unsafe display/session
-change removes the overlay and releases capture and history resources. Startup is
-always stopped. An unavailable emergency shortcut prevents startup. Minimizing
-the panel leaves an enabled effect running. The panel scrolls on shorter screens.
+Install the [Nostalgia Windows suite](../../README.md#windows). Start or stop Retro Terminal from the launcher and use its row menu to open the panel. Enable **Avvia con Windows** in the launcher settings to restore selected effects at sign-in. The panel can close while the effect runs. **Ctrl+Alt+F11** stops the effect.
 
 Appearance controls include:
 

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>Nostalgia</AssemblyName>
     <RootNamespace>VibeWare.Nostalgia</RootNamespace>
     <_SuiteMetadata>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../build/suite.json'))</_SuiteMetadata>
     <Version>$([System.Text.RegularExpressions.Regex]::Match('$(_SuiteMetadata)', '"windows_version"\s*:\s*"(\d+\.\d+\.\d+)"').Groups.get_Item(1).Value)</Version>
@@ -22,7 +23,13 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
     <ProjectReference Include="../../Shared/Windows/Nostalgia.WinUI.csproj" />
+    <ProjectReference Include="../../WaterRipple/WaterRipple.csproj" />
+    <ProjectReference Include="../../Vignette/Windows/Vignette.csproj" />
+    <ProjectReference Include="../../RetroTerminal/Windows/Studio/RetroStudio.csproj" />
+    <ProjectReference Include="../../CrtDegauss/Windows/CrtDegauss.csproj" />
+    <ProjectReference Include="../../RetroSound/Windows/RetroSound.csproj" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.6.5" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.6.5" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" PrivateAssets="all" />
@@ -32,5 +39,14 @@
     <Content Include="../../Vignette/Linux/extension/vignette@vibeware.local/icons/hicolor/128x128/apps/local.vibeware.Vignette.png" Link="Assets/Vignette.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../WaterRipple/Assets/WaterRipple.png" Link="Assets/WaterRipple.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../CrtDegauss/Shared/icons/hicolor/128x128/apps/local.vibeware.CrtDegauss.png" Link="Assets/CrtDegauss.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../RetroSound/Shared/RetroSound.png" Link="Assets/RetroSound.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="OmitUnusedRuntimeAgents" AfterTargets="ComputeFilesToPublish">
+    <!-- This unpackaged host neither deploys packages nor uses AppInstance.Restart. -->
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'DeploymentAgent.exe'
+                or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'RestartAgent.exe'" />
+    </ItemGroup>
+  </Target>
 </Project>

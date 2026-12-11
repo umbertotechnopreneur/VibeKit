@@ -8,7 +8,7 @@ namespace VibeWare.Nostalgia;
 
 public sealed partial class App : Application
 {
-    internal static readonly WindowsSignIn SignIn = new("Nostalgia");
+    internal static readonly WindowsSignIn SignIn = new("Nostalgia", predecessorExecutableName: "NostalgiaLauncher.exe");
     private readonly EventWaitHandle activation;
     private readonly EventWaitHandle signInRequested;
     private readonly bool startedAtSignIn;
@@ -44,16 +44,27 @@ public sealed partial class App : Application
             return;
         }
 
+        using var logger = VibeWareDiagnostics.CreateLogger("Nostalgia");
+        Serilog.Log.Logger = logger;
+        DispatcherQueue? dispatcher = null;
+        // Preserve the combined memory budget of the two capture studios.
+        using var watchdog = new VibeWare.MemoryProtection.ProcessMemoryWatchdog(
+            "Nostalgia", VibeWareDiagnostics.GetLogDirectory("Nostalgia"), 2_000_000_000,
+            () => Volatile.Read(ref dispatcher)?.TryEnqueue(() =>
+            {
+                if ((Current as App)?.window is { } launcher) _ = launcher.QuitAsync();
+            }), showWindowsNotice: true);
         try
         {
             SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi.Nostalgia");
             WinRT.ComWrappersSupport.InitializeComWrappers();
             BetaExpiry.Run("Nostalgia", Start, _ =>
             {
-                var dispatcher = DispatcherQueue.GetForCurrentThread();
-                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
+                var queue = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
                 new App(signal, signInSignal, atSignIn);
-            });
+                Volatile.Write(ref dispatcher, queue);
+            }, () => (Current as App)?.window?.StopEffects());
         }
         finally { instance.ReleaseMutex(); }
     }
@@ -65,7 +76,7 @@ public sealed partial class App : Application
         var listener = ThreadPool.RegisterWaitForSingleObject(activation,
             (_, _) => dispatcher.TryEnqueue(() => window?.Reveal()), null, Timeout.Infinite, false);
         var signInListener = ThreadPool.RegisterWaitForSingleObject(signInRequested,
-            (_, _) => dispatcher.TryEnqueue(() => { _ = launcher.RestoreAtSignInAsync(); }), null, Timeout.Infinite, false);
+            (_, _) => dispatcher.TryEnqueue(launcher.RestoreAtSignIn), null, Timeout.Infinite, false);
         launcher.Closed += (_, _) =>
         {
             window = null;
@@ -73,8 +84,8 @@ public sealed partial class App : Application
             signInListener.Unregister(null);
             Exit();
         };
-        launcher.Reveal();
-        if (startedAtSignIn) _ = launcher.RestoreAtSignInAsync();
+        if (!startedAtSignIn || !launcher.HasTray) launcher.Reveal();
+        if (startedAtSignIn) dispatcher.TryEnqueue(launcher.RestoreAtSignIn);
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

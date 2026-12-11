@@ -32,7 +32,6 @@ NOSTALGIA = {
 # The five effect products build independently, but changes to their common host,
 # contracts or build entry points must reach every affected job in the monorepo.
 EFFECTS = set(NOSTALGIA)
-NATIVE_STUDIOS = {"crt-degauss", "retro-sound"}
 DIAGNOSTIC_APPS = {"helpme", "markvibe", "thermalright", "voiceducker", "worktrail"}
 SHARED_CONSUMERS = {
     "Build-WindowsMsi.ps1": EFFECTS | {"helpme", "voiceducker", "studio-controls"},
@@ -79,13 +78,10 @@ def select_paths(paths):
         if path.startswith(("scripts/", ".github/actions/")):
             return list(PROJECTS)
         if path == ".github/workflows/widget-releases.yml":
-            selected.update({"openai-usage", "desktop-ripple", "retro-terminal", "vignette"})
+            selected.add("openai-usage")
             continue
         if path in {".github/workflows/ci-nostalgia-suite.yml", ".github/workflows/nostalgia-beta.yml"}:
             selected.update(EFFECTS)
-            continue
-        if path == ".github/workflows/ci-native-effect.yml":
-            selected.update(NATIVE_STUDIOS)
             continue
         if path in {"Widgets/Shared/WidgetTrayIcon.cs", "Widgets/Shared/WidgetTrayMenu.cs", "Widgets/Shared/DesktopEffectStop.cs"}:
             selected.add("studio-controls")

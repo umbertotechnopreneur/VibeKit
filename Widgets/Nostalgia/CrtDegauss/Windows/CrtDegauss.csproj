@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Version>0.2.16</Version>
+    <DefineConstants>$(DefineConstants);CRTDEGAUSS_ENGINE</DefineConstants>
     <ApplicationIcon>CrtDegauss.ico</ApplicationIcon>
     <ApplicationManifest>CrtDegauss.manifest</ApplicationManifest>
   </PropertyGroup>

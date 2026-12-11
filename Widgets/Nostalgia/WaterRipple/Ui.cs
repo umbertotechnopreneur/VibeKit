@@ -78,50 +78,6 @@ internal static class Ui
         grid.Unloaded += (_, _) => state.PropertyChanged -= Changed;
         Refresh(); return grid;
     }
-    internal static void AttachAppearance(Window window, Grid root, AppSettings settings)
-    {
-        root.Style = (Style)Application.Current.Resources["WindowSurfaceStyle"];
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "WaterRipple.ico");
-        window.AppWindow.SetIcon(iconPath);
-        void ApplyTheme() => root.RequestedTheme = settings.ThemeIndex switch
-        {
-            1 => ElementTheme.Light,
-            2 => ElementTheme.Dark,
-            _ => ElementTheme.Default
-        };
-        void ApplyBackdrop()
-        {
-            root.ClearValue(Grid.BackgroundProperty);
-            try
-            {
-                window.SystemBackdrop = settings.UseAcrylic ? new DesktopAcrylicBackdrop() : null;
-                if (window.SystemBackdrop is not null) root.Background = new SolidColorBrush(Colors.Transparent);
-            }
-            catch (COMException)
-            {
-                // Let remote/unsupported graphics sessions retain a readable solid surface.
-                window.SystemBackdrop = null;
-            }
-        }
-        void Changed(object? sender, PropertyChangedEventArgs args)
-        {
-            if (args.PropertyName is null or "" or nameof(AppSettings.ThemeIndex))
-                ApplyTheme();
-            if (args.PropertyName is null or "" or nameof(AppSettings.UseAcrylic))
-                ApplyBackdrop();
-        }
-        void Closed(object sender, WindowEventArgs args)
-        {
-            settings.PropertyChanged -= Changed;
-            window.Closed -= Closed;
-            window.SystemBackdrop = null;
-        }
-        ApplyTheme();
-        ApplyBackdrop();
-        settings.PropertyChanged += Changed;
-        window.Closed += Closed;
-    }
-
     internal static Slider Slider(Panel parent, string label, AppSettings settings, string property,
         double minimum, double maximum, double step, string unit)
     {

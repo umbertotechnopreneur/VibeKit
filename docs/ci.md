@@ -23,7 +23,7 @@ When started, `monorepo.yml` compares every commit in a push, or the pull reques
 | `Apps/WorkTrail/` | Windows x64/ARM64 compilation and PowerShell packaging safeguards; optional manual lint/tests |
 | `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
-| `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform builds the suite and standalone packages once. |
+| `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform publishes one suite installer. |
 | `Widgets/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
 A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unknown shared file selects all projects until its consumers are recorded. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.

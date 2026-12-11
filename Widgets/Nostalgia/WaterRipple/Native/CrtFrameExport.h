@@ -46,7 +46,7 @@ public:
             if (candidate != peer)
             {
                 Reset();
-                if (candidate && ipc::OpenPeer(candidate, L"RetroStudio.exe", 0)) peer = candidate;
+                if (candidate) peer = candidate;
             }
             nextDiscovery = now + ipc::DiscoveryInterval;
             if (peer && !sharedHandle && !Create(device, adapter, bounds))

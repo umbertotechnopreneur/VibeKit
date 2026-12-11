@@ -37,13 +37,12 @@ jobs:
             packages+=(gjs gir1.2-adw-1 gir1.2-gtk-4.0 xvfb xauth dbus-x11)
           fi
           sudo apt-get update && sudo apt-get install -y "${packages[@]}"
-      - name: Build the suite and four standalone packages
-        run: |
-          python3 Widgets/Nostalgia/build/build-linux.py
-      - name: Verify packages and embedded beta expiry
+      - name: Build the Nostalgia Debian installer
+        run: python3 Widgets/Nostalgia/build/build-linux.py --output-dir "$RUNNER_TEMP/nostalgia-debian"
+      - name: Verify the suite payload and embedded beta expiry
         shell: bash
         run: |
-          python3 - <<'PY'
+          python3 - <<'PYCODE'
           import json
           import os
           from pathlib import Path
@@ -55,37 +54,33 @@ jobs:
           version = json.loads((family / "build/suite.json").read_text())["version"]
           if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != f"nostalgia/v{version}-beta":
               raise SystemExit("The beta tag must match the Debian suite version.")
-          expected = {
-              "vibeware-nostalgia": ("amd64", 5),
-              "vibeware-ripple": ("all", 1),
-              "vibeware-vignette": ("all", 1),
-              "vibeware-retro-terminal": ("all", 1),
-              "vibeware-crt-degauss": ("all", 1),
-          }
           assets = Path(os.environ["RUNNER_TEMP"]) / "nostalgia-debian"
-          assets.mkdir()
-          for package in sorted((family / "artifacts/packages/public/linux").rglob("*.deb")):
-              field = lambda name: subprocess.check_output(["dpkg-deb", "--field", package, name], text=True).strip()
-              name = field("Package")
-              architecture, count = expected.pop(name)
-              if architecture != field("Architecture") or (name == "vibeware-nostalgia" and field("Version") != version):
-                  raise SystemExit(f"Unexpected Debian metadata for {package}")
-              with tempfile.TemporaryDirectory() as folder:
-                  subprocess.run(["dpkg-deb", "--extract", package, folder], check=True)
-                  stamps = list(Path(folder).rglob("beta-expiry"))
-                  if len(stamps) != count:
-                      raise SystemExit(f"{package} contains {len(stamps)} expiry stamps, expected {count}")
-                  now = int(time.time())
-                  if any(not 14 * 86400 - 1200 <= int(stamp.read_text().strip()) - now <= 14 * 86400
-                         for stamp in stamps):
-                      raise SystemExit(f"{package} contains a stale or invalid beta expiry.")
-              subprocess.run(["dpkg-deb", "--info", package], check=True)
-              package.rename(assets / package.name)
-          if expected:
-              raise SystemExit(f"Missing packages: {', '.join(expected)}")
-          PY
-      - name: Check changed models and GTK controls against the existing packages
-        run: python3 Widgets/Nostalgia/build/check-linux.py --projects "$SELECTED_PROJECTS" --packages "$RUNNER_TEMP/nostalgia-debian"
+          packages = list(assets.glob("*.deb"))
+          if len(packages) != 1:
+              raise SystemExit("Expected exactly one Nostalgia Debian installer.")
+          package = packages[0]
+          expected = {"Package": "vibeware-nostalgia", "Architecture": "amd64", "Version": version}
+          for field, value in expected.items():
+              if subprocess.check_output(["dpkg-deb", "--field", package, field], text=True).strip() != value:
+                  raise SystemExit(f"Unexpected {field} for {package}")
+          with tempfile.TemporaryDirectory() as folder:
+              subprocess.run(["dpkg-deb", "--extract", package, folder], check=True)
+              stage = Path(folder)
+              launcher = stage / "usr/bin/vibeware-nostalgia"
+              if not launcher.is_file() or not os.access(launcher, os.X_OK):
+                  raise SystemExit("The suite is missing its executable launcher.")
+              entries = [entry.name for entry in (stage / "usr/share/applications").glob("*.desktop")]
+              if entries != ["local.vibeware.Nostalgia.desktop"]:
+                  raise SystemExit(f"Unexpected suite launchers: {entries}")
+              stamps = list(stage.rglob("beta-expiry"))
+              now = int(time.time())
+              if len(stamps) != 5 or any(not 14 * 86400 - 1200 <= int(stamp.read_text().strip()) - now <= 14 * 86400
+                                         for stamp in stamps):
+                  raise SystemExit("Invalid suite beta expiry stamps.")
+          subprocess.run(["dpkg-deb", "--info", package], check=True)
+          PYCODE
+      - name: Check changed models and GTK controls against the suite
+        run: python3 Widgets/Nostalgia/build/check-linux.py --projects "$SELECTED_PROJECTS" --package "$RUNNER_TEMP"/nostalgia-debian/*.deb
       - uses: actions/upload-artifact@v4
         with:
           name: nostalgia-debian
@@ -114,20 +109,17 @@ jobs:
           }
           dotnet run --project Widgets/Nostalgia/Launcher/tests/EffectSwitchChecks.csproj -c Release -p:Platform=x64 -p:NuGetAudit=false
           if ($LASTEXITCODE) { throw 'Launcher checks failed.' }
-      - name: Build and verify the five public MSIs
+      - name: Build and verify the public Nostalgia MSI
         shell: pwsh
         run: |
           dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/widget-wix"
           if ($LASTEXITCODE) { throw 'Could not install WiX.' }
-          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Widget All -Channel public -RunChecks -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
-          $packages = @(Get-ChildItem 'Widgets/Nostalgia/artifacts/packages/public/windows/x64/*/*.msi' -File)
-          if ($packages.Count -ne 5) { throw 'Expected a suite MSI and four standalone MSIs.' }
-          $output = New-Item -ItemType Directory "$env:RUNNER_TEMP/nostalgia-windows"
-          foreach ($package in $packages) {
-            if ($package.Length -eq 0 -or (Get-AuthenticodeSignature -LiteralPath $package.FullName).Status -ne 'NotSigned') {
-              throw "Expected a nonempty unsigned public MSI: $($package.Name)"
-            }
-            Copy-Item -LiteralPath $package.FullName -Destination $output.FullName
+          $output = "$env:RUNNER_TEMP/nostalgia-windows"
+          ./Widgets/Nostalgia/build/Build-Windows.ps1 -Channel public -OutputDirectory $output -WixPath "$env:RUNNER_TEMP/widget-wix/wix.exe"
+          $packages = @(Get-ChildItem -LiteralPath $output -File -Filter '*.msi')
+          if ($packages.Count -ne 1 -or $packages[0].Length -eq 0 -or
+              (Get-AuthenticodeSignature -LiteralPath $packages[0].FullName).Status -ne 'NotSigned') {
+            throw 'Expected exactly one nonempty, unsigned Nostalgia MSI.'
           }
       - name: Check the production Retro Terminal shader entry points
         shell: pwsh

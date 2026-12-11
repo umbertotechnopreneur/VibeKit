@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.IO;
-using System.Security;
 using System.Security.Principal;
-using System.Text.Json;
 using Microsoft.Win32;
 
 namespace Tools.Widgets;
@@ -56,35 +54,5 @@ public static class LauncherEffectPreferences
                 key.SetValue(product, enabled ? 1 : 0, RegistryValueKind.DWord);
         }
         finally { writer.ReleaseMutex(); }
-    }
-
-    public static bool LauncherManagesSignIn(string product, string productFolder) =>
-        LauncherManagesSignIn(product, productFolder, Environment.ProcessPath, EffectsKey,
-            launcher => new WindowsSignIn("Nostalgia", launcher).Read().Enabled);
-
-    internal static bool LauncherManagesSignIn(string product, string productFolder, string? effectExecutable,
-        string keyPath, Func<string, bool> launcherEnabled)
-    {
-        try
-        {
-            if (effectExecutable is null || Read(product, keyPath) is null) return false;
-            var install = Directory.GetParent(effectExecutable)?.Parent;
-            if (install is null || !string.Equals(Path.GetFileName(Path.GetDirectoryName(effectExecutable)),
-                productFolder, StringComparison.OrdinalIgnoreCase)) return false;
-
-            var launcherDirectory = Path.Combine(install.FullName, "Nostalgia");
-            var launcher = Path.Combine(launcherDirectory, "NostalgiaLauncher.exe");
-            if (!File.Exists(launcher) || !launcherEnabled(launcher)) return false;
-            var catalog = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                File.ReadAllText(Path.Combine(launcherDirectory, "executables.json")));
-            return catalog is not null && catalog.TryGetValue(product, out var filename) &&
-                string.Equals(filename, Path.GetFileName(effectExecutable), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
-            or SecurityException or InvalidOperationException or JsonException)
-        {
-            // If the launcher cannot restore this effect, keep its independent sign-in behavior.
-            return false;
-        }
     }
 }

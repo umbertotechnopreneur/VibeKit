@@ -10,17 +10,8 @@ namespace VibeWare.EffectsStudio;
 
 internal sealed partial class Studio
 {
-    internal const string Product = "CRT Degauss", Identifier = "CrtDegauss", InstanceName = @"Local\VibeWare.CrtDegauss";
+    internal const string Product = "CRT Degauss", Identifier = "CrtDegauss";
     private const string Description = "Gradually magnetize the primary display and clear it with a degauss pulse.";
-    private void AddTrayCommands(WidgetTrayMenu.Items menu)
-    {
-        Native.WidgetRead(out var state);
-        Native.CrtRead(out _, out int pulsing, out _);
-        bool ready = state.Active != 0 && pulsing == 0;
-        menu.Add("Degauss", () => Change(Native.CrtDegaussNow), ready);
-        menu.Add("Show magnetization now", () => Change(Native.CrtShowNow), ready);
-        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)), state.Active != 0);
-    }
 }
 
 internal sealed partial class StudioPanel

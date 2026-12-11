@@ -26,13 +26,11 @@ internal sealed class DelegateCommand(Action execute) : ICommand
 internal sealed partial class StudioController : IDisposable
 {
     private readonly StudioModel model;
-    private readonly Window window;
+    private readonly MainWindow window;
+    private readonly Action<string, string, bool> notify;
     private readonly FrameworkElement surface;
     private readonly IntPtr hwnd;
     private readonly StudioDiagnostics diagnostics;
-    private readonly WidgetTrayIcon tray;
-    private readonly WidgetCloseDialog closeDialog = new();
-    private readonly StartupService startup;
     private readonly CaptureConsentService captureConsent;
     private readonly EmergencyShortcut emergencyShortcut;
     private readonly ScreenEffectInput input;
@@ -54,14 +52,14 @@ internal sealed partial class StudioController : IDisposable
     internal event Action? SettingsRequested;
     internal event Action? DisplaysChanged;
     internal ICommand InspectScreenCommand { get; }
-    internal bool IsInTray => model.State.IsInTray;
     internal IReadOnlyCollection<string> DisplaySelection => model.Settings.TargetDisplays
         ?? throw new InvalidOperationException("The studio monitor selection has not been initialized.");
 
-    internal StudioController(StudioModel model, Window window, FrameworkElement surface,
-        Func<Task<bool>> flushSettings, Func<Task> discardSettings)
+    internal StudioController(StudioModel model, MainWindow window, FrameworkElement surface,
+        Func<Task<bool>> flushSettings, Func<Task> discardSettings, Action<string, string, bool> notify)
     {
         this.model = model; this.window = window; this.surface = surface;
+        this.notify = notify;
         recovery = new DesktopEffectRecovery("Water Ripple", () => StartScreen());
         closeSequence = new CloseSequence(
             stop: () =>
@@ -79,17 +77,11 @@ internal sealed partial class StudioController : IDisposable
             },
             failed: () =>
             {
-                if (model.State.IsInTray) ShowFromTray();
-                else window.Activate();
+                ActivateExistingInstance();
                 model.State.StatusMessage = "Settings could not be saved. The effect is stopped; close again to retry.";
             }, discard: discardSettings);
-        startup = new StartupService(model.State);
         captureConsent = new CaptureConsentService(model.State);
         hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        var menu = new WidgetTrayMenu(window, ShowFromTray, OpenSettings, () => AboutWindow.Show(window, model.Settings), ExitApp,
-            () => (model.State.EffectEnabled, model.State.EffectEnabled || CanStartFromTray()), SetTrayEffect);
-        tray = new WidgetTrayIcon(window, "Water Ripple", Path.Combine(AppContext.BaseDirectory, "Assets", "WaterRipple.ico"),
-            menu, ShowFromTray, SetTrayEffect);
         window.AppWindow.Closing += MainWindowClosing;
         RestartCommand = new DelegateCommand(CheckCapabilities);
         OpenSettingsCommand = new DelegateCommand(OpenSettings);
@@ -117,16 +109,16 @@ internal sealed partial class StudioController : IDisposable
         }
         model.Settings.PropertyChanged += EmergencyShortcutChanged;
         model.Settings.PropertyChanged += SettingsChanged;
+        SuiteSettings.RecoveryChanged += RecoverySettingsChanged;
     }
 
-    private bool initialized, openPanelOnly, capabilityCheckDeferred;
+    private bool initialized;
     private long stopRequests;
     internal void SurfaceLoaded()
     {
         if (initialized || model.State.IsClosing) return;
         initialized = true;
         CheckCapabilities();
-        if (!openPanelOnly && !model.State.EffectEnabled && stopRequests == 0) StartScreen();
 #if DEBUG
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "--exercise-overlay") >= 0)
             _ = ExerciseOverlayAsync();
@@ -135,7 +127,6 @@ internal sealed partial class StudioController : IDisposable
 
     private void CheckCapabilities()
     {
-        capabilityCheckDeferred = false;
         try
         {
             model.State.CanApply = false;
@@ -169,42 +160,18 @@ internal sealed partial class StudioController : IDisposable
         StartScreen();
     }
 
-    private bool CanStartFromTray() =>
-        (model.State.CanApply || (capabilityCheckDeferred && model.State.CaptureAllowed)) && !model.State.IsClosing &&
-        !closeSequence.IsPending && !model.State.IsSettingsOpen && !model.State.IsCaptureConsentOpen &&
-        !model.State.IsClosePromptOpen;
+    private bool CanStartFromLauncher => model.State.CanApply && !model.State.IsClosing &&
+        !closeSequence.IsPending && !model.State.IsSettingsOpen && !model.State.IsCaptureConsentOpen;
 
-    internal EffectControl CreateEffectControl() =>
-        new("WaterRipple", window.DispatcherQueue, () => model.State.EffectEnabled, SetTrayEffect);
-
-    private void SetTrayEffect(bool enabled)
+    internal void SetHostedEffect(bool enabled)
     {
+        if (enabled && !model.State.EffectEnabled && !model.State.CanApply) CheckCapabilities();
         if (!enabled) { StopScreen(); return; }
-        if (!model.State.EffectEnabled && CanStartFromTray())
+        if (!model.State.EffectEnabled && CanStartFromLauncher)
         {
             recovery.Reset();
             StartScreen();
         }
-    }
-
-    internal void OpenPanelWithoutStartingEffect() => openPanelOnly = true;
-
-    internal void StartInBackground(bool signIn)
-    {
-        // Startup owns the first capture attempt; Loaded must not retry it on restore.
-        initialized = true;
-        MinimizeToTray();
-        if (!model.State.IsInTray)
-            Log.Warning("Startup tray unavailable; the main window remains minimized in the taskbar");
-        if (!signIn && !model.State.IsInTray)
-        {
-            CheckCapabilities();
-            return;
-        }
-        CheckCaptureAccess();
-        if (signIn) StartScreen(atSignIn: true);
-        // The launcher sends its enable command after startup. StartDisplay checks each selected GPU then.
-        else capabilityCheckDeferred = true;
     }
 
     private bool CheckCaptureAccess()
@@ -234,7 +201,6 @@ internal sealed partial class StudioController : IDisposable
     {
         var bounds = display.Bounds;
         int result = Native.RippleCheckCapabilities(bounds.X, bounds.Y, bounds.Width, bounds.Height, out var caps);
-        capabilityCheckDeferred = false;
         if (screens.Count == 0 || (result >= 0 && caps.Supported != 0))
         {
             model.State.GpuName = caps.AdapterName ?? "Display GPU";
@@ -261,8 +227,7 @@ internal sealed partial class StudioController : IDisposable
             }
             if (desired.Count == 0)
             {
-                capabilityCheckDeferred = false;
-                model.State.CanApply = model.State.CaptureAllowed;
+                        model.State.CanApply = model.State.CaptureAllowed;
                 model.State.CapabilityText = NoMonitorStatus();
             }
             foreach (var (id, display) in desired)
@@ -395,7 +360,7 @@ internal sealed partial class StudioController : IDisposable
             pair.First.Identifiers.SequenceEqual(pair.Second.Identifiers, StringComparer.OrdinalIgnoreCase))) return;
         connectedDisplays = current;
         if (model.State.EffectEnabled) ApplyDisplaySelection();
-        else if (!capabilityCheckDeferred) CheckCapabilities();
+        else CheckCapabilities();
         DisplaysChanged?.Invoke();
     }
 
@@ -424,7 +389,7 @@ internal sealed partial class StudioController : IDisposable
 
     private void NotifyEffect(string title, string message)
     {
-        try { tray.Notify(title, message); }
+        try { notify(title, message, false); }
         catch (Exception ex) { Log.Warning(ex, "Ripple notification unavailable"); }
     }
 
@@ -434,20 +399,22 @@ internal sealed partial class StudioController : IDisposable
         if (e.PropertyName == nameof(AppSettings.TargetDisplays))
         {
             if (model.State.EffectEnabled) ApplyDisplaySelection();
-            else if (!capabilityCheckDeferred) CheckCapabilities();
+            else CheckCapabilities();
         }
         if (e.PropertyName == nameof(AppSettings.ShowGpuJokes) && !model.Settings.ShowGpuJokes) gpuJokeTimer.Stop();
-        if (e.PropertyName == nameof(AppSettings.AutoRecover) && !model.Settings.AutoRecover && recovery.Pending)
-        {
-            CancelRecovery();
-            model.State.StatusMessage = "Automatic recovery cancelled. The effect remains stopped.";
-        }
+    }
+
+    private void RecoverySettingsChanged()
+    {
+        if (SuiteSettings.AutomaticRecovery || !recovery.Pending) return;
+        CancelRecovery();
+        model.State.StatusMessage = "Automatic recovery cancelled. The effect remains stopped.";
     }
 
     private void ShowGpuJoke(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
         if (model.State.IsClosing || closeSequence.IsPending || !model.Settings.ShowGpuJokes) return;
-        try { tray.Notify("Water Ripple · That's a joke", GpuJokes.Caption(0), silent: true); }
+        try { notify("Water Ripple · That's a joke", GpuJokes.Caption(0), true); }
         catch (Win32Exception ex) { Log.Debug(ex, "GPU joke notification unavailable"); }
     }
 
@@ -456,11 +423,11 @@ internal sealed partial class StudioController : IDisposable
     private void PauseForRecovery(string reason)
     {
         StopScreen(reason);
-        if (recovery.Pause(model.Settings.AutoRecover, 60))
+        if (recovery.Pause(SuiteSettings.AutomaticRecovery, SuiteSettings.RecoveryDelay))
         {
             model.State.StatusMessage = reason + " Waiting for coordinated recovery.";
         }
-        else if (model.Settings.AutoRecover && !recovery.Available)
+        else if (SuiteSettings.AutomaticRecovery && !recovery.Available)
             model.State.StatusMessage = reason + " Automatic recovery is unavailable; enable the effect manually.";
     }
 
@@ -479,7 +446,7 @@ internal sealed partial class StudioController : IDisposable
             }
         }
         recovery.Tick(!model.State.IsClosing && !closeSequence.IsPending && !model.State.IsSettingsOpen &&
-            !model.State.IsCaptureConsentOpen && !model.State.IsClosePromptOpen, screens.Count > 0);
+            !model.State.IsCaptureConsentOpen, screens.Count > 0);
         model.State.AllEffectsEnabled = recovery.AllEnabled;
         model.State.AnyEffectsEnabled = recovery.AnyEnabled;
         model.State.CoordinationAvailable = recovery.Available;
@@ -491,91 +458,35 @@ internal sealed partial class StudioController : IDisposable
     }
     private void OpenSettings()
     {
-        if (model.State.IsClosing || model.State.IsSettingsOpen || model.State.IsClosePromptOpen) return;
-        if (model.State.IsInTray) ShowFromTray();
+        if (model.State.IsClosing || model.State.IsSettingsOpen) return;
         model.State.IsSettingsOpen = true;
         try
         {
-            startup.Refresh();
             if (!model.State.IsClosing) SettingsRequested?.Invoke();
         }
         catch (Exception ex) { Fail("Settings could not be opened", ex); }
         finally { model.State.IsSettingsOpen = false; }
     }
 
-    private async void MainWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    private void MainWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (model.State.IsExiting) return;
         args.Cancel = true;
-        if (closeDialog.FocusIfOpen(window) || closeFailureOpen || closeSequence.IsPending || model.State.IsClosePromptOpen || model.State.IsSettingsOpen || model.State.IsCaptureConsentOpen) return;
-        model.State.IsClosePromptOpen = true;
-        bool trayWasVisible = tray.IsVisible;
-        try
-        {
-            bool canMinimize;
-            try { tray.Show(); canMinimize = tray.IsVisible; }
-            catch (Win32Exception error)
-            {
-                Log.Warning("Tray registration failed before closing: {Message}", error.Message);
-                canMinimize = false;
-            }
-            string emergency = model.Settings.EmergencyShortcutEnabled && model.State.EmergencyShortcutStatus == EmergencyShortcut.RegisteredStatus
-                ? "In an emergency, press Ctrl + Alt + Shift + W to immediately close Water Ripple."
-                : "The emergency shortcut is disabled or unavailable. Check its status in the main window.";
-            var result = await closeDialog.ChooseAsync(window, "Water Ripple", canMinimize, emergency);
-            if (model.State.IsExiting) return;
-            if (result == WidgetCloseChoice.Minimize) MinimizeToTray();
-            else if (result == WidgetCloseChoice.Quit) ExitApp();
-        }
-        catch (Exception ex) { Fail("Close choice could not be shown", ex); }
-        finally
-        {
-            model.State.IsClosePromptOpen = false;
-            if (!trayWasVisible && !model.State.IsInTray && !model.State.IsClosing && !model.State.IsExiting) tray.Hide();
-        }
+        if (!closeSequence.IsPending && !model.State.IsSettingsOpen && !model.State.IsCaptureConsentOpen)
+            sender.Hide();
     }
 
-    private void MinimizeToTray()
-    {
-        try
-        {
-            tray.Show();
-            if (!tray.IsVisible) throw new InvalidOperationException("The Windows notification area is unavailable.");
-            model.State.IsInTray = true;
-            window.AppWindow.Hide();
-            Log.Information("Main window minimized to tray ScreenActive={ScreenActive}", model.State.IsScreenEffectActive);
-        }
-        catch (Exception ex) { model.State.IsInTray = false; Fail("Could not minimize to tray", ex); }
-    }
     internal void ActivateExistingInstance()
     {
         if (model.State.IsClosing) return;
-        if (model.State.IsInTray)
-        {
-            ShowFromTray();
-            return;
-        }
-        if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, 9); // SW_RESTORE
-        window.Activate();
+        window.Reveal();
     }
 
-    private void ShowFromTray()
-    {
-        model.State.IsInTray = false;
-        tray.Hide();
-        // A sign-in window starts genuinely minimized. Restore it only in response
-        // to this explicit user action, then activate its WinUI content.
-        if (Native.IsIconic(hwnd) && window.AppWindow.Presenter is OverlappedPresenter presenter)
-            presenter.Restore(false);
-        window.Activate();
-        if (capabilityCheckDeferred) CheckCapabilities();
-        Log.Information("Main window restored from tray");
-    }
-    internal void RequestMemoryShutdown() => ExitApp();
+    private async void ExitApp() => await QuitAsync();
 
-    private async void ExitApp()
+    internal async Task QuitAsync()
     {
-        if (closeDialog.RequestQuitIfOpen() || closeFailureOpen || closeSequence.IsPending) return;
+        if (closeFailureOpen || closeSequence.IsPending) return;
         try
         {
             while (!await closeSequence.TryCloseAsync())
@@ -584,6 +495,7 @@ internal sealed partial class StudioController : IDisposable
                 ContentDialogResult result;
                 try
                 {
+                    ActivateExistingInstance();
                     result = await new ContentDialog
                     {
                         Title = "Settings could not be saved",
@@ -606,50 +518,6 @@ internal sealed partial class StudioController : IDisposable
     }
 
 #if DEBUG
-    internal async void CheckHiddenStartup(bool launcher)
-    {
-        try
-        {
-            if (launcher)
-            {
-                if (!capabilityCheckDeferred || model.State.EffectEnabled)
-                    throw new InvalidOperationException("Hidden launcher startup must wait for its first enable command.");
-                SetTrayEffect(true);
-                if (capabilityCheckDeferred)
-                    throw new InvalidOperationException("Launcher enable did not check the selected GPU.");
-            }
-            for (int i = 0; i < 80 && !model.State.IsCaptureValid; i++) await Task.Delay(50);
-            if (!model.State.IsInTray || !tray.IsVisible || Native.IsWindowVisible(hwnd) || !Native.IsIconic(hwnd))
-                throw new InvalidOperationException("Startup did not keep Studio minimized and hidden in the notification area.");
-            if (!model.State.IsScreenEffectActive || !model.State.IsCaptureValid)
-                throw new InvalidOperationException("Startup did not present the screen effect: " + model.State.StatusMessage);
-            Console.WriteLine("PASS startup keeps Studio hidden while the screen effect runs");
-            ShowFromTray();
-            for (int i = 0; i < 80 && !surface.IsLoaded; i++) await Task.Delay(50);
-            if (model.State.IsInTray || !Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd) || !surface.IsLoaded)
-                throw new InvalidOperationException("Studio could not be restored from its first hidden startup.");
-            var loadedWorkProcessed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                () => loadedWorkProcessed.TrySetResult(true)))
-                throw new InvalidOperationException("The dispatcher could not finish the startup restore check.");
-            await loadedWorkProcessed.Task;
-            if (generation != 1)
-                throw new InvalidOperationException($"Startup restore initiated another capture attempt (generation {generation}).");
-            Console.WriteLine("PASS Studio restores with its XAML content loaded without another capture attempt");
-            if (launcher)
-            {
-                if (string.IsNullOrWhiteSpace(model.State.GpuName) || !model.State.CanApply)
-                    throw new InvalidOperationException("Restored Studio has no diagnostics for the active GPU.");
-                SetTrayEffect(false);
-                if (model.State.EffectEnabled || model.State.IsScreenEffectActive)
-                    throw new InvalidOperationException("Launcher disable did not release the screen effect.");
-                Console.WriteLine("PASS launcher enable validates capture and restore preserves GPU diagnostics");
-            }
-        }
-        catch (Exception ex) { Environment.ExitCode = 1; Console.Error.WriteLine(ex); Log.Error(ex, "Hidden startup check failed"); }
-        finally { ExitApp(); }
-    }
-
     private async Task ExerciseOverlayAsync()
     {
         try
@@ -669,15 +537,10 @@ internal sealed partial class StudioController : IDisposable
                 Console.WriteLine($"PASS overlay cycle {i}; private={process.PrivateMemorySize64 / 1048576} MiB; phase={model.State.OverlayPhase}");
             }
             Log.Information("Overlay cycle checks passed");
-            MinimizeToTray();
-            await Task.Delay(300);
-            if (!model.State.IsInTray || !tray.IsVisible || Native.IsWindowVisible(hwnd))
-                throw new InvalidOperationException("Tray minimization did not hide the main window");
-            ShowFromTray();
-            await Task.Delay(500);
-            if (model.State.IsInTray || tray.IsVisible || !Native.IsWindowVisible(hwnd))
-                throw new InvalidOperationException("Tray restore did not restore the main window");
-            Console.WriteLine("PASS native tray minimize/restore and screen control");
+            window.AppWindow.Hide();
+            if (window.AppWindow.IsVisible) throw new InvalidOperationException("The panel did not hide.");
+            ActivateExistingInstance();
+            if (!window.AppWindow.IsVisible) throw new InvalidOperationException("The panel did not reopen.");
         }
         catch (Exception ex) { Environment.ExitCode = 1; Console.Error.WriteLine(ex); Log.Error(ex, "Overlay cycle checks failed"); }
         finally { ExitApp(); }
@@ -729,8 +592,8 @@ internal sealed partial class StudioController : IDisposable
         emergencyShortcut.Dispose();
         gpuJokeTimer.Stop();
         gpuJokeTimer.Tick -= ShowGpuJoke;
-        tray.Dispose(); startup.Dispose();
         model.Settings.PropertyChanged -= SettingsChanged;
+        SuiteSettings.RecoveryChanged -= RecoverySettingsChanged;
         performanceTimer.Stop();
         performanceTimer.Tick -= PerformanceTick;
         recovery.Dispose();

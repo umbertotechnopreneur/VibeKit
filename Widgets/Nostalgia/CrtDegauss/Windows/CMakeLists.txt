@@ -28,7 +28,7 @@ add_custom_command(OUTPUT ${bank_files}
 add_custom_target(DegaussSounds DEPENDS ${bank_files})
 add_dependencies(CrtDegauss DegaussSounds)
 
-set_target_properties(CrtDegauss PROPERTIES OUTPUT_NAME "WidgetEngine")
+set_target_properties(CrtDegauss PROPERTIES OUTPUT_NAME "CrtDegaussEngine")
 install(TARGETS CrtDegauss RUNTIME DESTINATION .)
 install(FILES ../../Shared/Native/Shaders/Degauss.hlsl DESTINATION Shaders)
 install(FILES ../LICENSE ../Shared/degauss.wav DESTINATION .)

@@ -122,99 +122,38 @@ def wix_source(payload, output, *, name, version, namespace, executable, registr
     return count
 
 
-def detect_product(package, namespace, property_name):
-    """Detect another package that owns the same installation paths."""
-    upgrade = child(package, "Upgrade", Id=str(namespace))
-    child(upgrade, "UpgradeVersion", Minimum="0.0.0", IncludeMinimum="yes",
-          OnlyDetect="yes", Property=property_name)
-
-
-def product_options(family, product, entry, executable):
-    name = entry["name"]
-    icon = family / product / entry["icon"]
-    if not icon.is_file():
-        raise FileNotFoundError(f"Missing icon for {name}: {icon}")
-    return dict(name=name, namespace=uuid.UUID(entry["upgrade_code"]), executable=executable,
-                registry=fr"Software\VibeWare\{product}\Installer",
-                app_id=f"biz.umbertogiacobbi.{product}", icon=icon,
-                remove_user_startup=entry["remove_user_startup"])
-
-
 def main():
     repository = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(repository / "scripts" / "packaging"))
-    from vibeware_msi import add_installer_ui, read_runtime
+    from vibeware_msi import add_installer_ui
 
     family = repository / "Widgets/Nostalgia"
-    catalog = json.loads((family / "build/windows-products.json").read_text(encoding="utf-8"))
     suite = json.loads((family / "build/suite.json").read_text(encoding="utf-8"))
-    suite_code = uuid.UUID(suite["windows_upgrade_code"])
     parser = argparse.ArgumentParser()
-    parser.add_argument("widget", choices=[*catalog, "Nostalgia"])
+    parser.add_argument("widget", choices=["Nostalgia"])
     parser.add_argument("version")
-    parser.add_argument("executable")
+    parser.add_argument("executable", choices=["Nostalgia.exe"])
     parser.add_argument("payload", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("WiX output already exists")
+    if args.version != suite["windows_version"]:
+        parser.error("The suite version must match suite.json")
 
-    product = args.widget
+    package_id = uuid.UUID(suite["windows_upgrade_code"])
+    icon = family / "Launcher/Assets/Nostalgia.ico"
+    root, package, programs, menu = new_package(
+        "Nostalgia", args.version, package_id, 22000, "64-bit Windows 11 or newer is required.",
+        "Five VibeWare desktop effects managed by Nostalgia.")
     payload = args.payload.resolve()
-    home = "https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/Nostalgia"
-    requirement = "64-bit Windows 11 or newer is required."
-    if product != "Nostalgia":
-        entry = catalog[product]
-        options = product_options(family, product, entry, args.executable)
-        root, package, programs, menu = new_package(
-            entry["name"], args.version, options["namespace"], 22000, requirement, entry["description"])
-        count = add_product(package, programs, menu, payload, **options)
-        child(package, "Property", Id="ARPPRODUCTICON", Value="AppIcon")
-        if entry.get("include_in_suite", True):
-            detect_product(package, suite_code, "NOSTALGIA_SUITE_INSTALLED")
-            child(package, "Launch", Condition="Installed OR NOT NOSTALGIA_SUITE_INSTALLED",
-                  Message="Uninstall Nostalgia before installing individual effects.")
-        runtime, executable, icon = entry["runtime"], args.executable, options["icon"]
-        home += "/" + product
-    else:
-        if args.version != suite["windows_version"]:
-            parser.error("The suite version must match suite.json")
-        executables = json.loads(Path(args.executable).read_text(encoding="utf-8"))
-        root, package, programs, menu = new_package(
-            "Nostalgia", args.version, suite_code, 22000, requirement, "Four VibeWare desktop effects.")
-        launcher = executables["Launcher"]
-        launcher_payload = payload / "Launcher"
-        icon = family / "Launcher/Assets/Nostalgia.ico"
-        count = add_product(package, programs, menu, launcher_payload, name="Nostalgia",
-                            namespace=suite_code, executable=launcher, registry=r"Software\VibeWare\Nostalgia\Installer",
-                            app_id="biz.umbertogiacobbi.Nostalgia", icon=icon, remove_user_startup=True,
-                            prefix="Launcher_")
-        detected = []
-        launcher_runtime = read_runtime(launcher_payload, launcher, "x64", "core")
-        requirements = [("core", tuple(map(int, launcher_runtime.split("."))), "Launcher", {"executable": launcher})]
-        for widget, entry in catalog.items():
-            if not entry.get("include_in_suite", True):
-                continue
-            options = product_options(family, widget, entry, executables[widget])
-            count += add_product(package, programs, menu, payload / widget, prefix=widget + "_", **options)
-            property_name = "NOSTALGIA_SINGLE_" + widget.upper()
-            detect_product(package, options["namespace"], property_name)
-            detected.append("NOT " + property_name)
-            runtime = entry["runtime"]
-            version = read_runtime(payload / widget, options["executable"], "x64", runtime)
-            requirements.append((runtime, tuple(map(int, version.split("."))), widget, options))
-        child(package, "Launch", Condition="Installed OR (" + " AND ".join(detected) + ")",
-              Message="Uninstall the individual Nostalgia effects before installing the suite.")
-        # The Windows Desktop Runtime distribution also installs its matching core runtime.
-        runtime, version, runtime_widget, options = max(requirements, key=lambda item: (item[0] == "desktop", item[1]))
-        if any(other_version > version for _, other_version, _, _ in requirements):
-            raise ValueError("The suite runtime does not satisfy every included application.")
-        payload = payload / runtime_widget
-        executable = options["executable"]
-        child(package, "Property", Id="ARPPRODUCTICON", Value="Launcher_AppIcon")
-
-    add_installer_ui(root, payload=payload, executable=executable, output=args.output,
-                     home_url=home, logo=icon, runtime_type=runtime, show_completion=True)
+    count = add_product(package, programs, menu, payload, name="Nostalgia",
+                        namespace=package_id, executable=args.executable, registry=r"Software\VibeWare\Nostalgia\Installer",
+                        app_id="biz.umbertogiacobbi.Nostalgia", icon=icon, remove_user_startup=True)
+    child(package, "Property", Id="ARPPRODUCTICON", Value="AppIcon")
+    add_installer_ui(root, payload=payload, executable=args.executable, output=args.output,
+                     home_url="https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/Nostalgia",
+                     logo=icon, runtime_type="desktop", show_completion=True)
     ET.indent(root)
     ET.ElementTree(root).write(args.output, encoding="utf-8", xml_declaration=True)
     print(f"Files in installer: {count}")

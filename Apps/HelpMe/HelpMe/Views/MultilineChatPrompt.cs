@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -32,11 +32,14 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
     #region Fields
 
-    private int _paintedRows;
+    private IReadOnlyList<string> _paintedRows = [];
+    private IReadOnlyList<string> _header = [];
+    private IReadOnlyList<string> _footer = [];
     private (int Width, int Height) _paintedSize;
     private bool _isHomeRequest;
     private string _label = string.Empty;
     private ShellRuntimeStatus? _status;
+    private IDisposable? _dock;
 
     #endregion
 
@@ -54,10 +57,11 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     /// <param name="showHint">Whether to show the full editing guide.</param>
     /// <param name="isHomeRequest">Whether this is a standalone script or diagnostic request.</param>
     /// <param name="initialCommand">An exact command draft for local review, outside conversation history.</param>
+    /// <param name="initialDraft">An editable chat message the user has chosen to stage.</param>
     /// <exception cref="ArgumentOutOfRangeException">The character limit is not positive.</exception>
     /// <exception cref="InvalidOperationException">The terminal does not support paste-aware input.</exception>
     internal string Read(string label, int maximumCharacters, ShellRuntimeStatus? status = null, bool showHint = true,
-        bool isHomeRequest = false, string? initialCommand = null)
+        bool isHomeRequest = false, string? initialCommand = null, string? initialDraft = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCharacters);
         using var pasteMode = new TerminalPasteScope(console);
@@ -68,8 +72,9 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         }
 
         var buffer = new ChatInputBuffer(maximumCharacters);
-        if (initialCommand is not null && !buffer.Insert(initialCommand))
-            throw new ArgumentException("The initial command exceeds the editor limit.", nameof(initialCommand));
+        if ((initialCommand ?? initialDraft) is { } seed && !buffer.Insert(seed))
+            throw new ArgumentException("The initial draft exceeds the editor limit.",
+                initialCommand is null ? nameof(initialDraft) : nameof(initialCommand));
         var reader = new TerminalInputReader(console.Input, maximumCharacters, win32Encoding: OperatingSystem.IsWindows());
 
         _isHomeRequest = isHomeRequest || initialCommand is not null;
@@ -84,7 +89,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             KeyPrefix("Enter"), KeyPrefix("Newline"), KeyPrefix("Arrows"), KeyPrefix("Escape"));
 
         console.MarkupLine($"  [{TerminalTheme.Muted}]{hint}[/]");
-        TerminalPromptDock.Align(console, reservedRows: ReservedRows());
+        _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
         console.Cursor.Hide();
 
         try
@@ -107,9 +112,10 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                     if (!_isHomeRequest && TerminalHistoryView.IsShortcut(key) && FullscreenViewport.CanUse(console))
                     {
                         EraseDraft();
+                        _dock?.Dispose();
                         TerminalHistoryView.Show(console, text, key, reader);
                         console.Cursor.Hide();
-                        TerminalPromptDock.Align(console, reservedRows: ReservedRows());
+                        _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
                         continue;
                     }
 
@@ -119,10 +125,12 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                         {
                             if (!_isHomeRequest) continue;
                             EraseDraft();
+                            _dock?.Dispose();
                             return string.Empty;
                         }
 
                         EraseDraft();
+                        _dock?.Dispose();
                         if (initialCommand is not null) return buffer.Text;
                         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
                         ConversationText.Write(console, new Text(TerminalText.VisibleControls(buffer.Text), Style.Parse(TerminalTheme.Primary)));
@@ -141,7 +149,9 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         }
         finally
         {
-            if (initialCommand is not null && _paintedRows > 0) EraseDraft();
+            EraseDraft();
+            _dock?.Dispose();
+            _dock = null;
             console.Cursor.Show();
             _label = string.Empty;
             _status = null;
@@ -164,41 +174,36 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     {
         var size = (console.Profile.Width, console.Profile.Height);
 
-        if (_paintedRows > 0 && _paintedSize == size)
-        {
-            EraseDraft();
-        }
-        else if (_paintedRows > 0)
+        if (_paintedRows.Count > 0 && _paintedSize != size)
         {
             console.WriteLine();
-            _paintedRows = 0;
-            TerminalPromptDock.Align(console, reservedRows: ReservedRows());
+            _paintedRows = [];
+            _dock?.Dispose();
+            _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
         }
 
-        var width = Math.Max(1, size.Width - 1 - TerminalSession.For(console).ChatIndent);
-        var bar = new TerminalPromptBar(text, _status,
-            showBorders: size.Height >= 8, showStatus: size.Height >= 4,
-            session: TerminalSession.For(console));
-        var header = bar.Header(width).ToList();
-
-        if (NavigationHint(width) is { } navigation) header.Add(navigation);
-
-        var footer = bar.Footer(width, console.Profile.Capabilities.Unicode);
-
-        foreach (var row in header)
+        var session = TerminalSession.For(console);
+        var width = Math.Max(1, size.Width - 1 - session.ChatIndent);
+        if (_paintedRows.Count == 0)
         {
-            WriteRow(row);
+            var bar = new TerminalPromptBar(text, _status,
+                showBorders: size.Height >= 8, showStatus: size.Height >= 4, session: session);
+            var header = bar.Header(width).ToList();
+            if (NavigationHint(width) is { } navigation) header.Add(navigation);
+            _header = header;
+            _footer = bar.Footer(width, console.Profile.Capabilities.Unicode);
         }
 
         var lines = buffer.Text.Split('\n');
         var nearLimit = (long)buffer.Text.Length * 5 >= (long)maximumCharacters * 4;
         var showStatus = size.Height > 1 && (lines.Length > 1 || nearLimit || error is not null);
         var inputRows = Math.Min(lines.Length,
-            Math.Clamp(size.Height - header.Count - footer.Count - (showStatus ? 1 : 0) - 1, 1, 6));
-        var rowCount = inputRows + (showStatus ? 1 : 0);
+            Math.Clamp(size.Height - _header.Count - _footer.Count - (showStatus ? 1 : 0) - 1, 1, 6));
         var current = buffer.Text.AsSpan(0, buffer.Cursor).Count('\n');
         var lineStart = buffer.Cursor == 0 ? 0 : buffer.Text.LastIndexOf('\n', buffer.Cursor - 1) + 1;
         var first = Math.Clamp(current - inputRows / 2, 0, Math.Max(0, lines.Length - inputRows));
+        var rows = new List<string>(_header.Count + inputRows + _footer.Count + 1);
+        rows.AddRange(_header);
 
         for (var offset = 0; offset < inputRows; offset++)
         {
@@ -210,7 +215,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             var prefixWidth = active ? new Segment(prompt + " ").CellCount() : 2;
             var markup = prefix + FormatLine(line, active ? buffer.Cursor - lineStart : null, Math.Max(1, width - prefixWidth));
 
-            WriteRow(width > prefixWidth ? markup : FormatLine(line, null, width));
+            rows.Add(width > prefixWidth ? markup : FormatLine(line, null, width));
         }
 
         if (showStatus)
@@ -220,15 +225,12 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                 : text.Text("Chat.InputLine", current + 1, lines.Length));
             var statusColor = error is not null ? TerminalTheme.Error : nearLimit ? TerminalTheme.Warning : TerminalTheme.Muted;
 
-            WriteRow($"[{statusColor}]{Markup.Escape(Clip(status, width))}[/]");
+            rows.Add($"[{statusColor}]{Markup.Escape(Clip(status, width))}[/]");
         }
 
-        foreach (var row in footer)
-        {
-            WriteRow(row);
-        }
-
-        _paintedRows = header.Count + rowCount + footer.Count;
+        rows.AddRange(_footer);
+        UpdateRows(rows, new string(' ', session.ChatIndent));
+        _paintedRows = rows;
         _paintedSize = size;
     }
 
@@ -257,46 +259,69 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         return $"[{TerminalTheme.Muted}]{Markup.Escape(TerminalText.Clip(label, width))}[/]";
     }
 
-    /// <summary>Clears one owned row before writing its already width-bounded contents.</summary>
-    /// <param name="markup">The styled contents of the input row.</param>
-    private void WriteRow(string markup)
+    /// <summary>Replaces only changed rows at stable geometry and restores the cursor below the prompt.</summary>
+    private void UpdateRows(IReadOnlyList<string> rows, string indent)
     {
-        console.WriteAnsi(writer => writer.EraseInLine(2));
-        console.MarkupLine(new string(' ', TerminalSession.For(console).ChatIndent) + markup);
+        if (_paintedRows.Count != rows.Count)
+        {
+            EraseDraft();
+            foreach (var row in rows) console.MarkupLine(indent + row);
+            return;
+        }
+
+        for (var row = 0; row < rows.Count; row++)
+        {
+            if (string.Equals(rows[row], _paintedRows[row], StringComparison.Ordinal)) continue;
+
+            var distance = rows.Count - row;
+            console.WriteAnsi(writer =>
+            {
+                writer.CursorUp(distance);
+                writer.Write("\r");
+            });
+            console.Markup(indent + rows[row]);
+            console.WriteAnsi(writer =>
+            {
+                writer.EraseInLine(0);
+                writer.Write("\r");
+                writer.CursorDown(distance);
+            });
+        }
     }
 
     /// <summary>Removes the editing viewport before printing the accepted text into normal terminal history.</summary>
     private void EraseDraft()
     {
+        var count = _paintedRows.Count;
+        if (count == 0) return;
+        _paintedRows = [];
         if (_paintedSize != (console.Profile.Width, console.Profile.Height))
         {
             console.WriteLine();
-            _paintedRows = 0;
 
             return;
         }
 
         console.WriteAnsi(writer =>
         {
-            writer.CursorUp(_paintedRows);
+            writer.CursorUp(count);
             writer.Write("\r");
 
-            for (var row = 0; row < _paintedRows; row++)
+            for (var row = 0; row < count; row++)
             {
                 writer.EraseInLine(2);
 
-                if (row + 1 < _paintedRows)
+                if (row + 1 < count)
                 {
                     writer.CursorDown(1);
                 }
             }
 
-            if (_paintedRows > 1)
+            if (count > 1)
             {
-                writer.CursorUp(_paintedRows - 1);
+                writer.CursorUp(count - 1);
             }
         });
-        _paintedRows = 0;
     }
 
     /// <summary>Clips a logical line around its caret without splitting Unicode characters or writing terminal controls.</summary>
@@ -315,12 +340,14 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         var first = 0;
         var beforeCursor = cursor < 0 ? 0 : elements.Take(cursor).Sum(CellWidth);
 
-        while (first < cursor && beforeCursor > Math.Max(0, width / 2 - 1))
+        var caretWidth = cursor >= 0 ? CellWidth(elements[cursor]) : 0;
+        var roomBeforeCaret = width - caretWidth - (cursor < elements.Count - 1 ? 1 : 0);
+        while (first < cursor && beforeCursor > Math.Max(0, roomBeforeCaret - (first > 0 && width > 1 ? 1 : 0)))
         {
             beforeCursor -= CellWidth(elements[first++]);
         }
 
-        var result = new StringBuilder();
+        var result = new StringBuilder().Append($"[{TerminalTheme.Primary}]");
         var used = 0;
 
         if (first > 0 && width > 1)
@@ -344,15 +371,14 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                 break;
             }
 
-            var style = index == cursor
-                ? $"{TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}"
-                : TerminalTheme.Primary;
-
-            result.Append($"[{style}]{Markup.Escape(element)}[/]");
+            if (index == cursor)
+                result.Append($"[{TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}]{Markup.Escape(element)}[/]");
+            else
+                result.Append(Markup.Escape(element));
             used += cells;
         }
 
-        return result.ToString();
+        return result.Append("[/]").ToString();
     }
 
     /// <summary>Measures printable text in terminal cells for safe input-area redraws.</summary>

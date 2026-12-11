@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -172,9 +172,9 @@ public sealed class AiConversationWorkflowTests
         }
     }
 
-    /// <summary>Runs each direct suggestion through the shared gate and sends its output back before completing with one summary.</summary>
+    /// <summary>Offers follow-up commands for explicit selection after the first direct command.</summary>
     [Fact]
-    public async Task RunQueryAsync_Direct_AnalyzesEachResultWithoutExecutionMenus()
+    public async Task RunQueryAsync_Direct_RequiresSelectionForFollowUpCommands()
     {
         using var fixture = new RegressionFixture();
         await fixture.Database.InitializeAsync(default);
@@ -188,11 +188,19 @@ public sealed class AiConversationWorkflowTests
         });
         using var http = new HttpClient(handler);
         var commands = new List<string>();
+        var selections = new List<string>();
         var snapshots = new List<ShellRuntimeStatus>();
         var answers = new List<string>();
         var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http), () => "/exit", snapshots,
             displayAnswer: answers.Add,
-            continueQuery: true, authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
+            continueQuery: true,
+            selectCommand: suggestions =>
+            {
+                var suggested = Assert.Single(suggestions);
+                selections.Add(suggested.Command);
+                return new CommandSuggestionDecision(CommandSuggestionAction.SelectCommand, suggested);
+            },
+            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((method, args) =>
             {
                 Assert.Equal("RunAsync", method.Name);
                 Assert.Equal(CommandExecutionMode.Direct, args[4]);
@@ -208,6 +216,7 @@ public sealed class AiConversationWorkflowTests
         await workflow.RunQueryAsync("Inspect this folder", AppSettings.Default, false, default,
             executionMode: CommandExecutionMode.Direct);
         Assert.Equal(new[] { "Get-Location", "Get-ChildItem" }, commands);
+        Assert.Equal(new[] { "Get-ChildItem" }, selections);
         Assert.Equal(3, answers.Count);
         Assert.Equal(4, handler.RequestBodies.Count);
         Assert.Single(snapshots);
@@ -801,7 +810,8 @@ public sealed class AiConversationWorkflowTests
         bool continueQuery = false,
         Func<string, string>? editCommand = null,
         Action<IReadOnlyList<CommandExecutionResult>, int?>? displayResults = null,
-        Action<string, string?>? displayGoal = null)
+        Action<string, string?>? displayGoal = null,
+        Func<IReadOnlyList<SuggestedCommand>, CommandSuggestionDecision>? selectCommand = null)
     {
         var conversationMemory = new ConversationMemoryService();
         var prompts = new YamlPromptCatalogService(fixture.Paths, NullLogger<YamlPromptCatalogService>.Instance);
@@ -840,7 +850,8 @@ public sealed class AiConversationWorkflowTests
         var commandSuggestions = TestProxy.Create<ICommandSuggestionView>((method, args) => method.Name switch
         {
             "get_IsInteractive" => continueQuery,
-            "Select" => new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null),
+            "Select" => selectCommand?.Invoke((IReadOnlyList<SuggestedCommand>)args[0]!)
+                ?? new CommandSuggestionDecision(CommandSuggestionAction.DoNotExecute, null),
             _ => throw new NotSupportedException(method.Name)
         });
         var costsView = TestProxy.Create<ICostsView>((method, _) => throw new NotSupportedException(method.Name));

@@ -248,7 +248,8 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
         selectedAssistantName = PreferredNamePolicy.Normalize(selectedAssistantName, redactor);
         if (selectedAssistantName.Length == 0) selectedAssistantName = assistantName;
 
-        var enabled = await YesNoAsync(2, "Memory", Details(Copy("MemoryHelp"), Copy("HistoryNotice", TerminalTheme.Muted)),
+        var enabled = await YesNoAsync(2, "Memory", Details(Copy("MemoryHelp"), new Text(" "),
+            Copy("HistoryNotice", TerminalTheme.Muted)),
             "EnableMemory", overview.Settings.Enabled, ct).ConfigureAwait(false);
         var capture = enabled && await YesNoAsync(2, "Memory", Copy("RecordingHelp"),
             "EnableRecording", false, ct).ConfigureAwait(false);
@@ -317,6 +318,8 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
     {
         var painter = _painter ?? throw new InvalidOperationException("The setup overlay is closed.");
         var header = new List<IRenderable> { Progress(phase, painter.ContentWidth) };
+        if (painter.ContentHeight >= 16)
+            header.Add(new Text(" "));
         if (question is not null)
             header.Add(Copy(question, TerminalTheme.Accent));
         if (phase >= 2)

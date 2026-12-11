@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -158,13 +158,13 @@ internal static partial class UiTextCatalog
         entries.Add("Command.EditPopupLine", new(
             "Line {0} of {1}", "Riga {0} di {1}", "Ligne {0} sur {1}",
             "Zeile {0} von {1}", "Línea {0} de {1}", "Dòng {0} trên {1}"));
-        entries.Add("Command.ReviewingRevision", new(
-            "Checking the revised command…",
-            "Verifico il comando aggiornato…",
-            "Vérification de la commande modifiée…",
-            "Geänderter Befehl wird geprüft…",
-            "Revisando el comando modificado…",
-            "Đang kiểm tra lệnh đã sửa…"));
+        entries.Add("Command.Reviewing", new(
+            "Checking command…",
+            "Verifico il comando…",
+            "Vérification de la commande…",
+            "Befehl wird geprüft…",
+            "Revisando el comando…",
+            "Đang kiểm tra lệnh…"));
         entries.Add("Command.Authorize", new(
             English: "Run this command?",
             Italian: "Eseguo questo comando?",
@@ -179,6 +179,16 @@ internal static partial class UiTextCatalog
             German: "{0}–{1} von {2} · Bild↑/Bild↓ blättern",
             Spanish: "{0}–{1} de {2} · RePág/AvPág desplaza",
             Vietnamese: "{0}–{1} trên {2} · PgUp/PgDn cuộn"));
+        entries.Add("Command.ReviewBack", new(
+            "Enter/Esc {0}", "Invio/Esc {0}", "Entrée/Échap {0}",
+            "Enter/Esc {0}", "Intro/Esc {0}", "Enter/Esc {0}"));
+        entries.Add("Command.ReviewKeysCompact", new(
+            "↑/↓ {0}/{1} · Enter confirm · Esc cancel", "↑/↓ {0}/{1} · Invio conferma · Esc annulla",
+            "↑/↓ {0}/{1} · Entrée valider · Échap annuler", "↑/↓ {0}/{1} · Enter bestätigen · Esc zurück",
+            "↑/↓ {0}/{1} · Intro confirmar · Esc cancelar", "↑/↓ {0}/{1} · Enter xác nhận · Esc hủy"));
+        entries.Add("Command.ReviewScrollKeys", new(
+            "PgUp/PgDn scroll", "PgSu/PgGiù scorri", "PgUp/PgDn défiler",
+            "Bild↑/Bild↓ blättern", "RePág/AvPág desplazar", "PgUp/PgDn cuộn"));
         entries.Add("Command.Accepted", new(
             English: "Command accepted: {0}",
             Italian: "Comando accettato: {0}",
@@ -200,6 +210,9 @@ internal static partial class UiTextCatalog
             German: "Befehl in die Zwischenablage kopieren und beenden",
             Spanish: "Copiar el comando al portapapeles y salir",
             Vietnamese: "Sao chép lệnh vào bảng nhớ tạm và thoát"));
+        entries.Add("Command.InsertDraft", new(
+            "Put in the prompt without running", "Metti nel prompt senza eseguire", "Placer dans l’invite sans exécuter",
+            "Ohne Ausführung in die Eingabe übernehmen", "Poner en el prompt sin ejecutar", "Đưa vào ô nhập mà không chạy"));
         entries.Add("Command.PopupCopy", new(
             English: "Copy",
             Italian: "Copia",
@@ -510,6 +523,8 @@ internal static partial class UiTextCatalog
             German: "Geben Sie eine Zahl von 0 bis {0} ein und drücken Sie die Eingabetaste.",
             Spanish: "Escribe un número del 0 al {0} y pulsa Intro.",
             Vietnamese: "Nhập một số từ 0 đến {0}, rồi nhấn Enter."));
+        entries.Add("CommandMenu.RunLabel", new(
+            "Run · {0}", "Esegui · {0}", "Exécuter · {0}", "Ausführen · {0}", "Ejecutar · {0}", "Chạy · {0}"));
         entries.Add("CommandMenu.Title", new(
             English: "Suggested next step",
             Italian: "Prossimo passo suggerito",

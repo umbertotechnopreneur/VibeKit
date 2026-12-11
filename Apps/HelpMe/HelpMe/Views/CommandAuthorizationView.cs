@@ -71,6 +71,10 @@ internal interface ICommandPopupReview
     /// <summary>Restores the chat before a command exits, fails or needs its own terminal.</summary>
     void ClosePopup();
 
+    /// <summary>Shows pending review before starting the assessment and keeps the popup open for its result.</summary>
+    Task<CommandRiskAssessment> WaitForReviewAsync(string command,
+        Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken);
+
     /// <summary>Shows a read-only review when a popup can be displayed.</summary>
     bool ShowBlockedPreview(string reason, CancellationToken cancellationToken);
 }
@@ -265,6 +269,11 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     /// <summary>Restores the terminal buffer originally occupied by the active chat.</summary>
     void ICommandPopupReview.ClosePopup() => ClosePopup();
 
+    /// <summary>Shows progress over chat or calls the assessment directly in a flowing terminal.</summary>
+    Task<CommandRiskAssessment> ICommandPopupReview.WaitForReviewAsync(string command,
+        Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken) =>
+        CanShowPopup ? ReviewPopup.WaitForReviewAsync(command, assess, cancellationToken) : assess(cancellationToken);
+
     /// <summary>Lets the chat user read the reasons a direct command was refused without offering execution.</summary>
     bool ICommandPopupReview.ShowBlockedPreview(string reason, CancellationToken cancellationToken)
     {
@@ -296,7 +305,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     #region Implementation
 
     private bool CanShowPopup => _reviewPopup is not null || _decisionOverride is null && TerminalSession.For(_console) is
-        { ModeKey: "Terminal.Mode.Chat", HasPromptDock: true } && FullscreenViewport.CanUse(_console);
+    { ModeKey: "Terminal.Mode.Chat", HasPromptDock: true } && FullscreenViewport.CanUse(_console);
 
     private CommandReviewPopup ReviewPopup => _reviewPopup ??= new CommandReviewPopup(_console, _text);
 
@@ -332,7 +341,6 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             mode = CommandExecutionMode.Confirm;
             if (string.IsNullOrWhiteSpace(revision) || string.Equals(revision, command, StringComparison.Ordinal)) continue;
 
-            popup.ShowRevision(revision);
             return (choice, revision, mode);
         }
     }
@@ -346,8 +354,12 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             new Text($"{RiskIcon(assessment.Level)}{_text.Text("Command.Risk")}  {assessment.Score}/100 · {_text.Text($"Command.Risk.{assessment.Level}")}",
                 Style.Parse($"bold {RiskColor(assessment.Level)}")),
             new Text(" "),
-            new Text($"{_text.Text("Shell.PreviewLabel")}  {CommandShellResolver.Describe(assessment.Shell)}", Style.Parse(TerminalTheme.Primary)),
-            new Text($"{_text.Text("Chat.DirectoryLabel")}  {TerminalText.Safe(assessment.WorkingDirectory)}", Style.Parse(TerminalTheme.Muted)),
+            TerminalTheme.PairGrid(
+            [
+                TerminalTheme.CompactMetric(_text.Text("Shell.PreviewLabel"), CommandShellResolver.Describe(assessment.Shell),
+                    TerminalTheme.AccentSecondary),
+                TerminalTheme.CompactMetric(_text.Text("Chat.DirectoryLabel"), TerminalText.Safe(assessment.WorkingDirectory))
+            ], preferredPairs: 1, width: Math.Max(1, _console.Profile.Width - 6)),
             new Text(" "),
             new Text(_text.Text(assessment.UsedAi ? "Command.AiReview" : "Command.LocalReview"), Style.Parse($"bold {TerminalTheme.Accent}")),
             PoorMarkdownRenderer.CommandReviewContent(assessment.DescriptionMarkdown)
@@ -452,7 +464,8 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
         var succeeded = result.State == CommandRunState.Completed;
         var exitLabel = result.Cancelled ? _text.Text("Command.Interrupted")
             : result.TimedOut ? _text.Text("Command.Timeout") : result.ExitCode?.ToString() ?? _text.Text("Command.Timeout");
-        var summary = _text.Text("Command.Output") + " · " + _text.Text("Command.ExitCode") + ": " + exitLabel;
+        TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Tool, speaker: _text.Text("Command.Output"));
+        var summary = _text.Text("Command.ExitCode") + ": " + exitLabel;
         var details = new List<IRenderable>
         {
             new TerminalActivityRow(summary,
@@ -462,8 +475,9 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
 
         if (!result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardOutput))
         {
-            details.Add(new Text("STDOUT", Style.Parse(TerminalTheme.Muted)));
-            details.Add(new Text(TerminalText.Safe(result.StandardOutput), Style.Parse(TerminalTheme.Primary)));
+            details.Add(new Text(" "));
+            details.Add(new Text("STDOUT", Style.Parse($"bold {TerminalTheme.Info}")));
+            details.Add(new Text(TerminalText.Safe(result.StandardOutput).TrimEnd('\r', '\n'), Style.Parse(TerminalTheme.Primary)));
         }
 
         if (!result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardError))
@@ -471,8 +485,9 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             // Successful commands can also write progress and informational messages to stderr.
             var errorColor = succeeded ? TerminalTheme.Warning : TerminalTheme.Error;
 
+            details.Add(new Text(" "));
             details.Add(new Text("STDERR", Style.Parse($"bold {errorColor}")));
-            details.Add(new Text(TerminalText.Safe(result.StandardError), Style.Parse(TerminalTheme.Primary)));
+            details.Add(new Text(TerminalText.Safe(result.StandardError).TrimEnd('\r', '\n'), Style.Parse(TerminalTheme.Primary)));
         }
 
         if (string.IsNullOrWhiteSpace(result.StandardOutput) && string.IsNullOrWhiteSpace(result.StandardError))
@@ -485,9 +500,9 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             details.Add(new Text(_text.Text("Command.OutputTruncated"), Style.Parse(TerminalTheme.Warning)));
         }
 
-        _console.Write(new Rows(details));
-        _console.WriteLine();
+        ConversationText.Write(_console, new Rows(details));
         if (!succeeded && !result.Cancelled) WriteOutputIssueLink();
+        _console.WriteLine();
     }
 
     #endregion
@@ -498,11 +513,11 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     private void WriteOutputIssueLink()
     {
         const string issuesUrl = "https://github.com/umbertotechnopreneur/PromptMeUp/issues";
+        var indent = new string(' ', ConversationText.Column(_console).Indent);
 
         _console.WriteLine();
-        _console.MarkupLine($"[{TerminalTheme.Warning}]{TerminalTheme.IconPrefix(_shell.Options, "⚠️", "!")}{Markup.Escape(_text.Text("Command.ReportOutputProblem"))}[/]");
-        _console.MarkupLine($"  [{TerminalTheme.Info} link={issuesUrl}]{issuesUrl}[/]");
-        _console.WriteLine();
+        _console.MarkupLine($"{indent}[{TerminalTheme.Warning}]{TerminalTheme.IconPrefix(_shell.Options, "⚠️", "!")}{Markup.Escape(_text.Text("Command.ReportOutputProblem"))}[/]");
+        _console.MarkupLine($"{indent}[{TerminalTheme.Info} link={issuesUrl}]{issuesUrl}[/]");
     }
 
     /// <summary>Maps risk severity to the active theme while retaining separate labels and indicators.</summary>

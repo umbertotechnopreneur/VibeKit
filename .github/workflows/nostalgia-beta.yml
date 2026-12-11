@@ -64,8 +64,8 @@ jobs:
           shopt -s nullglob
           debs=(packages/*.deb)
           msis=(packages/*.msi)
-          if [[ ${#debs[@]} != 6 || ${#msis[@]} != 6 ]]; then
-            echo 'Expected six Debian packages and six Windows installers.' >&2
+          if [[ ${#debs[@]} != 1 || ${#msis[@]} != 1 ]]; then
+            echo 'Expected one Debian installer and one Windows installer.' >&2
             exit 1
           fi
           python3 - <<'PY'
@@ -81,12 +81,12 @@ jobs:
           PY
           version="${GITHUB_REF_NAME#nostalgia/v}"
           cat > notes.md <<'EOF'
-          Nostalgia bundles five independent desktop effects and their launcher. Choose the complete suite or download one effect below.
+          The Windows Nostalgia app hosts five desktop effects in one launcher. The Debian installer includes the launcher and four GNOME desktop effects.
 
-          **Each beta build expires 14 days after compilation.** The launcher and the effects stop at expiration and show where to download an update. Installing a newer beta uses that build's expiration date.
+          **Each beta build expires 14 days after compilation.** The app stops at expiration and shows where to download an update. Installing a newer beta uses that build's expiration date.
 
-          - **Windows 11 x64** uses an MSI. The suite and standalone Vignette require Microsoft .NET Desktop Runtime 10 x64. The other standalone effects require Microsoft .NET Runtime 10 x64. With a compatible runtime already installed you can use the MSI immediately. Otherwise, install the matching runtime separately from [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
-          - **Debian-based Linux** uses a .deb. The suite and Retro Sound target amd64. The suite and the four standalone GNOME extensions require GNOME Shell 50.
+          - **Windows 11 x64** uses an MSI. The suite requires Microsoft .NET Desktop Runtime 10 x64. With a compatible runtime already installed you can use the MSI immediately. Otherwise, install the matching runtime separately from [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+          - **Debian-based Linux** uses a .deb. The suite targets amd64. The suite requires GNOME Shell 50.
           EOF
           gh release create "$GITHUB_REF_NAME" "${debs[@]}" "${msis[@]}" \
             --verify-tag --prerelease --latest=false --title "Nostalgia $version" --notes-file notes.md

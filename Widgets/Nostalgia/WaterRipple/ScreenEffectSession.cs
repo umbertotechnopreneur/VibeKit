@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Serilog;
+using Tools.Widgets;
 
 namespace WaterRipple;
 
@@ -83,13 +84,13 @@ internal sealed class ScreenEffectSession : IDisposable
                 schedule.RefreshCapture();
             }
             frame.Prepare(settings, now);
-            schedule.Rendered(now, settings.AnimationFps);
+            schedule.Rendered(now, SuiteSettings.AnimationFps);
             if (settings.TargetIndex != targetIndex)
             {
                 targetIndex = settings.TargetIndex;
                 Native.RippleSetTarget(renderer, targetIndex);
             }
-            bool captureDue = !inspecting && schedule.CaptureDue(now, Math.Min(settings.AnimationFps, settings.CaptureFps));
+            bool captureDue = !inspecting && schedule.CaptureDue(now, Math.Min(SuiteSettings.AnimationFps, SuiteSettings.CaptureFps));
             float rasterizationScale = (float)(window.Surface.XamlRoot?.RasterizationScale ?? 1);
             var parameters = RenderParameters.From(settings, caps, rasterizationScale, captureEnabled: !inspecting, captureDue);
             int renderResult = Native.Render(renderer, parameters, frame.ShaderWaves, frame.Waves.Count);

@@ -16,13 +16,13 @@ Desktop effects should respect your computer. I review third-party dependencies 
 
 ## Use
 
-Ripple opens a control panel and starts click ripples on the current monitor when the GPU and capture service are available. The **Effect** tab selects a pipeline and edits the ripple and filter settings. Changes apply immediately to the running screen effect; there is no preview or Apply step. **Stop screen effect** pauses the effect, and **Enable screen effect** resumes it. Clicks pass through the overlay. **Ctrl+Alt+Esc** stops it; the optional **Ctrl+Alt+Shift+W** emergency shortcut closes Ripple.
+Enable Water Ripple from the Nostalgia launcher to start click ripples when the GPU and capture service are available. Open its panel from the row menu. The **Effect** tab selects a pipeline and edits the ripple and filter settings. Changes apply immediately to the running screen effect; there is no preview or Apply step. **Stop screen effect** pauses the effect, and **Enable screen effect** resumes it. Clicks pass through the overlay. **Ctrl+Alt+Esc** stops it; the optional **Ctrl+Alt+Shift+W** emergency shortcut closes Ripple.
 
 The **Pipelines** tab lists saved effect combinations with a summary and an actions menu. **New pipeline** saves the current settings under a name. Saved pipelines update automatically as you edit them. Built-in pipelines remain unchanged; use **Duplicate** to customize one, then rename or delete your copies. Editing a built-in directly switches to **Custom** until you save it as a new pipeline. **Import** and **Export** exchange JSON libraries with the Linux edition.
 
-Expandable sections retain **RGB refraction**, **Crest reflections**, **Multiple ripples**, and **Glass / liquid**, with independent enable switches, described filter presets and numeric controls. **Settings** contains capture/animation limits, Acrylic and **Start with Windows**. Enable **Start with Windows** to start the MSI edition in the notification area and apply click ripples at sign-in. The option is off by default and respects Windows Startup Apps settings.
+Expandable sections retain **RGB refraction**, **Crest reflections**, **Multiple ripples**, and **Glass / liquid**, with independent enable switches, described filter presets and numeric controls.
 
-Closing offers tray minimization, exit or cancel. Tray mode keeps an enabled effect running. The overlay stays hidden until capture and presentation are valid and hides before GPU resources are released. Only the screen overlay is excluded from capture to prevent feedback.
+Closing the panel keeps an enabled effect running in Nostalgia. The launcher controls startup, appearance and frame limits. The overlay stays hidden until capture and presentation are valid and hides before GPU resources are released. Only the screen overlay is excluded from capture to prevent feedback.
 
 > [!NOTE]
 > **Ripples on a Mac would need their own renderer**
@@ -57,7 +57,7 @@ Windows shows a notification if the screen effect stops unexpectedly and another
 
 Early Windows releases keep detailed local logs to help diagnose capture failures and crashes across different Windows builds and GPUs. The logs record WinUI startup checkpoints, GPU capabilities, capture dimensions and status, and failures with their Windows error codes.
 
-Serilog writes through a bounded background queue. Logs rotate weekly, keep up to four files, and are capped at 8 MiB per week. They are stored in `%LOCALAPPDATA%\VibeWare\WaterRipple\logs`. The local test MSIX stores them in `%LOCALAPPDATA%\Packages\VibeWare.WaterRipple_af9ft7172qtwj\LocalCache\Local\VibeWare\WaterRipple\logs`. Frames, screenshots and private window titles are not logged.
+Serilog writes through a bounded background queue. Logs rotate weekly, keep up to four files, and are capped at 8 MiB per week. They are stored in %LOCALAPPDATA%\VibeWare\Nostalgia\logs. Frames, screenshots and private window titles are not logged.
 
 When reporting an invisible effect or an unexpected exit, include the approximate time and the relevant log lines. Windows Event Viewer may record a crash even when the app exits before its last log entries can be written.
 
@@ -67,25 +67,7 @@ Requires .NET 10 SDK, Microsoft C++ build tools for the target architecture and 
 
 Before first use of a new external library or prebuilt binary, explicitly scan its archive and extracted dependencies with Microsoft Defender. Confirm the official source, version and clean scanner completion in that staging session; reuse the result for unchanged imports. Builds do not initiate scans. Retain no scan reports or build histories.
 
-Build with `dotnet build -p:Platform=x64`. Get the output directory with `dotnet msbuild -p:Platform=x64 -getProperty:TargetDir`. Launch `WaterRipple.exe` from that directory with its DLLs, assets and shaders for manifest-based WinRT activation.
-
-Debug checks: `--check-settings`, `--check-resource-guard`, `--check-logging` and `--exercise-overlay`. The overlay exercise checks three Apply/Stop cycles and tray release/restore, then exits. **Pause capture for screenshot** pauses capture for 20 seconds before making the overlay capturable, then restores capture exclusion before resuming.
-
-## Windows installer
-
-Use PowerShell, Python 3 and WiX 5.0.2 to build the signed local per-user x64 MSI.
-
-```powershell
-..\build\Build-Windows.ps1 -Widget WaterRipple -WixPath <path-to-wix.exe-or-wix.dll>
-```
-
-The installer is under `../artifacts/packages/local/windows/x64/WaterRipple/`. It adds Water Ripple to Start, uses the installed .NET runtime and includes the WinUI libraries, native renderer and compiled shaders.
-Use `msiexec /i <path-to-msi> /quiet /norestart` for automation.
-
-Preferences stay in LocalAppData on MSI uninstall. To retain settings from an
-older MSIX, copy its redirected LocalCache data before removing that package.
-Open the MSI edition from Start or enable **Start with Windows** in the app. Windows shows its standard capture border.
-
+Build and launch Water Ripple through the [Nostalgia Windows suite](../README.md#windows). It includes the native renderer and compiled shaders.
 
 ## Branding
 

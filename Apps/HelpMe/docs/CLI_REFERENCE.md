@@ -442,8 +442,7 @@ Choose **Explain command** or press **?** during the countdown to read what the 
 
 Choose **Use my terminal** or press **T** to run a reviewed command yourself. HelpMe also recognizes common editors, interactive Git commands and terminal-prompt errors. It offers to copy the command and shows the shell and folder. Enter credentials in that terminal. Return to the chat and ask for a verification command. HelpMe only observes commands run through its own execution gate.
 
-A single command proposal goes straight to review. If the AI offers multiple
-alternatives, choose one first; there is no extra execution confirmation afterward.
+In direct mode, a single command goes to review and the countdown. When there is a menu, pick a command to open its preview, copy it, or put it in the chat prompt as an editable `/run` draft. Inserting it does not run the command. Submitting the draft starts the normal review.
 When the answer needs clarification or has no command, type your reply directly. A chain stops after eight executed commands and returns
 to chat so you can review the result before sending another request.
 

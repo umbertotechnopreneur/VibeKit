@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -24,7 +24,7 @@ internal sealed class FirstRunOverlayPainter(IAnsiConsole console, ILocalization
 {
     private readonly TerminalOverlayPainter _overlay = new(console, frame => HomeView.CreateBackdrop(text, shell.Options, frame),
         maxWidth: 86, maxHeight: 22, topInset: HeaderHeight,
-        bottomInset: frame => frame.Height >= 28 ? FullscreenFooter.Height() : 4,
+        bottomInset: _ => FullscreenFooter.SingleLineHeight,
         backdropVersion: () => text.Language);
 
     internal int ContentHeight => _overlay.ContentHeight;

@@ -260,6 +260,17 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
             var withDivider = height >= 6;
             var available = Math.Max(1, height - actions.Count - (withDivider ? 1 : 0));
             var detailLines = Segment.SplitLines(details.Render(options, maxWidth)).ToArray();
+            if (detailLines.Length + controls.Count > available)
+            {
+                detailLines = detailLines.Where(line => line.Any(segment => !string.IsNullOrWhiteSpace(segment.Text))).ToArray();
+            }
+
+            var spare = available - detailLines.Length - controls.Count;
+            var spaceBeforeControls = detailLines.Length > 0 && spare > 0 ? 1 : 0;
+            var spaceBeforeActions = withDivider && spare > spaceBeforeControls ? 1 : 0;
+            var spaceBeforeDetails = detailLines.Length > 0 && spare > spaceBeforeControls + spaceBeforeActions ? 1 : 0;
+            available -= spaceBeforeDetails + spaceBeforeControls + spaceBeforeActions;
+
             var controlReserve = Math.Min(minimumControls, Math.Max(1, available - 1));
             var detailsCapacity = Math.Max(0, available - controlReserve);
             var describeOverflow = detailsCapacity > 1 && detailLines.Length > detailsCapacity;
@@ -276,7 +287,10 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
 
             var shownControls = Math.Min(controls.Count, available - rows.Count);
             var firstControl = Math.Clamp(cursor - shownControls / 2, 0, Math.Max(0, controls.Count - shownControls));
+            if (spaceBeforeDetails > 0) rows.Insert(0, [new Segment(" ")]);
+            if (spaceBeforeControls > 0) rows.Add([new Segment(" ")]);
             rows.AddRange(controls.Skip(firstControl).Take(shownControls).Select(row => row.Render(options, maxWidth)));
+            if (spaceBeforeActions > 0) rows.Add([new Segment(" ")]);
             if (withDivider) rows.Add(new ThemeSeparator().Render(options, maxWidth));
             rows.AddRange(actions.Select(action => action.Render(options, maxWidth)));
 

@@ -36,14 +36,21 @@ internal static class ConversationText
 
     #region Methods
 
+    /// <summary>Fits the waterfall column and its left margin to the available terminal cells.</summary>
+    internal static (int Width, int Indent) Column(IAnsiConsole console)
+    {
+        var width = Math.Max(1, Math.Min(MaximumWidth, console.Profile.Width - 1));
+        var indent = Math.Min(2, width - 1);
+        return (width - indent, indent);
+    }
+
     /// <summary>Lets Spectre wrap styled text before writing it without clearing or redrawing terminal history.</summary>
     internal static void Write(IAnsiConsole console, IRenderable content, bool animate = false,
         int chunkSize = 1, CancellationToken cancellationToken = default)
     {
-        var width = Math.Max(1, Math.Min(MaximumWidth, console.Profile.Width - 1));
-        var indent = Math.Min(2, width - 1);
+        var (width, indent) = Column(console);
         var options = new RenderOptions(console.Profile.Capabilities, new Size(console.Profile.Width, console.Profile.Height));
-        var segments = content.Render(options, width - indent);
+        var segments = content.Render(options, width);
 
         foreach (var line in Segment.SplitLines(segments))
         {

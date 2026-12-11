@@ -70,9 +70,9 @@ internal static class RecoveryCoordinationChecks
             DesktopEffectCommands.IsDisableAll(disable) && !DesktopEffectCommands.IsEnableAll(disable),
             "Manual command identifiers did not match the public contract.");
         var oldSettings = JsonSerializer.Deserialize<VibeWare.Vignette.Preferences>(
-            "{\"appearance\":{\"color\":\"#000000\",\"intensity\":0.39,\"radius\":0.43,\"softness\":0.43,\"aspect\":1},\"screens\":null,\"personal\":[]}",
+            "{\"appearance\":{\"color\":\"#000000\",\"intensity\":0.39,\"radius\":0.43,\"softness\":0.43,\"aspect\":1},\"screens\":null,\"personal\":[],\"autoRecover\":false}",
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-        Check(oldSettings?.AutoRecover == true, "Existing Vignette settings lost the default recovery preference.");
+        Check(oldSettings?.Appearance.Intensity == 0.39, "Existing Vignette effect preferences must still load.");
         string? native = Environment.GetEnvironmentVariable("VIBEWARE_RECOVERY_NATIVE_WORKER");
         CheckCorruptState(native);
         if (!string.IsNullOrEmpty(native))

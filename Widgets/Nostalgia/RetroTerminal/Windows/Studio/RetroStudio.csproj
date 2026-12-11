@@ -2,8 +2,8 @@
   <PropertyGroup>
     <Version>1.0.30</Version>
     <ApplicationIcon>RetroTerminal.ico</ApplicationIcon>
-    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework><TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion><WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
-    <ApplicationManifest>app.manifest</ApplicationManifest><UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType><WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained><WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
+    <OutputType>Library</OutputType><EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework><TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion><WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest><UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType><WindowsAppSDKDeploymentManagerInitialize>false</WindowsAppSDKDeploymentManagerInitialize>
     <PlatformTarget>x64</PlatformTarget><Platforms>x64</Platforms><RuntimeIdentifier>win-x64</RuntimeIdentifier><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
@@ -13,11 +13,20 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.8.0" PrivateAssets="all" />
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-    <Compile Include="../../../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
     <Compile Include="../../../../Shared/DesktopEffectRecovery.cs" Link="DesktopEffectRecovery.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="RetroTerminal.ico" Link="Assets/RetroTerminal.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../Shared/Native/Shaders/Degauss.hlsl" Link="Shaders/Degauss.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../LICENSE" Link="Licenses/RetroTerminal.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildRetroEngine" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup><RetroEngineBuild>$(BaseIntermediateOutputPath)native-$(Configuration)</RetroEngineBuild></PropertyGroup>
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../../Shared/Native/Build-Engine.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)/..&quot; -Build &quot;$(RetroEngineBuild)&quot; -Configuration &quot;$(Configuration)&quot; -Target RetroEngine" />
+    <ItemGroup>
+      <Content Include="$(RetroEngineBuild)/$(Configuration)/RetroEngine.dll" Link="RetroEngine.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="../Shaders/Retro.hlsl" Link="Shaders/Retro.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

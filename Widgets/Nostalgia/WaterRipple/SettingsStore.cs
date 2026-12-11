@@ -259,15 +259,10 @@ public sealed class SettingsStore : IDisposable, IAsyncDisposable
         public double WaveSize { get; set; } = 100;
         public double Speed { get; set; } = 150;
         public double Duration { get; set; } = 1.5;
-        public double AnimationFps { get; set; } = 60;
-        public double CaptureFps { get; set; } = 30;
         public bool EmergencyShortcutEnabled { get; set; } = true;
-        public bool AutoRecover { get; set; } = true;
         public bool ShowGpuJokes { get; set; } = true;
         public int TargetIndex { get; set; }
         public string[]? TargetDisplays { get; set; }
-        public int ThemeIndex { get; set; }
-        public bool UseAcrylic { get; set; }
         public bool ChromaticEnabled { get; set; } = true;
         public double ChromaticSeparation { get; set; } = 18;
         public double ChromaticBlend { get; set; } = 45;
@@ -285,15 +280,10 @@ public sealed class SettingsStore : IDisposable, IAsyncDisposable
             WaveSize = WaveSize,
             Speed = Speed,
             Duration = Duration,
-            AnimationFps = AnimationFps,
-            CaptureFps = CaptureFps,
             EmergencyShortcutEnabled = EmergencyShortcutEnabled,
-            AutoRecover = AutoRecover,
             ShowGpuJokes = ShowGpuJokes,
             TargetIndex = TargetIndex,
             TargetDisplays = TargetDisplays,
-            ThemeIndex = ThemeIndex,
-            UseAcrylic = UseAcrylic,
             ChromaticEnabled = ChromaticEnabled,
             ChromaticSeparation = ChromaticSeparation,
             ChromaticBlend = ChromaticBlend,
@@ -312,15 +302,10 @@ public sealed class SettingsStore : IDisposable, IAsyncDisposable
             WaveSize = model.WaveSize,
             Speed = model.Speed,
             Duration = model.Duration,
-            AnimationFps = model.AnimationFps,
-            CaptureFps = model.CaptureFps,
             EmergencyShortcutEnabled = model.EmergencyShortcutEnabled,
-            AutoRecover = model.AutoRecover,
             ShowGpuJokes = model.ShowGpuJokes,
             TargetIndex = model.TargetIndex,
             TargetDisplays = model.TargetDisplays?.ToArray(),
-            ThemeIndex = model.ThemeIndex,
-            UseAcrylic = model.UseAcrylic,
             ChromaticEnabled = model.ChromaticEnabled,
             ChromaticSeparation = model.ChromaticSeparation,
             ChromaticBlend = model.ChromaticBlend,

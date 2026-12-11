@@ -76,12 +76,12 @@ internal static partial class UiTextCatalog
             Spanish: "Modo directo activo en esta conversación. Cada comando permitido se ejecuta tras 5 segundos. Intro ejecuta ahora; Esc o Ctrl+C cancela.",
             Vietnamese: "Chế độ direct đang bật cho cuộc trò chuyện này. Mỗi lệnh được phép chạy sau 5 giây. Enter chạy ngay; Esc hoặc Ctrl+C hủy."));
         entries.Add("Direct.Countdown", new(
-            English: "Execution in {0} seconds",
-            Italian: "Esecuzione tra {0} secondi",
-            French: "Exécution dans {0} secondes",
-            German: "Ausführung in {0} Sekunden",
-            Spanish: "Ejecución en {0} segundos",
-            Vietnamese: "Thực thi sau {0} giây"));
+            English: "Execution in {0} s",
+            Italian: "Esecuzione tra {0} s",
+            French: "Exécution dans {0} s",
+            German: "Ausführung in {0} s",
+            Spanish: "Ejecución en {0} s",
+            Vietnamese: "Thực thi sau {0} s"));
         entries.Add("Direct.Keys", new(
             English: "Enter runs now · Esc cancels · Ctrl+C cancels",
             Italian: "Invio esegue subito · Esc annulla · Ctrl+C annulla",
@@ -89,6 +89,10 @@ internal static partial class UiTextCatalog
             German: "Eingabe startet sofort · Esc bricht ab · Strg+C bricht ab",
             Spanish: "Intro ejecuta ahora · Esc cancela · Ctrl+C cancela",
             Vietnamese: "Enter chạy ngay · Esc hủy · Ctrl+C hủy"));
+        entries.Add("Direct.PopupCancelAlias", new("Ctrl+C", "Ctrl+C", "Ctrl+C", "Strg+C", "Ctrl+C", "Ctrl+C"));
+        entries.Add("Direct.PopupEdit", new("Edit", "Modifica", "Modifier", "Bearbeiten", "Editar", "Sửa"));
+        entries.Add("Direct.PopupTerminal", new("Terminal", "Terminale", "Terminal", "Terminal", "Terminal", "Terminal"));
+        entries.Add("Direct.PopupExplain", new("Explain", "Spiega", "Expliquer", "Erklären", "Explicar", "Giải thích"));
         entries.Add("Direct.Blocked", new(
             English: "Command blocked: direct mode refuses high, critical or unknown risk. No command was executed.",
             Italian: "Comando bloccato: la modalità direct rifiuta rischi alti, critici o sconosciuti. Nessun comando eseguito.",

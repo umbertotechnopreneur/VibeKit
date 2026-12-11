@@ -47,12 +47,12 @@ internal static class FullscreenWorkspace
     /// <summary>Builds the common fullscreen shell around passive content and action renderables.</summary>
     internal static IRenderable Create(string title, ConsoleRenderOptions options, int terminalWidth,
         IRenderable content, IRenderable? sidebar, IRenderable footer, int noticeRows, bool showRepository = false,
-        int? sidebarWidth = null)
+        int? sidebarWidth = null, int? footerHeight = null)
     {
         var root = new Layout("workspace").SplitRows(
             new Layout("header", FullscreenHeader.Create(title, options, showRepository)).Size(FullscreenHeader.Height),
             new Layout("body"),
-            new Layout("footer", footer).Size(FullscreenFooter.Height(noticeRows)));
+            new Layout("footer", footer).Size(footerHeight ?? FullscreenFooter.Height(noticeRows)));
 
         if (sidebar is null)
         {

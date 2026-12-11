@@ -43,34 +43,10 @@ namespace vibeware::desktop_effect
         return false;
     }
 
-    inline bool ReadUserSid(HANDLE process, void* data, DWORD dataSize)
+    inline bool IsHostedWindow(HWND window)
     {
-        winrt::handle token;
-        DWORD required{};
-        return OpenProcessToken(process, TOKEN_QUERY, token.put())
-            && GetTokenInformation(token.get(), TokenUser, data, dataSize, &required);
-    }
-
-    inline winrt::handle OpenPeer(HWND window, const wchar_t* executable, DWORD access)
-    {
-        DWORD pid{};
-        if (!GetWindowThreadProcessId(window, &pid) || pid == GetCurrentProcessId()) return {};
-        winrt::handle process{OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
-        if (!process) return {};
-        wchar_t path[32768];
-        DWORD length = ARRAYSIZE(path);
-        if (!QueryFullProcessImageNameW(process.get(), 0, path, &length)) return {};
-        const auto separator = std::wcsrchr(path, L'\\');
-        if (!separator || _wcsicmp(separator + 1, executable) != 0) return {};
-        alignas(TOKEN_USER) BYTE localUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
-        alignas(TOKEN_USER) BYTE peerUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
-        if (!ReadUserSid(GetCurrentProcess(), localUser, sizeof(localUser)) ||
-            !ReadUserSid(process.get(), peerUser, sizeof(peerUser)) ||
-            !EqualSid(reinterpret_cast<TOKEN_USER*>(localUser)->User.Sid, reinterpret_cast<TOKEN_USER*>(peerUser)->User.Sid))
-            return {};
-        DWORD currentPid{};
-        if (!GetWindowThreadProcessId(window, &currentPid) || pid != currentPid) return {};
-        return process;
+        DWORD process{};
+        return GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId();
     }
 
     struct PeerSearch
@@ -85,7 +61,7 @@ namespace vibeware::desktop_effect
     inline BOOL CALLBACK FindPeerWindow(HWND window, LPARAM context)
     {
         auto& search = *reinterpret_cast<PeerSearch*>(context);
-        if (GetPropW(window, search.property) == search.value && IsEffectWindow(window, search.monitor, search.bounds))
+        if (IsHostedWindow(window) && GetPropW(window, search.property) == search.value && IsEffectWindow(window, search.monitor, search.bounds))
         {
             search.peer = window;
             return FALSE;
@@ -107,7 +83,7 @@ namespace vibeware::desktop_effect
         constexpr wchar_t VignettePostEffect[] = L"VibeWare.Vignette.PostEffect.v1";
         const auto window = FindPeer(monitor, bounds, VignettePostEffect, reinterpret_cast<HANDLE>(1));
         if (!window || !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
-            !OpenPeer(window, L"Vignette.exe", 0) || !IsEffectWindow(window, monitor, bounds))
+            !IsEffectWindow(window, monitor, bounds))
             return nullptr;
         return window;
     }

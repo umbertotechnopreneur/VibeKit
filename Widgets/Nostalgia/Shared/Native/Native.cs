@@ -5,7 +5,11 @@ namespace VibeWare.EffectsStudio;
 
 internal static partial class Native
 {
-    internal const string Engine = "WidgetEngine.dll";
+#if CRTDEGAUSS_ENGINE
+    internal const string Engine = "CrtDegaussEngine.dll";
+#else
+    internal const string Engine = "RetroSoundEngine.dll";
+#endif
     internal delegate void Notification(nint message);
     [StructLayout(LayoutKind.Sequential)]
     internal struct State { internal int Active, AllEnabled, Mixed; }

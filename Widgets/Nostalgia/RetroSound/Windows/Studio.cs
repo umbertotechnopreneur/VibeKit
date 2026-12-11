@@ -10,22 +10,15 @@ namespace VibeWare.EffectsStudio;
 
 internal sealed partial class Studio
 {
-    internal const string Product = "Retro Sound", Identifier = "RetroSound", InstanceName = @"Local\VibeWare.HardDriveSound";
+    internal const string Product = "Retro Sound", Identifier = "RetroSound";
     private const string Description = "Mechanical drive sounds follow your computer’s disk activity.";
     internal void Preview(int kind) => Change(() => Native.SoundPreview(kind));
 
-    private void AddTrayCommands(WidgetTrayMenu.Items menu)
-    {
-        menu.Add("Play spin-up", () => Preview(0));
-        menu.Add("Play seeks", () => Preview(2));
-        menu.Add("Play spin-down", () => Preview(3));
-        menu.Add("Stop", () => Change(() => Native.WidgetEnable(0)));
-    }
 }
 
 internal sealed partial class StudioPanel
 {
-    private readonly ToggleSwitch session = new(), spindle = new();
+    private readonly ToggleSwitch spindle = new();
     private readonly Slider volume = Level(100), density = Level(150);
     private readonly TextBlock volumeValue = new(), densityValue = new();
     private readonly NumberBox quiet = Seconds(120), retry = Seconds(600);
@@ -107,35 +100,12 @@ internal sealed partial class StudioPanel
     private void Configure(Func<Native.Playback, Native.Playback> update) =>
         Change(() => Native.SoundConfigure(update(current)));
 
-    private void AddSettings(StackPanel page)
-    {
-        session.Toggled += (_, _) => Change(() =>
-        {
-            try { App.SignIn.SetEnabled(session.IsOn); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
-            {
-                error.Message = "Could not change sign-in startup.";
-                error.IsOpen = true;
-            }
-        });
-        page.Children.Add(RowGroup("Startup", PreferenceRow("Start with Windows",
-            "Play spin-up at sign-in and spin-down at sign-out.", session)));
-    }
+    private void AddSettings(StackPanel page) { }
 
     private FrameworkElement FooterContent() => Footnote("\uE767", new TextBlock { Text = "Output: System default" });
     private void RefreshProduct(bool active)
     {
         Native.SoundRead(out current, out var path);
-        try
-        {
-            var state = App.SignIn.Read();
-            session.IsOn = state.Enabled;
-            session.IsEnabled = !state.Blocked;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
-        {
-            session.IsEnabled = false;
-        }
         spindle.IsOn = current.Idle != 0;
         volume.Value = current.Volume;
         density.Value = current.Density;

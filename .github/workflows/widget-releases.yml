@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - 'openai-usage/v*'
-      - 'desktop-ripple/v*'
-      - 'retro-terminal/v*'
-      - 'vignette/v*'
 
 permissions:
   contents: read
@@ -19,24 +16,9 @@ jobs:
   openai-usage:
     if: startsWith(github.ref_name, 'openai-usage/v')
     uses: ./.github/workflows/ci-openai-usage.yml
-  desktop-ripple:
-    if: startsWith(github.ref_name, 'desktop-ripple/v')
-    uses: ./.github/workflows/ci-desktop-ripple.yml
-  retro-terminal:
-    if: startsWith(github.ref_name, 'retro-terminal/v')
-    uses: ./.github/workflows/ci-retro-terminal.yml
-  vignette:
-    if: startsWith(github.ref_name, 'vignette/v')
-    uses: ./.github/workflows/ci-vignette.yml
 
   release:
-    needs: [openai-usage, desktop-ripple, retro-terminal, vignette]
-    if: |
-      always() && !cancelled() &&
-      (needs.openai-usage.result == 'success' ||
-       needs.desktop-ripple.result == 'success' ||
-       needs.retro-terminal.result == 'success' ||
-       needs.vignette.result == 'success')
+    needs: openai-usage
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -44,7 +26,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: release
-          pattern: ${{ startsWith(github.ref_name, 'openai-usage/v') && 'openai-usage-*' || '*' }}
+          pattern: openai-usage-*
           merge-multiple: true
       - name: Publish the verified widget packages
         env:
@@ -60,27 +42,18 @@ jobs:
           import subprocess
 
           tag = os.environ['RELEASE_TAG']
-          widget, version = tag.split('/v', 1)
-          names = {
-              'openai-usage': 'OpenAIUsage',
-              'desktop-ripple': 'WaterRipple',
-              'retro-terminal': 'RetroTerminal',
-              'vignette': 'Vignette',
-          }
+          version = tag.split('/v', 1)[1]
           if not re.fullmatch(r'\d+\.\d+\.\d+', version):
-              raise SystemExit('Use the MSI product version in the release tag.')
+              raise SystemExit('Use a three-part version in the release tag.')
           root = Path('release')
           files = []
-          prefix = f'{names[widget]}-{version}-windows-'
-          architectures = ('x64', 'arm64') if widget == 'openai-usage' else ('x64',)
-          for arch in architectures:
-              timestamp = r'-\d{8}-\d{6}-\d{3}' if widget == 'openai-usage' else ''
+          prefix = f'OpenAIUsage-{version}-windows-'
+          for arch in ('x64', 'arm64'):
+              timestamp = r'-\d{8}-\d{6}-\d{3}'
               matches = [p for p in root.glob('*.msi') if re.fullmatch(re.escape(prefix + arch) + timestamp + r'\.msi', p.name)]
               if len(matches) != 1:
                   raise SystemExit(f'Expected exactly one {arch} MSI for {version}.')
-              files.append(matches[0])
-              if widget == 'openai-usage':
-                  files.append(root / f'{prefix}{arch}-portable.zip')
+              files.extend((matches[0], root / f'{prefix}{arch}-portable.zip'))
           debs = list(root.glob('*.deb'))
           if len(debs) != 1:
               raise SystemExit('Expected exactly one Debian package.')
@@ -94,8 +67,8 @@ jobs:
                       sums.write(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {path.name}\n')
           subprocess.run(
               ['gh', 'release', 'create', tag, *map(str, files), str(checksums),
-               '--verify-tag', '--title', f'{names[widget]} {version}',
-               '--notes', ('Windows x64/ARM64 portable ZIPs and MSIs; install the matching external .NET 10 runtime. Linux amd64 Debian package.' if widget == 'openai-usage' else 'Windows x64 MSI requiring the matching external .NET 10 runtime, and a Debian package.')],
+               '--verify-tag', '--title', f'OpenAIUsage {version}',
+               '--notes', 'Windows x64/ARM64 portable ZIPs and MSIs; install the matching external .NET 10 runtime. Linux amd64 Debian package.'],
               check=True,
           )
           PY

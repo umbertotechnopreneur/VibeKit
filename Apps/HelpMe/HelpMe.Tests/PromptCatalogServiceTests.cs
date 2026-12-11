@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -75,7 +75,7 @@ public sealed class PromptCatalogServiceTests
         var chat = await catalog.GetAsync("chat-system", CancellationToken.None);
         var query = await catalog.GetAsync("query-system", CancellationToken.None);
 
-        Assert.Equal(17, chat.Version);
+        Assert.Equal(18, chat.Version);
         Assert.Equal(13, query.Version);
         Assert.Equal("helpme-console-response-v2", chat.Metadata["response-format"]);
         Assert.Equal("helpme-console-response-v2", query.Metadata["response-format"]);

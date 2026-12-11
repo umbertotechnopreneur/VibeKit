@@ -73,6 +73,27 @@ internal static class TerminalConversationPrompt
         {
             var width = Math.Max(1, console.Profile.Width - 1 - session.ChatIndent);
             var rows = new List<IRenderable>();
+            var choiceKeys = text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count);
+            string? separateNavigationKeys = null;
+            if (FullscreenViewport.CanUse(console) && session.History.Turns.Count > 0)
+            {
+                var navigationKeys = text.Text("Terminal.NavigationKeys");
+                var combinedKeys = choiceKeys + " · " + navigationKeys;
+                if (TerminalText.Width(combinedKeys) <= width)
+                    choiceKeys = combinedKeys;
+                else
+                    separateNavigationKeys = navigationKeys;
+            }
+
+            var hintStyle = Style.Parse(TerminalTheme.Muted);
+            var footer = new List<IRenderable> { new Text(TerminalText.Clip(choiceKeys, width), hintStyle) };
+            if (separateNavigationKeys is not null)
+                footer.Add(new Text(TerminalText.Clip(separateNavigationKeys, width), hintStyle));
+            if (session.LastStatus is { } status && console.Profile.Height >= 14)
+            {
+                var bar = new TerminalPromptBar(text, status, session: session);
+                footer.AddRange(bar.Footer(width, console.Profile.Capabilities.Unicode).Select(row => new Markup(row)));
+            }
 
             if (console.Profile.Height >= 10)
             {
@@ -81,7 +102,8 @@ internal static class TerminalConversationPrompt
 
             rows.Add(new Markup($"[bold {TerminalTheme.Primary}]{Markup.Escape(TerminalText.Clip(title, width))}[/]"));
             rows.Add(new Text(" "));
-            var visible = Math.Clamp((console.Profile.Height - rows.Count - 3) / 2, 1, Math.Min(7, choices.Count));
+            var visible = Math.Clamp((console.Profile.Height - rows.Count - footer.Count - 1) / 2,
+                1, Math.Min(7, choices.Count));
             var first = Math.Clamp(selected - visible / 2, 0, choices.Count - visible);
 
             for (var index = first; index < first + visible; index++)
@@ -101,22 +123,13 @@ internal static class TerminalConversationPrompt
             }
 
             rows.Add(new Text(" "));
-            var hint = text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count);
-
-            rows.Add(new Text(TerminalText.Clip(hint, width), Style.Parse(TerminalTheme.Muted)));
-
-            if (FullscreenViewport.CanUse(console) && session.History.Turns.Count > 0)
-                rows.Add(new Text(TerminalText.Clip(text.Text("Terminal.NavigationKeys"), width), Style.Parse(TerminalTheme.Muted)));
-            if (session.LastStatus is { } status && console.Profile.Height >= 14)
-            {
-                var bar = new TerminalPromptBar(text, status, session: session);
-                rows.AddRange(bar.Footer(width, console.Profile.Capabilities.Unicode).Select(row => new Markup(row)));
-            }
-
+            rows.AddRange(footer);
             return rows;
         }
 
-        TerminalPromptDock.Align(console, reservedRows: Math.Max(1, Math.Min(console.Profile.Height - 1, choices.Count * 2 + 6)));
+        IDisposable PlaceMenu() => TerminalPromptDock.PlaceTemporarily(console, reservedRows: Render().Count + 1);
+
+        var dock = PlaceMenu();
         var paintedRows = 0;
         var paintedSize = (Width: console.Profile.Width, Height: console.Profile.Height);
 
@@ -178,8 +191,9 @@ internal static class TerminalConversationPrompt
                 if (TerminalHistoryView.IsShortcut(key))
                 {
                     EraseMenu();
+                    dock.Dispose();
                     TerminalHistoryView.Show(console, text, key, reader);
-                    TerminalPromptDock.Align(console, reservedRows: Math.Max(1, Math.Min(console.Profile.Height - 1, choices.Count * 2 + 6)));
+                    dock = PlaceMenu();
                     PaintMenu();
                     continue;
                 }
@@ -213,12 +227,11 @@ internal static class TerminalConversationPrompt
             }
 
             EraseMenu();
+            dock.Dispose();
 
             if (echoSelection)
             {
-                console.Write(new Text(choices[selected].Label, Style.Parse(TerminalTheme.Info)));
-                console.WriteLine();
-                console.WriteLine();
+                ConversationText.Write(console, new Text(choices[selected].Label, Style.Parse(TerminalTheme.Info)));
             }
 
             return choices[selected].Value;
@@ -226,6 +239,7 @@ internal static class TerminalConversationPrompt
         finally
         {
             EraseMenu();
+            dock.Dispose();
             console.Cursor.Show();
         }
     }

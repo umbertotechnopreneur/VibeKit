@@ -12,7 +12,7 @@ target_compile_definitions(RetroSound PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LE
 target_compile_options(RetroSound PRIVATE /W4 /EHsc /utf-8)
 set_property(TARGET RetroSound PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(RetroSound PRIVATE user32 gdi32 shell32 ole32 advapi32 winmm pdh comctl32 windowsapp wtsapi32)
-set_target_properties(RetroSound PROPERTIES OUTPUT_NAME "WidgetEngine")
+set_target_properties(RetroSound PROPERTIES OUTPUT_NAME "RetroSoundEngine")
 install(TARGETS RetroSound RUNTIME DESTINATION .)
 install(DIRECTORY ../Shared/Samples/classic/ DESTINATION default FILES_MATCHING PATTERN "*.wav")
 install(DIRECTORY ../Shared/Samples/warm/ DESTINATION warm FILES_MATCHING PATTERN "*.wav")

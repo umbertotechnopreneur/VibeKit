@@ -44,8 +44,8 @@ class ProjectSelectionTests(unittest.TestCase):
         self.assertEqual(select_paths(["Widgets/Nostalgia/Vignette/Tests/gradient-checks.mjs"]), ["vignette"])
 
     def test_studio_controls_isolated_selection(self):
-        self.assertEqual(select_paths(["Widgets/StudioControls/Windows/MainWindow.cs"]), ["studio-controls"])
-        self.assertEqual(select_paths(["Widgets/StudioControls/Linux/controlli-brio.py"]), ["studio-controls"])
+        self.assertEqual(select_paths(["Apps/StudioControls/Windows/MainWindow.cs"]), ["studio-controls"])
+        self.assertEqual(select_paths(["Apps/StudioControls/Linux/controlli-brio.py"]), ["studio-controls"])
         self.assertEqual(select_paths([".github/workflows/ci-studio-controls.yml"]), ["studio-controls"])
 
     def test_studio_controls_shared_tray_files(self):

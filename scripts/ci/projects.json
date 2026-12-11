@@ -176,7 +176,7 @@
     ]
   },
   "studio-controls": {
-    "path": "Widgets/StudioControls/",
+    "path": "Apps/StudioControls/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
       "Widgets/Shared/create-widget-wix.py",

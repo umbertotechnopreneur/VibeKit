@@ -41,7 +41,7 @@ jobs:
           from pathlib import Path
           import tomllib
           import xml.etree.ElementTree as ET
-          root = Path('Widgets/StudioControls')
+          root = Path('Apps/StudioControls')
           linux = tomllib.loads((root / 'Linux/pyproject.toml').read_text())['project']['version']
           windows = ET.parse(root / 'Windows/StudioControls.Windows.csproj').findtext('.//Version')
           targets = {

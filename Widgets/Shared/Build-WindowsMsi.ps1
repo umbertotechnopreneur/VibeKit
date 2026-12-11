@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$IntermediateDirectory,
     [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
-    [switch]$SkipSigning
+    [switch]$SkipSigning,
+    [string[]]$Extensions = @('WixToolset.Netfx.wixext/5.0.2', 'WixToolset.UI.wixext/5.0.2')
 )
 $ErrorActionPreference = 'Stop'
 $compiler = (Resolve-Path -LiteralPath $WixPath).Path
@@ -13,7 +14,6 @@ $sourcePath = (Resolve-Path -LiteralPath $Source).Path
 $outputPath = [IO.Path]::GetFullPath($Output)
 $buildDirectory = [IO.Path]::GetFullPath($IntermediateDirectory)
 if (Test-Path -LiteralPath $outputPath) { throw "Installer already exists: $outputPath" }
-$extensions = 'WixToolset.Netfx.wixext/5.0.2', 'WixToolset.UI.wixext/5.0.2'
 
 <#
 .SYNOPSIS
@@ -28,12 +28,14 @@ function Invoke-MsiCompiler([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw 'Windows Installer compilation or validation failed.' }
 }
 
-# Keep the WiX extension cache inside this package's existing staging directory.
+# Use existing extension DLLs directly. Package references use the staging cache.
 [IO.Directory]::CreateDirectory($buildDirectory) | Out-Null
 Push-Location -LiteralPath $buildDirectory
 try {
     foreach ($extension in $extensions) {
-        Invoke-MsiCompiler @('extension', 'add', $extension)
+        if (-not [IO.Path]::IsPathFullyQualified($extension)) {
+            Invoke-MsiCompiler @('extension', 'add', $extension)
+        }
     }
     $arguments = @('build', $sourcePath, '-arch', $Architecture, '-o', $outputPath, '-pdbtype', 'none', '-intermediatefolder', $buildDirectory)
     foreach ($extension in $extensions) {

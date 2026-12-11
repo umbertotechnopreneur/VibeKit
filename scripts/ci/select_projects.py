@@ -70,7 +70,7 @@ def select_paths(paths):
             continue
         # Routing/validation edits are exercised by the coordinator's own tests;
         # they do not change every application's source or packaging inputs.
-        if path == ".github/workflows/monorepo.yml" or (
+        if path in {".github/workflows/monorepo.yml", "scripts/ci/projects.json"} or (
             path.startswith("scripts/ci/") and (
                 PurePosixPath(path).name.startswith("test_") or PurePosixPath(path).name in {
                     "select_projects.py", "reuse_pr.py", "reuse_nostalgia.py", "check_required.py"})):

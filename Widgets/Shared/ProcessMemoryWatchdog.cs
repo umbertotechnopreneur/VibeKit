@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -24,6 +25,7 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
     private readonly Action? _requestStop;
     private readonly bool _showWindowsNotice;
     private readonly bool _stopDescendants;
+    private readonly ConcurrentDictionary<int, WorkerBudget> _workers = new();
     private int _disposed;
     private int _triggered;
 
@@ -49,6 +51,16 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
     /// <summary>Cancels monitoring and any pending forced exit during normal shutdown.</summary>
     public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
 
+    /// <summary>Gives a running Windows worker and its descendants an independent memory budget.</summary>
+    internal WorkerBudget MonitorWorker(Process process, long limitBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limitBytes);
+        var budget = new WorkerBudget(_workers, process.Id, process.StartTime.ToUniversalTime().ToFileTimeUtc(), limitBytes);
+        if (!_workers.TryAdd(process.Id, budget))
+            throw new InvalidOperationException("A memory budget is already registered for this worker.");
+        return budget;
+    }
+
     /// <summary>Samples twice above the threshold before intervening.</summary>
     private void Watch()
     {
@@ -69,6 +81,7 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
                 previouslyOver = false;
                 continue;
             }
+            if (!_workers.IsEmpty) processes = CheckWorkers(processes);
             long total = 0;
             foreach (var process in processes) total += process.Bytes ?? 0;
             bool over = total > _limitBytes;
@@ -81,12 +94,69 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
         }
     }
 
+    private List<ProcessMemory> CheckWorkers(List<ProcessMemory> tree)
+    {
+        var appProcesses = new List<ProcessMemory>();
+        var workerByPid = new Dictionary<int, WorkerBudget>();
+        var workerProcesses = new Dictionary<WorkerBudget, List<ProcessMemory>>();
+        // The snapshot visits parents before their descendants.
+        foreach (var process in tree)
+        {
+            if (!workerByPid.TryGetValue(process.ParentPid, out var budget) &&
+                (!_workers.TryGetValue(process.Pid, out budget) || process.Started != budget.Started))
+            {
+                appProcesses.Add(process);
+                continue;
+            }
+            workerByPid.Add(process.Pid, budget);
+            if (!workerProcesses.TryGetValue(budget, out var branch))
+                workerProcesses.Add(budget, branch = []);
+            branch.Add(process);
+        }
+
+        foreach (var budget in _workers.Values)
+        {
+            if (!workerProcesses.TryGetValue(budget, out var branch))
+            {
+                budget.PreviouslyOver = false;
+                continue;
+            }
+            long total = 0;
+            foreach (var process in branch) total += process.Bytes ?? 0;
+            bool over = total > budget.LimitBytes;
+            if (over && budget.PreviouslyOver && budget.TryTrigger())
+            {
+                WriteLog(total, branch, budget.LimitBytes, "guard.worker-memory-limit");
+                StopDescendants(branch, includeRoot: true);
+            }
+            budget.PreviouslyOver = over;
+        }
+        return appProcesses;
+    }
+
+    internal sealed class WorkerBudget(ConcurrentDictionary<int, WorkerBudget> workers, int pid,
+        long started, long limitBytes) : IDisposable
+    {
+        private int _state;
+        internal long Started => started;
+        internal long LimitBytes => limitBytes;
+        internal bool PreviouslyOver { get; set; }
+        internal bool Exceeded => Volatile.Read(ref _state) == 1;
+        internal bool TryTrigger() => Interlocked.CompareExchange(ref _state, 1, 0) == 0;
+
+        public void Dispose()
+        {
+            Interlocked.CompareExchange(ref _state, 2, 0);
+            workers.TryRemove(new KeyValuePair<int, WorkerBudget>(pid, this));
+        }
+    }
+
     /// <summary>Records the triggering sample and gives the app a bounded chance to close.</summary>
     private void Stop(long total, List<ProcessMemory> processes)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         Interlocked.Exchange(ref _triggered, 1);
-        WriteLog(total, processes);
+        WriteLog(total, processes, _limitBytes, "guard.memory-limit");
         if (Volatile.Read(ref _disposed) != 0) return;
         const string reason = "The app is closing because it exceeded its memory limit. See memory-watchdog logs in the local log folder.";
         try { Console.Error.WriteLine($"{_app}: {reason}"); }
@@ -107,9 +177,9 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
     }
 
     /// <summary>Signals observed descendants through OS handles after checking creation identity.</summary>
-    private static void StopDescendants(List<ProcessMemory> processes)
+    private static void StopDescendants(List<ProcessMemory> processes, bool includeRoot = false)
     {
-        for (int i = processes.Count - 1; i > 0; i--)
+        for (int i = processes.Count - 1; i >= (includeRoot ? 0 : 1); i--)
         {
             var entry = processes[i];
             if (entry.Started <= 0) continue;
@@ -138,18 +208,19 @@ internal sealed class ProcessMemoryWatchdog : IDisposable
     }
 
     /// <summary>Persists the per-process snapshot without writing arguments or file paths.</summary>
-    private void WriteLog(long total, List<ProcessMemory> processes)
+    private void WriteLog(long total, List<ProcessMemory> processes, long limitBytes, string kind)
     {
         try
         {
             Directory.CreateDirectory(_logDirectory);
             // A PID-specific file avoids cross-process rotation races during concurrent app instances.
-            string path = Path.Combine(_logDirectory, $"memory-watchdog-{Environment.ProcessId}.jsonl");
+            int rootPid = processes[0].Pid;
+            string path = Path.Combine(_logDirectory, $"memory-watchdog-{rootPid}.jsonl");
             if (File.Exists(path) && new FileInfo(path).Length >= MaxLogBytes) File.Delete(path);
             string line = JsonSerializer.Serialize(new
             {
-                atUtc = DateTimeOffset.UtcNow, kind = "guard.memory-limit", app = _app,
-                rootPid = Environment.ProcessId, limitBytes = _limitBytes, bytes = total,
+                atUtc = DateTimeOffset.UtcNow, kind, app = _app,
+                rootPid, limitBytes, bytes = total,
                 metric = OperatingSystem.IsWindows() ? "privateBytes" : "rssBytes", processes
             }, Json);
             File.AppendAllText(path, line + "\n");

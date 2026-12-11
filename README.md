@@ -104,15 +104,15 @@ Scan a drive for Git repositories and review local changes, remote commits and b
 
 **“A little phosphor, please.”** Add configurable CRT or subtle scanline effects to Ghostty through GLSL shaders.
 
-### Desktop utilities
-
-#### [Studio Controls](Widgets/StudioControls/README.md)
+#### [Studio Controls](Apps/StudioControls/README.md)
 
 [![VibeKit CI](https://github.com/umbertotechnopreneur/VibeKit/actions/workflows/monorepo.yml/badge.svg?branch=main)](https://github.com/umbertotechnopreneur/VibeKit/actions/workflows/monorepo.yml)
 ![Platform: Windows 11 · Linux](https://img.shields.io/badge/platform-Windows_11_%C2%B7_Linux-0078D4)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2EA44F)](Widgets/StudioControls/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2EA44F)](Apps/StudioControls/LICENSE)
 
 A native OBS control desk with twelve scenes, screen zoom, independent vignettes and editable project cards. Windows ZIP and Linux Debian preview packages include generic, device-unassigned scene templates.
+
+### Desktop utilities
 
 #### [Gauge / OpenAI Usage](Widgets/OpenAI/README.md)
 

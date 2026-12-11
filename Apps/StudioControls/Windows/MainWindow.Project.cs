@@ -1,0 +1,205 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System.Diagnostics;
+using System.Text.Json;
+using VibeKit.StudioControls.Core;
+
+namespace VibeKit.StudioControls.Windows;
+
+public sealed partial class MainWindow
+{
+    private readonly CheckBox introLanguageNotice = new() { Content = "Show audio and subtitle languages on Intro" };
+
+    private UIElement BuildProject()
+    {
+        var left = Column();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(introLanguageNotice, "IntroLanguageNotice");
+        Help(introLanguageNotice, "Adds Audio IT / EN · Subtitles / Sottotitoli to the existing Intro card.");
+        left.Children.Add(Card(Heading("Intro & thank you"),
+            ProjectField("Name", "Project name", 100, "The main title on the intro and closing cards. It also identifies the project on the chapter card."),
+            ProjectField("Eyebrow", "Label above title", 70, "A short line above the project title on the intro and closing cards. Use the name of your series or studio."),
+            ProjectField("Subtitle", "Subtitle", 180, "A line below the main title on both cards. Use it to tell viewers what this episode covers."),
+            introLanguageNotice,
+            ProjectField("Description", "Description", 600, "The paragraph below the subtitle on both cards. Keep it short enough to read on video.", multiline: true)));
+
+        var links = Column(6);
+        for (int index = 0; index < 3; index++)
+            links.Children.Add(ProjectField("Link" + index, "Link " + (index + 1), 150,
+                "An address shown as text on the intro and closing cards, in the order entered. Leave unused links empty."));
+        left.Children.Add(Card(Heading("Project links"), links));
+
+        var right = Column();
+        var logoActions = new ActionStrip();
+        logoActions.Children.Add(ActionButton("Choose logo…", () => OpenWorkflowDialogAsync(ChooseLogoAsync)));
+        logoActions.Children.Add(ActionButton("Remove logo", () => { logo.Text = ""; return Task.CompletedTask; }));
+        right.Children.Add(Card(Heading("Branding"),
+            Field(logo, "Project logo", "Choose a local PNG, JPG or BMP for the intro and closing cards. Apply copies the image into the project."),
+            logoActions, WithTrailing(FieldLabel(vibe, "This project is VibeWare",
+                "Show VibeWare branding on the intro, a logo and link on Thank you, and a small logo in the other scenes."), vibe)));
+        soundVolume.IsEnabled = true;
+        right.Children.Add(Card(Heading("Audio"),
+            WithTrailing(FieldLabel(sound, "Intro sound", ActionDescriptions["Intro sound"]), sound),
+            SliderField(soundVolume, "Intro sound volume", "Set the intro volume from 0% to 100%. Apply sends the chosen level to OBS.", "%")));
+
+        ActionHelp(apply, "Save project & apply to OBS");
+        apply.Click += async (_, _) => await ApplyProjectAsync();
+        var content = Column(8);
+        content.Children.Add(BuildDemoActions());
+        projectNotice.Visibility = Visibility.Collapsed;
+        projectNotice.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            projectNotice.Visibility = string.IsNullOrEmpty(projectNotice.Text) ? Visibility.Collapsed : Visibility.Visible);
+        content.Children.Add(projectNotice);
+        projectForm.Content = ResponsiveColumns(700, left, right);
+        content.Children.Add(projectForm);
+        return content;
+    }
+
+    private FrameworkElement ProjectField(string key, string label, int limit, string help, bool multiline = false)
+    {
+        var field = new TextBox { MaxLength = limit };
+        if (multiline)
+        {
+            field.AcceptsReturn = true;
+            field.TextWrapping = TextWrapping.Wrap;
+            field.MinHeight = 80;
+            field.MaxHeight = 144;
+        }
+        projectFields.Add(key, field);
+        return Field(field, label, help);
+    }
+
+    // The form pads optional links and trims input. Compare its displayed baseline
+    // when prompting to discard edits; the model retains the canonical project.
+    private string displayedProjectBaseline = "";
+    private void LoadProject()
+    {
+        ProjectSettings values = new();
+        try
+        {
+            string path = Path.Combine(CurrentAssetsDirectory, "project.json");
+            values = liveModel.LoadProject(path, CurrentProject?.Name ?? values.Name);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
+        {
+            Diagnostics.Record("project.load", error);
+            values = new();
+            liveModel.SetProject(values);
+            projectNotice.Text = "The saved project could not be read. Defaults are shown; Apply explicitly replaces the saved project.";
+        }
+        DisplayProject(values);
+    }
+
+    private void DisplayProject(ProjectSettings values)
+    {
+        projectFields["Name"].Text = values.Name; projectFields["Eyebrow"].Text = values.Eyebrow;
+        projectFields["Subtitle"].Text = values.Subtitle; projectFields["Description"].Text = values.Description;
+        introLanguageNotice.IsChecked = values.IntroLanguageNotice;
+        for (int index = 0; index < 3; index++) projectFields["Link" + index].Text = values.Links.ElementAtOrDefault(index) ?? "";
+        logo.Text = values.Logo; vibe.IsOn = values.VibeWare; sound.IsOn = values.SoundEnabled; soundVolume.Value = values.SoundVolume;
+        displayedProjectBaseline = JsonSerializer.Serialize(ReadProject());
+    }
+
+    private ProjectSettings ReadProject()
+    {
+        var saved = liveModel.Project ?? new ProjectSettings();
+        var links = Enumerable.Range(0, 3).Select(index => projectFields["Link" + index].Text.Trim()).ToArray();
+        // Empty editors after the last stored link are placeholders, not extra links in a portable demo.
+        int count = Math.Max(saved.Links.Length, Array.FindLastIndex(links, value => value.Length != 0) + 1);
+        return saved with
+        {
+            Name = projectFields["Name"].Text.Trim(), Eyebrow = projectFields["Eyebrow"].Text.Trim(),
+            Subtitle = projectFields["Subtitle"].Text.Trim(), Description = projectFields["Description"].Text.Trim(),
+            IntroLanguageNotice = introLanguageNotice.IsChecked == true,
+            Links = links[..count],
+            Logo = logo.Text, VibeWare = vibe.IsOn, SoundEnabled = sound.IsOn, SoundVolume = soundVolume.Value
+        };
+    }
+
+    private async Task ApplyProjectAsync()
+    {
+        if (workflowLibrary is null || rendering || closed || editingLibrary || PlaybackActive || sendingScene) return;
+        rendering = true; apply.IsEnabled = false;
+        UpdateWorkflowControls();
+        string assetsDirectory = CurrentAssetsDirectory;
+        Workflow? previewWorkflow = CurrentWorkflow;
+        bool saved = false;
+        try
+        {
+            ProjectSettings values = ReadProject();
+            values.Validate();
+            projectNotice.Text = "Preparing project cards… recording controls remain available.";
+            values = await Task.Run(() => CardRenderer.Prepare(values, lifetime.Token, assetsDirectory, previewWorkflow: previewWorkflow), lifetime.Token);
+            saved = true;
+            if (closed) return;
+            liveModel.SetProject(values);
+            logo.Text = values.Logo;
+            displayedProjectBaseline = JsonSerializer.Serialize(values);
+            if (service is null || state?.ConnectionAvailable != true)
+            {
+                projectNotice.Text = "Project saved locally. Connect to OBS, then Apply again to update its sources.";
+                return;
+            }
+            projectNotice.Text = "Project saved locally · applying artwork to OBS…";
+            await obsGate.WaitAsync(lifetime.Token);
+            commandBusy = true; UpdateEnabled(true);
+            try
+            {
+                lifetime.Token.ThrowIfCancellationRequested();
+                if (service is null) throw new InvalidOperationException("OBS disconnected before the project could be applied.");
+                SetState(await service.ApplyProjectSettingsAsync(values, assetsDirectory, lifetime.Token));
+                projectNotice.Text = state?.Warnings.Count > 0 ? "Project applied. Check the OBS capability warnings." : "Project saved and applied to OBS.";
+            }
+            finally { commandBusy = false; obsGate.Release(); }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            Diagnostics.Record("project.apply", error);
+            if (!closed) projectNotice.Text = (saved ? "Project saved locally; OBS update incomplete. Retry Apply. " : "Project was not saved. ") + error.Message;
+            if (HasConnectionFailure(error)) Offline(error);
+        }
+        finally
+        {
+            rendering = false;
+            if (!closed) { apply.IsEnabled = true; UpdateEnabled(service is not null && state?.ConnectionAvailable == true); }
+        }
+    }
+
+    private static bool HasConnectionFailure(Exception error)
+    {
+        for (Exception? current = error; current is not null; current = current.InnerException)
+            if (current is ObsConnectionException or OperationCanceledException) return true;
+        return false;
+    }
+
+    private async Task ChooseLogoAsync()
+    {
+        var path = await PickLocalFileAsync(".png", ".jpg", ".jpeg", ".bmp");
+        if (path is not null) logo.Text = path;
+    }
+
+    private async Task ExportAsync()
+    {
+        var path = await PickSavePathAsync("Studio-Controls-diagnostics-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"),
+            "Diagnostic ZIP", ".zip");
+        if (path is null) return;
+        await Task.Run(() => Diagnostics.Export(path), lifetime.Token);
+        if (!closed) notice.Text = "Diagnostic logs exported. Passwords, settings and project content are excluded.";
+    }
+
+    private async Task PrepareCollectionAsync()
+    {
+        string output = Path.Combine(LocalSettings.DirectoryPath, "Studio-Controls-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+        string assetsDirectory = CurrentAssetsDirectory;
+        await Task.Run(() =>
+        {
+            CardRenderer.EnsureAssets(lifetime.Token, assetsDirectory);
+            string template = Path.Combine(AppContext.BaseDirectory, "Scenes", "studio-windows.json");
+            lifetime.Token.ThrowIfCancellationRequested();
+            ScenePackage.Prepare(template, assetsDirectory, output);
+        }, lifetime.Token);
+        if (closed) return;
+        notice.Text = "Scene collection prepared: " + output + ". In OBS use Scene Collection → Import, then choose your screen and cameras in source Properties. Existing collections are unchanged.";
+        Process.Start(new ProcessStartInfo(LocalSettings.DirectoryPath) { UseShellExecute = true });
+    }
+}

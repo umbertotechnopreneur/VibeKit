@@ -189,7 +189,7 @@ class InstallerTests(unittest.TestCase):
         (self.fixture / "Shared/scene-catalog.json").write_text('{"scenes": []}')
         (self.fixture / "Shared/ui-translations.json").write_text('{"languages": []}')
         (self.fixture / "Shared/build-output.dll").write_bytes(b"exclude .NET build")
-        for name in ("SubtitleTranslation.py", "subtitle-translation-linux.lock"):
+        for name in ("DubRecording.py", "DubVoiceSetup.py", "SubtitleTranslation.py", "subtitle-translation-linux.lock"):
             (self.fixture / "Shared/scripts" / name).write_text("# synthetic helper fixture\n")
         self.data = self.root / "user data"
         self.patch_root = patch.object(installer, "PROJECT", self.fixture)
@@ -215,7 +215,7 @@ class InstallerTests(unittest.TestCase):
         )
         self.assertEqual(
             sorted(path.name for path in (destination / "Shared/scripts").iterdir()),
-            ["SubtitleTranslation.py", "subtitle-translation-linux.lock"],
+            ["DubRecording.py", "DubVoiceSetup.py", "SubtitleTranslation.py", "subtitle-translation-linux.lock"],
         )
         self.assertFalse((destination / "Linux/__pycache__").exists())
         self.assertIn(f'"{destination}/Linux/controlli-brio.py"', launcher.read_text())

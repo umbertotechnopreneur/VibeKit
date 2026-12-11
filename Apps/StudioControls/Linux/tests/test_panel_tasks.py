@@ -176,6 +176,7 @@ def make_panel(loop):
         link_entries=[Widget(), Widget(), Widget()],
         sound_check=Widget(value=False),
         vibe_check=Widget(value=False),
+        language_notice=Widget(value=False),
         sound_slider=Widget(value=18),
         logo_entry=Widget(),
         screen_controls=[Widget(value=1), Widget(), Widget()],

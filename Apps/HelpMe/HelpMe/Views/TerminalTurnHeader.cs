@@ -37,8 +37,9 @@ internal static class TerminalTurnHeader
     /// <param name="kind">The source of the turn.</param>
     /// <param name="title">An optional heading for the turn's content.</param>
     /// <param name="speaker">An optional display name in place of the localized role.</param>
+    /// <param name="separate">Whether the caller still needs a blank line before this turn.</param>
     internal static void Write(IAnsiConsole console, ILocalizationService text, TerminalTurnKind kind,
-        string? title = null, string? speaker = null)
+        string? title = null, string? speaker = null, bool separate = true)
     {
         End(console);
         var color = Color(kind);
@@ -46,7 +47,7 @@ internal static class TerminalTurnHeader
             : TerminalText.Safe(speaker).Replace('\n', ' ');
         var (width, indent) = ConversationText.Column(console);
 
-        console.WriteLine();
+        if (separate) console.WriteLine();
 
         if (kind is TerminalTurnKind.User or TerminalTurnKind.Assistant or TerminalTurnKind.Tool)
         {

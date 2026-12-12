@@ -133,7 +133,6 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         CommandExecutionResult result;
         ApprovedCommand? approved;
         bool suppliedInput;
-        bool retainsStreamedOutput;
         try
         {
             approved = await ReviewCommandAsync(sessionId, command, settings, executionMode, allowEdit, cancellationToken).ConfigureAwait(false);
@@ -146,13 +145,17 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 return null;
             }
 
-            using var output = _interaction.BeginExecution(TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), approved.StandardInput?.Writer);
-            retainsStreamedOutput = output.RetainsStreamedOutput;
-            // Foreground commands remain visible and interruptible, including long or silent transfers.
-            result = await _commandExecution.ExecuteAsync(approved, Timeout.InfiniteTimeSpan,
-                cancellationToken, output.Write, output.StopToken).ConfigureAwait(false);
-            output.Complete(result);
-            suppliedInput = approved.StandardInput is not null && output.InputWasSent;
+            bool retainsStreamedOutput;
+            using (var output = _interaction.BeginExecution(TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), approved.StandardInput?.Writer))
+            {
+                // Foreground commands remain visible and interruptible, including long or silent transfers.
+                result = await _commandExecution.ExecuteAsync(approved, Timeout.InfiniteTimeSpan,
+                    cancellationToken, output.Write, output.StopToken).ConfigureAwait(false);
+                output.Complete(result);
+                suppliedInput = approved.StandardInput is not null && output.InputWasSent;
+                retainsStreamedOutput = output.RetainsStreamedOutput;
+            }
+            _interaction.RenderExecutionResult(retainsStreamedOutput ? result : result with { OutputWasStreamed = false });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -174,7 +177,6 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
             _interaction.EndInteraction();
         }
 
-        _interaction.RenderExecutionResult(retainsStreamedOutput ? result : result with { OutputWasStreamed = false });
         if (suppliedInput)
         {
             // A program can echo arbitrary input. Keep this run's streams out of audit, history and AI follow-up.

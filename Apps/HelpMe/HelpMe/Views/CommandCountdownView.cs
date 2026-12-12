@@ -84,14 +84,16 @@ internal sealed class CommandCountdownView(
             }).ConfigureAwait(false);
     }
 
-    /// <summary>Runs the same countdown in a caller-owned modal, stopping if the review can no longer be displayed.</summary>
+    /// <summary>Counts only time for which the complete preview is visible and the user is not reading the review.</summary>
     internal async Task<CommandDecision> WaitForDecisionAsync(CancellationToken cancellationToken, bool allowEdit,
-        Func<TimeSpan, bool> paint, Action<ConsoleKey>? navigate = null, Func<bool>? isVisible = null)
+        Func<TimeSpan, bool> paint, Func<ConsoleKeyInfo, bool>? navigate = null, Func<bool>? paused = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!paint(Duration)) return CommandDecision.Cancel;
+        var visible = paint(Duration);
 
-        var started = _time.GetTimestamp();
+        var previous = _time.GetTimestamp();
+        var remaining = Duration;
+        var wasPaused = !visible || paused?.Invoke() == true;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -100,19 +102,30 @@ internal sealed class CommandCountdownView(
             while (console.Input.IsKeyAvailable())
             {
                 var key = await console.Input.ReadKeyAsync(true, cancellationToken).ConfigureAwait(false);
+                if (key.HasValue && navigate?.Invoke(key.Value) == true)
+                {
+                    visible = paint(remaining);
+                    wasPaused = true;
+                    continue;
+                }
+
                 var decision = InterpretKey(key, allowEdit);
                 if (decision.HasValue)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (decision.Value == CommandDecision.Execute && isVisible?.Invoke() == false) return CommandDecision.Cancel;
+                    if (decision.Value == CommandDecision.Execute && (!visible || !paint(remaining))) continue;
                     return decision.Value;
                 }
-                if (key.HasValue) navigate?.Invoke(key.Value.Key);
             }
 
-            var remaining = Duration - _time.GetElapsedTime(started);
-            if (!paint(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero)) return CommandDecision.Cancel;
-            if (remaining <= TimeSpan.Zero)
+            var now = _time.GetTimestamp();
+            var interval = _time.GetElapsedTime(previous, now);
+            previous = now;
+            if (!wasPaused && paused?.Invoke() != true) remaining -= interval;
+            if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+            visible = paint(remaining);
+            wasPaused = !visible || paused?.Invoke() == true;
+            if (remaining <= TimeSpan.Zero && !wasPaused)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 return CommandDecision.Execute;
@@ -122,13 +135,8 @@ internal sealed class CommandCountdownView(
         }
     }
 
-    /// <summary>Displays the remaining time independently of the dialog shortcut row.</summary>
-    internal IRenderable PopupStatus(TimeSpan remaining) =>
-        new FullscreenLine(text.Text("Direct.Countdown", (int)Math.Ceiling(remaining.TotalSeconds)),
-            Style.Parse($"bold {TerminalTheme.Accent}"));
-
-    /// <summary>Fits complete, labeled shortcuts on one row, prioritizing execution, cancellation and scrolling.</summary>
-    internal IRenderable PopupKeys(bool allowEdit, bool canScroll, int width)
+    /// <summary>Fits complete, labeled shortcuts on one row, prioritizing execution, cancellation and review.</summary>
+    internal IRenderable InlineKeys(bool allowEdit, bool reviewing, int width)
     {
         const string separator = " · ";
         var escape = text.Text("Chat.Key.Escape");
@@ -136,7 +144,7 @@ internal sealed class CommandCountdownView(
         var actions = new List<(string Hint, string Color)>
         {
             ($"{text.Text("Chat.Key.Enter")} {text.Text("Command.Execute")}", TerminalTheme.Success),
-            ($"{escape} {cancel}", TerminalTheme.Warning)
+            ($"{escape} {cancel}", TerminalTheme.NegativeAction)
         };
         var cells = TerminalText.Width(JoinHints());
 
@@ -151,22 +159,27 @@ internal sealed class CommandCountdownView(
 
         string JoinHints() => string.Join(separator, actions.Select(action => action.Hint));
 
-        AddIfFits("? " + text.Text("Direct.PopupExplain"), TerminalTheme.Accent, actions.Count);
-        if (canScroll)
-            AddIfFits(text.Text("Command.ReviewScrollKeys"), TerminalTheme.Info, actions.Count);
+        if (cells + 4 > width)
+        {
+            actions[0] = (text.Text("Chat.Key.Enter"), TerminalTheme.Success);
+            actions[1] = (escape, TerminalTheme.NegativeAction);
+            cells = TerminalText.Width(JoinHints());
+        }
+        if (!AddIfFits("? " + text.Text(reviewing ? "Common.Back" : "Command.Review"), TerminalTheme.Accent, actions.Count))
+            AddIfFits("?", TerminalTheme.Accent, actions.Count);
         var index = 2;
-        if (AddIfFits("C " + text.Text("Command.PopupCopyAndExit"), TerminalTheme.Info, index))
+        if (AddIfFits("C " + text.Text("Command.ShortCopyAndExit"), TerminalTheme.Info, index))
             index++;
         if (allowEdit)
         {
-            if (AddIfFits("E " + text.Text("Direct.PopupEdit"), TerminalTheme.AccentSecondary, index))
+            if (AddIfFits("E " + text.Text("Direct.ShortEdit"), TerminalTheme.AccentSecondary, index))
                 index++;
-            AddIfFits("T " + text.Text("Direct.PopupTerminal"), TerminalTheme.Info, index);
+            AddIfFits("T " + text.Text("Direct.ShortTerminal"), TerminalTheme.Info, index);
         }
 
-        var alias = "/" + text.Text("Direct.PopupCancelAlias");
-        if (cells + TerminalText.Width(alias) <= width)
-            actions[1] = ($"{escape}{alias} {cancel}", TerminalTheme.Warning);
+        var alias = "/" + text.Text("Direct.ShortCancelAlias");
+        if (cells + TerminalText.Width(alias) <= width && actions[1].Hint != escape)
+            actions[1] = ($"{escape}{alias} {cancel}", TerminalTheme.NegativeAction);
 
         return new TerminalShortcutHint(JoinHints(), TerminalSession.For(console).Options,
             [], actions.Select(action => action.Color).ToArray(), width);
@@ -194,7 +207,7 @@ internal sealed class CommandCountdownView(
     private string Description(int seconds) =>
         $"  [bold {TerminalTheme.Accent}]{Markup.Escape(text.Text("Direct.Countdown", seconds))}[/]";
 
-    /// <summary>Shares the same available shortcuts between the modal and inline countdowns.</summary>
+    /// <summary>Highlights available shortcuts outside the interactive chat.</summary>
     private string ShortcutMarkup(bool allowEdit) => allowEdit
         ? string.Join("   ", Key("C", "Command.CopyAndExit"), Key("E", "Command.Edit"),
             Key("T", "Command.TerminalTitle"), Key("?", "Command.Explain"))

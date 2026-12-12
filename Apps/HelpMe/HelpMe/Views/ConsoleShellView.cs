@@ -351,7 +351,7 @@ public sealed class ConsoleShellView : IConsoleShellView
     /// <summary>Draws the four-dot model indicator and its timer as one progress column.</summary>
     private sealed class ModelActivityColumn(int indent, Stopwatch elapsed, TerminalTurnBorder? border) : ProgressColumn
     {
-        private readonly Color[] _colors = ThemeSeparator.GradientColors(4);
+        private readonly TerminalActivityClock _clock = new();
 
         /// <summary>Rotates the active theme colors and keeps one space between the dots and the timer.</summary>
         public override IRenderable Render(RenderOptions options, ProgressTask task, TimeSpan deltaTime)
@@ -359,15 +359,7 @@ public sealed class ConsoleShellView : IConsoleShellView
             var row = new Paragraph();
             if (border is null) row.Append(new string(' ', indent));
             else row.Append(options.Unicode ? "│ " : "| ", Style.Parse(border.Color));
-            var phase = (int)(elapsed.ElapsedMilliseconds / 180 % _colors.Length);
-            var dot = options.Unicode ? "●" : ".";
-            for (var index = 0; index < _colors.Length; index++)
-            {
-                row.Append(dot, new Style(_colors[(index + phase) % _colors.Length]));
-                row.Append(" ");
-            }
-
-            return row.Append(elapsed.Elapsed.ToString(@"hh\:mm\:ss"), Style.Parse(TerminalTheme.Info));
+            return _clock.Append(row, elapsed.Elapsed, options.Unicode);
         }
     }
 

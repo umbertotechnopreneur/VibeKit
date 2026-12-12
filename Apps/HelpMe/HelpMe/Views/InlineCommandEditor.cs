@@ -8,6 +8,9 @@
  * VibeWare: Human intent, AI execution, and plenty of tokens
  * Manifesto: https://umbertogiacobbi.biz/vibeware/manifesto
  *
+ * Modified with AI: OpenAI Codex.
+ * Human guidance: Keep command review and execution in the conversation.
+ *
  * Copyright (c) 2026 Umberto Giacobbi
  * License: MIT - see LICENSE
  *
@@ -19,8 +22,8 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
-/// <summary>Edits a command inside its existing review dialog and leaves submission to the review workflow.</summary>
-internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationService text, TerminalOverlayPainter overlay)
+/// <summary>Edits a command in the active conversation and leaves submission to the review workflow.</summary>
+internal sealed class InlineCommandEditor(IAnsiConsole console, ILocalizationService text, InlineCommandView view)
 {
     /// <summary>Collects a typed or pasted command, returning null when the draft is discarded or empty.</summary>
     internal string? Edit(string command, int limit, CancellationToken cancellationToken)
@@ -41,7 +44,7 @@ internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationServ
                 Paint();
                 var input = keyboard.ReadWithResize(console, Paint, cancellationToken);
                 if (input.Key is { Key: ConsoleKey.Escape }) return null;
-                if (!FullscreenViewport.CanUse(console)) continue;
+                if (!view.Usable) continue;
 
                 error = null;
                 if (input.PasteTooLong || input.Paste is { } value && !buffer.Insert(value))
@@ -69,36 +72,32 @@ internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationServ
     private void PaintEditor(ChatInputBuffer buffer, int limit, string? error)
     {
         var title = text.Text("Command.Edit");
-        if (!FullscreenViewport.CanUse(console))
+        if (!view.Usable)
         {
-            overlay.Paint(new Text(text.Text("Form.TooSmall"), Style.Parse(TerminalTheme.Warning)), title);
+            view.Paint(title, new Text(" "), []);
             return;
         }
 
-        var width = overlay.ContentWidth;
-        var height = overlay.ContentHeight;
+        var width = view.Width;
+        var height = view.Height;
         var lines = buffer.Text.Split('\n');
         var active = buffer.Text.AsSpan(0, buffer.Cursor).Count('\n');
         var lineStart = buffer.Cursor == 0 ? 0 : buffer.Text.LastIndexOf('\n', buffer.Cursor - 1) + 1;
         var nearLimit = (long)buffer.Text.Length * 5 >= (long)limit * 4;
         var status = error ?? (nearLimit
             ? text.Text("Chat.InputCount", buffer.Text.Length, limit, limit - buffer.Text.Length)
-            : lines.Length > 1 ? text.Text("Command.EditPopupLine", active + 1, lines.Length) : null);
-        IRenderable hint = new Text(text.Text("Command.EditPopupKeys"), Style.Parse(TerminalTheme.Muted));
+            : lines.Length > 1 ? text.Text("Command.EditorLine", active + 1, lines.Length) : null);
+        IRenderable hint = new Text(text.Text("Command.EditorKeys"), Style.Parse(TerminalTheme.Muted));
         var options = new RenderOptions(console.Profile.Capabilities, new Size(width, height)) { Height = height };
         var hintRows = Segment.SplitLines(hint.Render(options, width)).Count();
-        var inputRows = Math.Max(1, height - hintRows - (status is null ? 1 : 2));
+        var inputRows = Math.Max(1, height - hintRows - (status is null ? 3 : 4));
         var first = Math.Clamp(active - inputRows / 2, 0, Math.Max(0, lines.Length - inputRows));
         var rows = new List<IRenderable>(height);
 
         for (var offset = 0; offset < inputRows; offset++)
         {
             var index = first + offset;
-            if (index >= lines.Length)
-            {
-                rows.Add(new Text(" "));
-                continue;
-            }
+            if (index >= lines.Length) break;
 
             var marker = index == active ? console.Profile.Capabilities.Unicode ? "› " : "> " : "  ";
             int? caret = index == active ? buffer.Cursor - lineStart : null;
@@ -112,7 +111,7 @@ internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationServ
             rows.Add(new FullscreenLine(status, Style.Parse(tone)));
         }
 
-        overlay.PaintWithFooter(new Rows(rows), [new ThemeSeparator(width: width), hint], title);
+        view.Paint(title, new Rows(rows), [hint]);
     }
 
 }

@@ -32,7 +32,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
     #region Fields
 
-    private IReadOnlyList<string> _paintedRows = [];
+    private readonly InlineTerminalRegion _region = new(console);
     private IReadOnlyList<string> _header = [];
     private IReadOnlyList<string> _footer = [];
     private (int Width, int Height) _paintedSize;
@@ -107,6 +107,15 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                 }
                 else if (input.Key is { } key)
                 {
+                    if (!_isHomeRequest && buffer.Text.Length == 0 && session.LastCommand is { } command
+                        && (key.KeyChar == '?' || key is { Key: ConsoleKey.PageUp, Modifiers: 0 } && command.HasEarlier))
+                    {
+                        EraseDraft();
+                        using var inspection = new InlineCommandView(console, text, atPrompt: true);
+                        inspection.Inspect(command, reader, key.KeyChar == '?');
+                        continue;
+                    }
+
                     if (!_isHomeRequest && TerminalHistoryView.IsShortcut(key) && FullscreenViewport.CanUse(console))
                     {
                         EraseDraft();
@@ -130,6 +139,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                         EraseDraft();
                         _dock?.Dispose();
                         if (initialCommand is not null) return buffer.Text;
+                        session.LastCommand = null;
                         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
                         ConversationText.Write(console, new Text(TerminalText.VisibleControls(buffer.Text), Style.Parse(TerminalTheme.Primary)));
                         TerminalTurnHeader.End(console);
@@ -191,6 +201,13 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         var hintWidth = TerminalText.Width(Markup.Remove(hint));
         var center = (width - hintWidth) / 2;
         var navigation = NavigationHint(center - 2);
+        if (!_isHomeRequest && TerminalSession.For(console).LastCommand is not null)
+        {
+            var review = $"[bold {TerminalTheme.Accent}]?[/] [{TerminalTheme.Muted}]{Markup.Escape(text.Text("Command.Review"))}[/]";
+            var label = navigation is null ? review : navigation + " · " + review;
+            if (TerminalText.Width(Markup.Remove(label)) <= center - 2) navigation = label;
+            else if (TerminalText.Width(Markup.Remove(review)) <= center - 2) navigation = review;
+        }
         var navigationWidth = navigation is null ? 0 : TerminalText.Width(Markup.Remove(navigation));
         var row = navigation + new string(' ', center - navigationWidth) + $"[{TerminalTheme.Muted}]{hint}[/]";
         var rightWidth = width - center - hintWidth;
@@ -211,15 +228,10 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     {
         var size = (console.Profile.Width, console.Profile.Height);
 
-        if (_paintedRows.Count > 0 && _paintedSize != size)
-        {
-            EraseDraft();
-        }
-
         var session = TerminalSession.For(console);
         var indent = PromptIndent(session);
         var width = Math.Max(1, size.Width - 1 - indent);
-        if (_paintedRows.Count == 0)
+        if (_paintedSize != size)
         {
             var bar = new TerminalPromptBar(text, _status,
                 showBorders: size.Height >= 8, showStatus: size.Height >= 4, session: session);
@@ -274,8 +286,8 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         var gutter = session.TurnBorder?.Gutter(indent, console.Profile.Capabilities.Unicode) ?? new string(' ', indent);
         for (var index = 0; index < rows.Count; index++) rows[index] = gutter + rows[index];
         if (bottom is not null) rows.Add(bottom);
-        UpdateRows(rows);
-        _paintedRows = rows;
+        var options = new RenderOptions(console.Profile.Capabilities, new Size(size.Width, size.Height));
+        _region.Paint(rows.Select(row => ((IRenderable)new Markup(row)).Render(options, Math.Max(1, size.Width - 1)).ToArray()), size);
         _paintedSize = size;
     }
 
@@ -310,41 +322,11 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         return TerminalText.Width(label) > width ? null : $"[{TerminalTheme.Muted}]{Markup.Escape(label)}[/]";
     }
 
-    /// <summary>Replaces only changed rows at stable geometry and restores the cursor below the prompt.</summary>
-    private void UpdateRows(IReadOnlyList<string> rows)
-    {
-        if (_paintedRows.Count != rows.Count)
-        {
-            EraseDraft();
-            foreach (var row in rows) console.MarkupLine(row);
-            return;
-        }
-
-        for (var row = 0; row < rows.Count; row++)
-        {
-            if (string.Equals(rows[row], _paintedRows[row], StringComparison.Ordinal)) continue;
-
-            var distance = rows.Count - row;
-            console.WriteAnsi(writer =>
-            {
-                writer.CursorUp(distance);
-                writer.Write("\r");
-            });
-            console.Markup(rows[row]);
-            console.WriteAnsi(writer =>
-            {
-                writer.EraseInLine(0);
-                writer.Write("\r");
-                writer.CursorDown(distance);
-            });
-        }
-    }
-
-    /// <summary>Removes the editing viewport before printing the accepted text into normal terminal history.</summary>
+    /// <summary>Removes the active draft while leaving committed turns in scrollback.</summary>
     private void EraseDraft()
     {
-        TerminalPromptDock.EraseTransientRows(console, _paintedRows.Select(row => TerminalText.Width(Markup.Remove(row))));
-        _paintedRows = [];
+        _region.Erase();
+        _paintedSize = default;
     }
 
     /// <summary>Clips a logical line around its caret without splitting Unicode characters or writing terminal controls.</summary>

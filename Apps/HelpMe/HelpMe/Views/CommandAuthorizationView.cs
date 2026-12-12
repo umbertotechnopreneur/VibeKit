@@ -39,8 +39,9 @@ public sealed class CommandAuthorizationView : ICommandInteraction
     private readonly ICommandClipboard _clipboard;
     private readonly Func<CommandDecision>? _decisionOverride;
     private string? _previewedCommand;
-    private CommandRiskAssessment? _pendingPopup;
-    private CommandReviewPopup? _reviewPopup;
+    private CommandPresentation? _presentation;
+    private InlineCommandView? _inline;
+    private InlineCommandOutput? _output;
 
     #endregion
 
@@ -83,8 +84,12 @@ public sealed class CommandAuthorizationView : ICommandInteraction
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
         ArgumentNullException.ThrowIfNull(assessment);
         _previewedCommand = command;
-        _pendingPopup = CanShowPopup ? assessment : null;
-        if (_pendingPopup is null) WritePreview(command, assessment);
+        if (UseInlineChat)
+        {
+            _presentation = new CommandPresentation(_text, command, assessment, RiskIcon(assessment.Level), RiskColor(assessment.Level));
+            Inline.Reset();
+        }
+        else WritePreview(command, assessment);
     }
 
     /// <summary>Writes the preview directly into scrollback for command-line and reduced terminal sessions.</summary>
@@ -145,21 +150,29 @@ public sealed class CommandAuthorizationView : ICommandInteraction
         var allowInput = editLimit.HasValue && _console.Profile.Capabilities.Interactive && _console.Profile.Capabilities.Ansi
             && _console.Profile.Out.IsTerminal && !Console.IsInputRedirected && !Console.IsOutputRedirected && _previewedCommand is { } preview
             && CommandExecutionService.CanUseSeparateInput(preview) && !InteractiveCommand.NeedsTerminal(preview);
-        var pendingPopup = _pendingPopup;
-        _pendingPopup = null;
-        var usePopup = pendingPopup is not null && CanShowPopup;
-        if (pendingPopup is not null && !usePopup) WritePreview(_previewedCommand!, pendingPopup);
         CommandDecision choice;
-        if (usePopup)
+        if (_presentation is { } presentation)
         {
-            var review = ShowPopup(pendingPopup!, executionMode, editLimit, cancellationToken);
-            if (review.Revision is not null)
+            var view = Inline;
+            IRenderable Preview(bool expanded) => presentation.Preview(view.Width, expanded);
+            while (true)
             {
-                return new(CommandReviewAction.Edit, review.Revision) { ConfirmRevision = true };
+                choice = executionMode switch
+                {
+                    CommandExecutionMode.Confirm => view.Choose(_text.Text("Command.Preview"), Preview,
+                        ReviewChoices(editLimit.HasValue, compact: true), CommandDecision.Cancel, cancellationToken, allowDisclosure: true),
+                    CommandExecutionMode.Direct => await view.CountDownAsync(Preview, editLimit.HasValue, cancellationToken).ConfigureAwait(false),
+                    _ => throw new ArgumentOutOfRangeException(nameof(executionMode))
+                };
+                if (choice != CommandDecision.Edit || editLimit is not { } maxLength) break;
+
+                view.Reset();
+                var revision = new InlineCommandEditor(_console, _text, view).Edit(_previewedCommand!, maxLength, cancellationToken);
+                executionMode = CommandExecutionMode.Confirm;
+                if (!string.IsNullOrWhiteSpace(revision) && revision != _previewedCommand)
+                    return new(CommandReviewAction.Edit, revision) { ConfirmRevision = true };
             }
-            choice = review.Choice;
-            executionMode = review.Mode;
-            if (choice is not (CommandDecision.Explain or CommandDecision.Execute)) ClosePopup();
+            if (choice is not (CommandDecision.Explain or CommandDecision.Execute)) CloseInline();
         }
         else
         {
@@ -192,7 +205,7 @@ public sealed class CommandAuthorizationView : ICommandInteraction
 
         var authorized = choice == CommandDecision.Execute;
 
-        if (authorized && !usePopup && executionMode == CommandExecutionMode.Confirm)
+        if (authorized && _presentation is null && executionMode == CommandExecutionMode.Confirm)
         {
             var command = TerminalText.ClipMiddle(_previewedCommand ?? string.Empty, 50);
 
@@ -210,19 +223,20 @@ public sealed class CommandAuthorizationView : ICommandInteraction
         return new(authorized ? CommandReviewAction.Execute : CommandReviewAction.Cancel) { LiveInput = authorized && allowInput };
     }
 
-    /// <summary>Restores the terminal buffer originally occupied by the active chat.</summary>
+    /// <summary>Releases the current transient command while preserving committed conversation output.</summary>
     public void EndInteraction()
     {
-        _pendingPopup = null;
+        _presentation = null;
         _previewedCommand = null;
-        ClosePopup();
+        _output = null;
+        CloseInline();
     }
 
-    /// <summary>Shows progress over chat or calls the assessment directly in a flowing terminal.</summary>
+    /// <summary>Shows assessment progress inside the active chat.</summary>
     public Task WaitForReviewAsync(string command, Func<CancellationToken, Task> assess, CancellationToken cancellationToken) =>
-        CanShowPopup ? ReviewPopup.WaitForReviewAsync(command, assess, cancellationToken) : assess(cancellationToken);
+        UseInlineChat ? Inline.WaitForReviewAsync(command, assess, cancellationToken) : assess(cancellationToken);
 
-    /// <summary>Localizes command workflow notices and shows blocked previews when a dialog is available.</summary>
+    /// <summary>Localizes command workflow notices and shows blocked previews inside the conversation.</summary>
     public Task ShowNoticeAsync(CommandInteractionNotice notice, CancellationToken cancellationToken = default)
     {
         var message = _text.Text(notice switch
@@ -243,98 +257,30 @@ public sealed class CommandAuthorizationView : ICommandInteraction
     /// <summary>Lets the chat user read the reasons a direct command was refused without offering execution.</summary>
     private bool ShowBlockedPreview(string reason, CancellationToken cancellationToken)
     {
-        var assessment = _pendingPopup;
-        _pendingPopup = null;
-        if (assessment is null) return false;
-        if (!CanShowPopup)
-        {
-            WritePreview(_previewedCommand!, assessment);
-            return false;
-        }
-
+        if (_presentation is not { } presentation) return false;
         var warning = new Text(reason, Style.Parse($"bold {TerminalTheme.Warning}"));
-        try
-        {
-            ReviewPopup.Choose(_text.Text("Command.Preview"),
-                new Rows(warning, new Text(" "), PopupDetails(_previewedCommand!, assessment)),
-                new[] { new TerminalMenuChoice<bool>(false, _text.Text("Common.Back")) }, false, cancellationToken);
-            return true;
-        }
-        finally
-        {
-            ClosePopup();
-        }
+        Inline.Choose(_text.Text("Command.Preview"),
+            _ => new Rows(warning, new Text(" "), presentation.Preview(Inline.Width, expanded: true)),
+            new[] { new TerminalMenuChoice<bool>(false, _text.Text("Common.Back")) }, false, cancellationToken);
+        return true;
     }
 
     #endregion
 
     #region Implementation
 
-    private bool CanShowPopup => _reviewPopup is not null || _decisionOverride is null && TerminalSession.For(_console) is
-    { ModeKey: "Terminal.Mode.Chat", HasPromptDock: true } && FullscreenViewport.CanUse(_console);
+    private bool UseInlineChat => _decisionOverride is null
+        && TerminalSession.For(_console) is { ModeKey: "Terminal.Mode.Chat", HasPromptDock: true }
+        && _console.Profile.Capabilities.Ansi && _console.Profile.Capabilities.Interactive && _console.Profile.Out.IsTerminal
+        && !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
-    private CommandReviewPopup ReviewPopup => _reviewPopup ??= new CommandReviewPopup(_console, _text);
+    private InlineCommandView Inline => _inline ??= new InlineCommandView(_console, _text);
 
-    /// <summary>Restores the chat scrollback before displaying the final result or handing off to another terminal.</summary>
-    private void ClosePopup()
+    /// <summary>Consumes temporary rows before emitting persistent text or switching input owners.</summary>
+    private void CloseInline()
     {
-        var popup = _reviewPopup;
-        _reviewPopup = null;
-        popup?.Dispose();
-    }
-
-    /// <summary>Switches between preview and editor while keeping one dialog open.</summary>
-    private (CommandDecision Choice, string? Revision, CommandExecutionMode Mode) ShowPopup(
-        CommandRiskAssessment assessment, CommandExecutionMode mode, int? editLimit,
-        CancellationToken cancellationToken)
-    {
-        var popup = ReviewPopup;
-        var command = _previewedCommand!;
-        var details = PopupDetails(command, assessment);
-        var title = _text.Text("Command.Preview");
-        while (true)
-        {
-            var choice = mode switch
-            {
-                CommandExecutionMode.Confirm => popup.Choose(title, details, ReviewChoices(editLimit.HasValue, compact: true),
-                    CommandDecision.Cancel, cancellationToken),
-                CommandExecutionMode.Direct => popup.CountDown(title, details, editLimit.HasValue, cancellationToken),
-                _ => throw new ArgumentOutOfRangeException(nameof(mode))
-            };
-            if (choice != CommandDecision.Edit || editLimit is not { } limit) return (choice, null, mode);
-
-            var revision = popup.Edit(command, limit, cancellationToken);
-            mode = CommandExecutionMode.Confirm;
-            if (string.IsNullOrWhiteSpace(revision) || string.Equals(revision, command, StringComparison.Ordinal)) continue;
-
-            return (choice, revision, mode);
-        }
-    }
-
-    /// <summary>Builds the scrollable command, context, risk score, and review disclosure for the modal.</summary>
-    private IRenderable PopupDetails(string command, CommandRiskAssessment assessment)
-    {
-        var rows = new List<IRenderable>
-        {
-            new Text(TerminalText.VisibleControls(command.ReplaceLineEndings("\n")), Style.Parse($"bold {TerminalTheme.Info}")),
-            new Text($"{RiskIcon(assessment.Level)}{_text.Text("Command.Risk")}  {assessment.Score}/100 · {_text.Text($"Command.Risk.{assessment.Level}")}",
-                Style.Parse($"bold {RiskColor(assessment.Level)}")),
-            new Text(" "),
-            TerminalTheme.PairGrid(
-            [
-                TerminalTheme.CompactMetric(_text.Text("Shell.PreviewLabel"), CommandShellResolver.Describe(assessment.Shell),
-                    TerminalTheme.AccentSecondary),
-                TerminalTheme.CompactMetric(_text.Text("Chat.DirectoryLabel"), TerminalText.Safe(assessment.WorkingDirectory))
-            ], preferredPairs: 1, width: Math.Max(1, _console.Profile.Width - 6)),
-            new Text(" "),
-            new Text(_text.Text(assessment.UsedAi ? "Command.AiReview" : "Command.LocalReview"), Style.Parse($"bold {TerminalTheme.Accent}")),
-            PoorMarkdownRenderer.CommandReviewContent(assessment.DescriptionMarkdown)
-        };
-        if (!string.IsNullOrWhiteSpace(assessment.Advisory))
-            rows.Add(new Text(TerminalText.Safe(assessment.Advisory), Style.Parse(TerminalTheme.Warning)));
-        rows.Add(new Text(" "));
-        rows.Add(new Text(_text.Text("Command.SendOutput"), Style.Parse(TerminalTheme.Muted)));
-        return new Rows(rows);
+        _inline?.Dispose();
+        _inline = null;
     }
 
     /// <summary>Offers approval, optional editing, and copying with cancellation selected by default.</summary>
@@ -351,8 +297,8 @@ public sealed class CommandAuthorizationView : ICommandInteraction
             choices.Add(ReviewChoice(CommandDecision.Terminal, "Command.TerminalTitle", "⌘", "#"));
         }
         choices.Add(ReviewChoice(CommandDecision.Explain, "Command.Explain", "?", "?"));
-        choices.Add(ReviewChoice(CommandDecision.Copy, compact ? "Command.PopupCopy" : "Command.Copy", "▤", "+"));
-        choices.Add(ReviewChoice(CommandDecision.CopyAndExit, compact ? "Command.PopupCopyAndExit" : "Command.CopyAndExit", "↗", "^"));
+        choices.Add(ReviewChoice(CommandDecision.Copy, compact ? "Command.ShortCopy" : "Command.Copy", "▤", "+"));
+        choices.Add(ReviewChoice(CommandDecision.CopyAndExit, compact ? "Command.ShortCopyAndExit" : "Command.CopyAndExit", "↗", "^"));
         return choices;
     }
 
@@ -382,15 +328,12 @@ public sealed class CommandAuthorizationView : ICommandInteraction
             new(false, _text.Text("Common.Cancel"), Tone: TerminalMenuTone.Negative),
             new(true, _text.Text("Command.BackToReview"))
         };
-        if (CanShowPopup)
+        if (_presentation is not null)
         {
-            var review = PoorMarkdownRenderer.CommandReviewContent(assessment.ExplanationMarkdown ?? assessment.DescriptionMarkdown);
-            IRenderable body = assessment.ExplanationMarkdown is null
-                ? new Rows(new Text(_text.Text("Command.ExplanationLocal"), Style.Parse(TerminalTheme.Muted)), new Text(" "), review)
-                : review;
-            var back = ReviewPopup.Choose(_text.Text("Command.Explain"), body, choices,
-                cancelled: false, cancellationToken);
-            if (!back) ClosePopup();
+            var details = new CommandPresentation(_text, _previewedCommand!, assessment, RiskIcon(assessment.Level), RiskColor(assessment.Level));
+            var back = Inline.Choose(_text.Text("Command.Explain"), _ => details.Preview(Inline.Width, true),
+                choices, cancelled: false, cancellationToken);
+            if (!back) CloseInline();
             return Task.FromResult(back);
         }
 
@@ -421,9 +364,15 @@ public sealed class CommandAuthorizationView : ICommandInteraction
 
     /// <summary>Creates a passive live-output view that can request local command interruption.</summary>
     /// <param name="silenceNoticeInterval">How long silence lasts before displaying an elapsed-time notice.</param>
-    public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, ChannelWriter<string>? input = null) =>
-        new TerminalCommandOutput(_console, _text, silenceNoticeInterval, input: input,
-            popup: _reviewPopup?.CreateExecutionView(_previewedCommand!));
+    public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, ChannelWriter<string>? input = null)
+    {
+        if (_presentation is not null)
+        {
+            Inline.Reset();
+            _output = new InlineCommandOutput(_console, _text, Inline, _presentation);
+        }
+        return new TerminalCommandOutput(_console, _text, silenceNoticeInterval, input: input, inline: _output);
+    }
 
     /// <summary>Shows bounded stdout, stderr, timeout, and exit metadata after an authorized command finishes.</summary>
     /// <param name="result">The captured output and execution status of the authorized command.</param>
@@ -434,7 +383,9 @@ public sealed class CommandAuthorizationView : ICommandInteraction
         var succeeded = result.State == CommandRunState.Completed;
         var exitLabel = result.Cancelled ? _text.Text("Command.Interrupted")
             : result.TimedOut ? _text.Text("Command.Timeout") : result.ExitCode?.ToString() ?? _text.Text("Command.Timeout");
-        TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Tool, speaker: _text.Text("Command.Output"));
+        CloseInline();
+        var title = _text.Text(_output is null ? "Command.Output" : "Command.InlineTitle");
+        TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Tool, speaker: title, separate: _output is null);
         var summary = _text.Text("Command.ExitCode") + ": " + exitLabel;
         var details = new List<IRenderable>
         {
@@ -443,14 +394,27 @@ public sealed class CommandAuthorizationView : ICommandInteraction
                 TimeSpan.FromMilliseconds(result.ElapsedMilliseconds), !_shell.Options.NoEmoji)
         };
 
-        if (!result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardOutput))
+        var inline = _output is { HasOutput: true } && _presentation is not null;
+        if (_output is { } log && _presentation is { } presentation)
+        {
+            var width = ConversationText.Column(_console).Width;
+            details.Insert(0, presentation.Summary(width));
+            if (result.Cancelled && (result.StandardOutput.Length > 0 || result.StandardError.Length > 0))
+                details.Add(new Text(_text.Text("Command.Partial"), Style.Parse(TerminalTheme.Warning)));
+            details.AddRange(log.Finish(width, result.State == CommandRunState.Failed));
+            var session = TerminalSession.For(_console);
+            log.ForgetPrivateOutput();
+            session.LastCommand = log;
+        }
+
+        if (!inline && !result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardOutput))
         {
             details.Add(new Text(" "));
             details.Add(new Text("STDOUT", Style.Parse($"bold {TerminalTheme.Info}")));
             details.Add(new Text(TerminalText.Safe(result.StandardOutput).TrimEnd('\r', '\n'), Style.Parse(TerminalTheme.Primary)));
         }
 
-        if (!result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardError))
+        if (!inline && !result.OutputWasStreamed && !string.IsNullOrWhiteSpace(result.StandardError))
         {
             // Successful commands can also write progress and informational messages to stderr.
             var errorColor = succeeded ? TerminalTheme.Warning : TerminalTheme.Error;

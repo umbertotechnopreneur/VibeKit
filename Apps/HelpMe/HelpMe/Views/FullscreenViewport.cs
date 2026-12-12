@@ -60,15 +60,6 @@ internal static class FullscreenViewport
         });
     }
 
-    /// <summary>Opens an alternate buffer for a dialog that spans asynchronous work.</summary>
-    internal static IDisposable Open(IAnsiConsole console)
-    {
-        ArgumentNullException.ThrowIfNull(console);
-        console.WriteAnsi("\u001b[?1049h");
-        console.Cursor.Hide();
-        return new AlternateBuffer(console);
-    }
-
     /// <summary>Moves to the top of the disposable surface and clears it only when its frame or theme changed.</summary>
     internal static FullscreenFrame BeginFrame(IAnsiConsole console, FullscreenFrame? previous)
     {
@@ -88,26 +79,6 @@ internal static class FullscreenViewport
         });
 
         return frame;
-    }
-
-    /// <summary>Returns to the original terminal buffer after an asynchronous dialog.</summary>
-    private sealed class AlternateBuffer(IAnsiConsole console) : IDisposable
-    {
-        private bool _disposed;
-
-        /// <summary>Restores the original screen, cursor and terminal style once.</summary>
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-
-            try { console.WriteAnsi(writer => writer.ResetStyle()); }
-            finally
-            {
-                console.WriteAnsi("\u001b[?1049l");
-                console.Cursor.Show();
-            }
-        }
     }
 
     #endregion

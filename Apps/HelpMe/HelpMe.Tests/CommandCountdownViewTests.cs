@@ -100,6 +100,28 @@ public sealed class CommandCountdownViewTests
         Assert.Equal(1_000, clock.Timestamp);
     }
 
+    /// <summary>Hiding the command during resize suspends automatic approval until a visible five-second interval elapses.</summary>
+    [Fact]
+    public async Task Countdown_HiddenPreviewPausesUntilRestored()
+    {
+        var clock = new AdvancingTimeProvider();
+        var view = CreateView([], clock);
+        var paints = 0;
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var choice = await view.WaitForDecisionAsync(guard.Token, false, _ => ++paints >= 4);
+        Assert.Equal(CommandDecision.Execute, choice);
+        Assert.True(clock.Timestamp >= 9_000);
+    }
+
+    /// <summary>A hidden command cannot be executed with Enter but remains cancellable.</summary>
+    [Fact]
+    public async Task Countdown_HiddenEnterDoesNotExecute()
+    {
+        var view = CreateView([new('\r', ConsoleKey.Enter, false, false, false),
+            new('\u001b', ConsoleKey.Escape, false, false, false)], new AdvancingTimeProvider());
+        Assert.Equal(CommandDecision.Cancel, await view.WaitForDecisionAsync(default, false, _ => false));
+    }
+
     /// <summary>Honors application shutdown before producing an execution decision.</summary>
     [Fact]
     public async Task Countdown_Shutdown_NeverApproves()

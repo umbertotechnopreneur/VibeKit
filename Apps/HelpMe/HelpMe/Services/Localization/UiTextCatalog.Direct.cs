@@ -89,10 +89,9 @@ internal static partial class UiTextCatalog
             German: "Eingabe startet sofort · Esc bricht ab · Strg+C bricht ab",
             Spanish: "Intro ejecuta ahora · Esc cancela · Ctrl+C cancela",
             Vietnamese: "Enter chạy ngay · Esc hủy · Ctrl+C hủy"));
-        entries.Add("Direct.PopupCancelAlias", new("Ctrl+C", "Ctrl+C", "Ctrl+C", "Strg+C", "Ctrl+C", "Ctrl+C"));
-        entries.Add("Direct.PopupEdit", new("Edit", "Modifica", "Modifier", "Bearbeiten", "Editar", "Sửa"));
-        entries.Add("Direct.PopupTerminal", new("Terminal", "Terminale", "Terminal", "Terminal", "Terminal", "Terminal"));
-        entries.Add("Direct.PopupExplain", new("Explain", "Spiega", "Expliquer", "Erklären", "Explicar", "Giải thích"));
+        entries.Add("Direct.ShortCancelAlias", new("Ctrl+C", "Ctrl+C", "Ctrl+C", "Strg+C", "Ctrl+C", "Ctrl+C"));
+        entries.Add("Direct.ShortEdit", new("Edit", "Modifica", "Modifier", "Bearbeiten", "Editar", "Sửa"));
+        entries.Add("Direct.ShortTerminal", new("Terminal", "Terminale", "Terminal", "Terminal", "Terminal", "Terminal"));
         entries.Add("Direct.Blocked", new(
             English: "Command blocked: direct mode refuses high, critical or unknown risk. No command was executed.",
             Italian: "Comando bloccato: la modalità direct rifiuta rischi alti, critici o sconosciuti. Nessun comando eseguito.",

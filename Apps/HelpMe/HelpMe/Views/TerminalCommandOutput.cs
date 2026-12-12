@@ -33,7 +33,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
 
     private readonly IAnsiConsole _console;
     private readonly ILocalizationService _text;
-    private readonly CommandExecutionPopup? _popup;
+    private readonly InlineCommandOutput? _inline;
     private readonly TimeSpan _silenceNoticeInterval;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly CancellationTokenSource _stop = new();
@@ -58,9 +58,9 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     private bool _inputClosed;
     private bool _detached;
     private int _transientCells;
-    private bool _popupDirty;
-    private string? _popupInputNotice;
-    private (int Width, int Height, long Seconds)? _popupFrame;
+    private bool _inlineDirty;
+    private string? _inlineInputNotice;
+    private (int Width, int Height, long Tick)? _inlineFrame;
 
     #endregion
 
@@ -72,9 +72,9 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <param name="silenceNoticeInterval">Delay before a status notice when the child has no new output.</param>
     /// <param name="clock">Clock used to measure elapsed time.</param>
     /// <param name="input">The live input channel for this execution.</param>
-    /// <param name="popup">The existing chat popup used for execution, when available.</param>
+    /// <param name="inline">The inline output area shared with the command review.</param>
     internal TerminalCommandOutput(IAnsiConsole console, ILocalizationService text, TimeSpan silenceNoticeInterval,
-        TimeProvider? clock = null, ChannelWriter<string>? input = null, CommandExecutionPopup? popup = null)
+        TimeProvider? clock = null, ChannelWriter<string>? input = null, InlineCommandOutput? inline = null)
     {
         _clock = clock ?? TimeProvider.System;
         _started = _clock.GetTimestamp();
@@ -82,10 +82,10 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         _console = console;
         _text = text;
         _input = input;
-        _popup = popup;
+        _inline = inline;
         _canRedraw = console.Profile.Capabilities.Interactive && console.Profile.Capabilities.Ansi && console.Profile.Out.IsTerminal;
         _silenceNoticeInterval = _canRedraw ? TimeSpan.FromSeconds(1) : silenceNoticeInterval;
-        if (_popup is null)
+        if (_inline is null)
         {
             TerminalTheme.WriteRule(_console, text.Text("Command.Running"), TerminalTheme.Info);
 
@@ -104,9 +104,9 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             }
             _reader = new TerminalInputReader(console.Input, ReplyLimit, win32Encoding: OperatingSystem.IsWindows());
         }
-        if (_popup is not null)
+        if (_inline is not null)
         {
-            try { PaintPopup(_started); }
+            try { PaintInline(_started); }
             catch
             {
                 _paste?.Dispose();
@@ -125,7 +125,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     public CancellationToken StopToken => _stop.Token;
 
     public bool InputWasSent { get; private set; }
-    public bool RetainsStreamedOutput => _popup is null;
+    public bool RetainsStreamedOutput => _inline is null;
 
     #endregion
 
@@ -138,11 +138,11 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         lock (_gate)
         {
             if (_disposed) return;
-            if (_popup is not null)
+            if (_inline is not null)
             {
-                _popup.Write(update);
+                _inline.Write(update);
                 _lastOutput = _clock.GetTimestamp();
-                _popupDirty = true;
+                _inlineDirty = true;
                 return;
             }
             ClearTransient();
@@ -216,7 +216,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
             lock (_gate)
             {
                 _state = result.State;
-                if (_popup is not null) PaintPopup(_clock.GetTimestamp(), result);
+                _inline?.EndReply(InputWasSent);
             }
         }
         finally
@@ -235,7 +235,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         {
             lock (_gate)
             {
-                if (_popup is null)
+                if (_inline is null)
                 {
                     ClearTransient();
                     if (_stream.HasValue) FinishLine();
@@ -256,7 +256,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <summary>Updates the clock even while the input reader waits for a complete key or paste.</summary>
     private async Task MonitorSilenceAsync()
     {
-        using var timer = new PeriodicTimer(_popup is null ? TimeSpan.FromSeconds(1) : TimeSpan.FromMilliseconds(100));
+        using var timer = new PeriodicTimer(_inline is null ? TimeSpan.FromSeconds(1) : TimeSpan.FromMilliseconds(100));
         try
         {
             while (await timer.WaitForNextTickAsync(_shutdown.Token).ConfigureAwait(false))
@@ -289,22 +289,29 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
                             {
                                 if (_state != CommandRunState.Running) break;
                                 _state = CommandRunState.StopRequested;
-                                if (_popup is null)
+                                if (_inline is null)
                                 {
                                     ClearTransient();
                                     if (_stream.HasValue) FinishLine();
                                     _console.WriteLine(_text.Text("Command.Stopping"));
                                 }
-                                else PaintPopup(_clock.GetTimestamp());
+                                else PaintInline(_clock.GetTimestamp());
                             }
                             await _stop.CancelAsync().ConfigureAwait(false);
                             break;
                         }
-                        if (_input is not null)
+                        lock (_gate)
                         {
-                            lock (_gate)
+                            if (_state != CommandRunState.Running) break;
+                            if (_inline is not null && entry.Key is { } key && _inline.Handle(key, _input is not null && !_inputClosed))
                             {
-                                if (_state != CommandRunState.Running) break;
+                                _inlineInputNotice = null;
+                                PaintInline(_clock.GetTimestamp());
+                                continue;
+                            }
+                            if (_input is not null && !_inputClosed)
+                            {
+                                _inline?.BeginReply();
                                 EditReply(entry);
                             }
                         }
@@ -361,7 +368,8 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
                 _input.TryComplete();
                 _inputClosed = true;
             }
-            ShowReply(eof ? "stdin · EOF" : "stdin ↵");
+            _inline?.EndReply(InputWasSent);
+            ShowReply(_inline is null ? eof ? "stdin · EOF" : "stdin ↵" : null);
             return;
         }
 
@@ -377,11 +385,11 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <summary>Updates the reply editor or its transient confirmation without disturbing live output.</summary>
     private void ShowReply(string? notice = null)
     {
-        if (_popup is null) ShowTransient(notice ?? DraftLabel());
+        if (_inline is null) ShowTransient(notice ?? DraftLabel());
         else
         {
-            _popupInputNotice = notice;
-            PaintPopup(_clock.GetTimestamp());
+            _inlineInputNotice = notice;
+            PaintInline(_clock.GetTimestamp());
         }
     }
 
@@ -397,7 +405,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     /// <summary>Leaves a rejected reply editable and shows the reason beside the output.</summary>
     private void WriteInputNotice(string message)
     {
-        if (_popup is not null)
+        if (_inline is not null)
         {
             ShowReply(message);
             return;
@@ -444,12 +452,12 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
         {
             if (_disposed) return;
             var now = _clock.GetTimestamp();
-            if (_popup is not null)
+            if (_inline is not null)
             {
                 if (_state is CommandRunState.Running or CommandRunState.StopRequested
-                    && (_popupDirty || _popupFrame != PopupFrame(_clock.GetElapsedTime(_started, now))))
+                    && (_inlineDirty || _inlineFrame != InlineFrame(_clock.GetElapsedTime(_started, now))))
                 {
-                    PaintPopup(now);
+                    PaintInline(now);
                 }
                 return;
             }
@@ -476,19 +484,20 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     }
 
     /// <summary>Draws one synchronized execution frame and coalesces stream updates between frames.</summary>
-    private void PaintPopup(long now, CommandExecutionResult? result = null)
+    private void PaintInline(long now)
     {
         var elapsed = _clock.GetElapsedTime(_started, now);
         var idle = _clock.GetElapsedTime(_lastOutput ?? _started, now);
-        _popup!.Paint(elapsed, idle, _state, _input is null || result is not null ? null : _draft,
-            _inputClosed, _popupInputNotice, result);
-        _popupFrame = PopupFrame(elapsed);
-        _popupDirty = false;
+        _inline!.Paint(elapsed, idle, _state, _input is null ? null : _draft,
+            _inputClosed, _inlineInputNotice);
+        _inlineFrame = InlineFrame(elapsed);
+        _inlineDirty = false;
     }
 
     /// <summary>Tracks the displayed timer and viewport so silent processes repaint on resize.</summary>
-    private (int Width, int Height, long Seconds) PopupFrame(TimeSpan elapsed) =>
-        (_console.Profile.Width, _console.Profile.Height, (long)elapsed.TotalSeconds);
+    private (int Width, int Height, long Tick) InlineFrame(TimeSpan elapsed) =>
+        (_console.Profile.Width, _console.Profile.Height, TerminalSession.For(_console).Options.NoAnimation
+            ? (long)elapsed.TotalSeconds : (long)elapsed.TotalMilliseconds / 180);
 
     /// <summary>Restricts erasure to unwrapped ASCII rows with unchanged terminal dimensions.</summary>
     private bool CanRewrite() => _console.Profile.Capabilities.Ansi

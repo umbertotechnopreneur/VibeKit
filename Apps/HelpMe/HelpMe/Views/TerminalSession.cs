@@ -44,6 +44,7 @@ internal sealed class TerminalSession
 
     internal Func<HelpMe.Models.AppLicense>? License { get; set; }
 
+    internal InlineCommandOutput? LastCommand { get; set; }
     internal TerminalTranscript History { get; } = new();
     internal TerminalTurnBorder? TurnBorder { get; set; }
     internal bool HasPromptDock { get; set; }
@@ -77,6 +78,7 @@ internal sealed class TerminalSession
         LastStatus = null;
         HasPromptDock = false;
         TurnBorder = null;
+        LastCommand = null;
         History.Clear();
         _elapsed.Restart();
     }

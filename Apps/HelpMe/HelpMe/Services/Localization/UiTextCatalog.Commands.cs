@@ -125,13 +125,32 @@ internal static partial class UiTextCatalog
             German: "Antwort tippen oder einfügen · Enter sendet · Strg+D schließt stdin · Esc stoppt. Nach einer Antwort bleibt die Ausgabe lokal.",
             Spanish: "Escribe o pega una respuesta · Intro envía · Ctrl+D cierra stdin · Esc detiene. Si respondes, la salida se queda en tu terminal.",
             Vietnamese: "Nhập hoặc dán câu trả lời · Enter gửi · Ctrl+D đóng stdin · Esc dừng. Nếu bạn trả lời, đầu ra chỉ hiện tại đây."));
-        entries.Add("Command.StdinPopupKeys", new(
-            English: "Type or paste · Enter sends · Ctrl+D closes stdin · Esc stops. Reply keeps output local.",
-            Italian: "Scrivi o incolla · Invio invia · Ctrl+D chiude stdin · Esc interrompe. Se rispondi, l’output resta locale.",
-            French: "Saisir ou coller · Entrée envoie · Ctrl+D ferme stdin · Échap arrête. Une réponse garde la sortie locale.",
-            German: "Tippen oder einfügen · Enter sendet · Strg+D schließt stdin · Esc stoppt. Mit Antwort bleibt die Ausgabe lokal.",
-            Spanish: "Escribe o pega · Intro envía · Ctrl+D cierra stdin · Esc detiene. Si respondes, la salida queda en tu terminal.",
-            Vietnamese: "Nhập hoặc dán · Enter gửi · Ctrl+D đóng stdin · Esc dừng. Nếu trả lời, đầu ra chỉ hiện tại đây."));
+        entries.Add("Command.Review", new("Review", "Revisione", "Révision", "Prüfung", "Revisión", "Đánh giá"));
+        entries.Add("Command.ReviewPaused", new("Paused", "In pausa", "En pause", "Pausiert", "En pausa", "Tạm dừng"));
+        entries.Add("Command.InlineTitle", new("Command", "Comando", "Commande", "Befehl", "Comando", "Lệnh"));
+        entries.Add("Command.InputLocal", new(
+            "If you reply, output stays local.", "Se rispondi, l’output resta sul dispositivo.",
+            "Si vous répondez, la sortie reste locale.", "Bei einer Antwort bleibt die Ausgabe lokal.",
+            "Si respondes, la salida se queda en el dispositivo.", "Nếu bạn trả lời, đầu ra chỉ hiện tại đây."));
+        entries.Add("Command.SentLocal", new(
+            "Reply sent · Local output only", "Risposta inviata · Output solo locale",
+            "Réponse envoyée · Sortie locale", "Antwort gesendet · Nur lokale Ausgabe",
+            "Respuesta enviada · Salida local", "Đã gửi câu trả lời · Đầu ra cục bộ"));
+        entries.Add("Command.InProgress", new("Running", "In esecuzione", "En cours", "Wird ausgeführt", "En curso", "Đang chạy"));
+        entries.Add("Command.InlineRisk", new("Risk", "Rischio", "Risque", "Risiko", "Riesgo", "Rủi ro"));
+        entries.Add("Command.LogLimit", new(
+            "Earlier output omitted.", "Le prime righe sono state omesse.", "Premières lignes omises.",
+            "Frühere Zeilen ausgelassen.", "Se omitieron las primeras líneas.", "Đã lược bớt các dòng đầu."));
+        entries.Add("Command.SendLine", new("Send", "Invia", "Envoyer", "Senden", "Enviar", "Gửi"));
+        entries.Add("Command.Stop", new("Stop", "Interrompi", "Arrêter", "Stoppen", "Detener", "Dừng"));
+        entries.Add("Command.InputEnd", new("End input", "Fine input", "Fin de saisie", "Eingabe beenden", "Fin de entrada", "Kết thúc nhập"));
+        entries.Add("Command.Waiting", new(
+            "No output yet.", "Il comando non ha ancora prodotto output.", "Aucune sortie pour le moment.",
+            "Noch keine Ausgabe.", "Aún no hay salida.", "Chưa có đầu ra."));
+        entries.Add("Command.LastOutput", new(
+            "Last output {0} ago", "Ultimo output {0} fa", "Dernière sortie il y a {0}",
+            "Letzte Ausgabe vor {0}", "Última salida hace {0}", "Đầu ra gần nhất cách đây {0}"));
+        entries.Add("Command.Partial", new("Partial output", "Output parziale", "Sortie partielle", "Teilausgabe", "Salida parcial", "Đầu ra một phần"));
         entries.Add("Command.Execute", new(
             English: "Run",
             Italian: "Esegui",
@@ -148,14 +167,14 @@ internal static partial class UiTextCatalog
             "Enter prüft den bearbeiteten Befehl. Umschalt+Enter fügt eine Zeile ein. Esc bricht ab.",
             "Intro vuelve a revisar el comando. Mayús+Intro añade una línea. Esc cancela.",
             "Enter để đánh giá lại lệnh. Shift+Enter thêm dòng. Esc để hủy."));
-        entries.Add("Command.EditPopupKeys", new(
+        entries.Add("Command.EditorKeys", new(
             "Enter Review · Shift+Enter New line · Ctrl+U Clear · Esc Back",
             "Invio Anteprima · Maiusc+Invio A capo · Ctrl+U Svuota · Esc Indietro",
             "Entrée Aperçu · Maj+Entrée Nouvelle ligne · Ctrl+U Effacer · Échap Retour",
             "Enter Vorschau · Umschalt+Enter Neue Zeile · Strg+U Leeren · Esc Zurück",
             "Intro Vista previa · Mayús+Intro Nueva línea · Ctrl+U Borrar · Esc Atrás",
             "Enter Xem trước · Shift+Enter Xuống dòng · Ctrl+U Xóa · Esc Quay lại"));
-        entries.Add("Command.EditPopupLine", new(
+        entries.Add("Command.EditorLine", new(
             "Line {0} of {1}", "Riga {0} di {1}", "Ligne {0} sur {1}",
             "Zeile {0} von {1}", "Línea {0} de {1}", "Dòng {0} trên {1}"));
         entries.Add("Command.Reviewing", new(
@@ -182,10 +201,6 @@ internal static partial class UiTextCatalog
         entries.Add("Command.ReviewBack", new(
             "Enter/Esc {0}", "Invio/Esc {0}", "Entrée/Échap {0}",
             "Enter/Esc {0}", "Intro/Esc {0}", "Enter/Esc {0}"));
-        entries.Add("Command.ReviewKeysCompact", new(
-            "↑/↓ {0}/{1} · Enter confirm · Esc cancel", "↑/↓ {0}/{1} · Invio conferma · Esc annulla",
-            "↑/↓ {0}/{1} · Entrée valider · Échap annuler", "↑/↓ {0}/{1} · Enter bestätigen · Esc zurück",
-            "↑/↓ {0}/{1} · Intro confirmar · Esc cancelar", "↑/↓ {0}/{1} · Enter xác nhận · Esc hủy"));
         entries.Add("Command.ReviewScrollKeys", new(
             "PgUp/PgDn scroll", "PgSu/PgGiù scorri", "PgUp/PgDn défiler",
             "Bild↑/Bild↓ blättern", "RePág/AvPág desplazar", "PgUp/PgDn cuộn"));
@@ -213,14 +228,14 @@ internal static partial class UiTextCatalog
         entries.Add("Command.InsertDraft", new(
             "Put in the prompt without running", "Metti nel prompt senza eseguire", "Placer dans l’invite sans exécuter",
             "Ohne Ausführung in die Eingabe übernehmen", "Poner en el prompt sin ejecutar", "Đưa vào ô nhập mà không chạy"));
-        entries.Add("Command.PopupCopy", new(
+        entries.Add("Command.ShortCopy", new(
             English: "Copy",
             Italian: "Copia",
             French: "Copier",
             German: "Kopieren",
             Spanish: "Copiar",
             Vietnamese: "Sao chép"));
-        entries.Add("Command.PopupCopyAndExit", new(
+        entries.Add("Command.ShortCopyAndExit", new(
             English: "Copy and exit",
             Italian: "Copia ed esci",
             French: "Copier et quitter",

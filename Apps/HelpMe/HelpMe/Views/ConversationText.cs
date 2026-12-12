@@ -51,11 +51,12 @@ internal static class ConversationText
         var (width, indent) = Column(console);
         var options = new RenderOptions(console.Profile.Capabilities, new Size(console.Profile.Width, console.Profile.Height));
         var segments = content.Render(options, width);
+        var gutter = TerminalSession.For(console).TurnBorder?.Gutter(indent, options.Unicode) ?? new string(' ', indent);
 
         foreach (var line in Segment.SplitLines(segments))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            console.Write(new Text(new string(' ', indent)));
+            console.Markup(gutter);
 
             foreach (var segment in line)
             {
@@ -70,6 +71,15 @@ internal static class ConversationText
 
             console.WriteLine();
         }
+    }
+
+    /// <summary>Separates content vertically while continuing any active section edge.</summary>
+    internal static void Blank(IAnsiConsole console)
+    {
+        var indent = Column(console).Indent;
+        if (TerminalSession.For(console).TurnBorder is { } border)
+            console.Markup(border.Gutter(indent, console.Profile.Capabilities.Unicode));
+        console.WriteLine();
     }
 
     #endregion

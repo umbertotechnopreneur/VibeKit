@@ -32,6 +32,41 @@ internal sealed class TerminalOverlayPainter(IAnsiConsole console, Func<Fullscre
 
     private FullscreenFrame CurrentFrame => new(console.Profile.Width, console.Profile.Height, TerminalTheme.Current.Id);
 
+    /// <summary>Places the footer against the bottom of the dialog's current content area.</summary>
+    internal void PaintWithFooter(IRenderable content, IReadOnlyList<IRenderable> footer, string title) =>
+        Paint(new DockedContent(content, footer), title);
+
+    /// <summary>Fills the area between the content and the footer, reserving the footer's physical rows.</summary>
+    internal static IEnumerable<Segment> DockFooter(RenderOptions options, int width,
+        IEnumerable<IEnumerable<Segment>> body, IReadOnlyList<IRenderable> footer)
+    {
+        var height = options.Height ?? options.ConsoleSize.Height;
+        var footerLines = footer.SelectMany(item => Segment.SplitLines(item.Render(options, width)))
+            .TakeLast(height).ToArray();
+        var bodyHeight = height - footerLines.Length;
+
+        var lines = body.Concat(Enumerable.Repeat<IEnumerable<Segment>>([], bodyHeight))
+            .Take(bodyHeight).Concat(footerLines);
+        var first = true;
+        foreach (var line in lines)
+        {
+            if (!first) yield return Segment.LineBreak;
+            first = false;
+            foreach (var segment in line) yield return segment;
+        }
+    }
+
+    /// <summary>Uses the dialog's assigned dimensions for a body and a bottom-aligned footer.</summary>
+    private sealed class DockedContent(IRenderable content, IReadOnlyList<IRenderable> footer) : IRenderable
+    {
+        /// <summary>Measures the content and footer against the dialog width.</summary>
+        public Measurement Measure(RenderOptions options, int maxWidth) => new(1, maxWidth);
+
+        /// <summary>Renders content above the bottom-aligned footer.</summary>
+        public IEnumerable<Segment> Render(RenderOptions options, int maxWidth) =>
+            DockFooter(options, maxWidth, Segment.SplitLines(content.Render(options, maxWidth)), footer);
+    }
+
     /// <summary>Requests a fresh rendering of the workspace on the next paint.</summary>
     internal void InvalidateBackdrop() => _previousFrame = null;
 

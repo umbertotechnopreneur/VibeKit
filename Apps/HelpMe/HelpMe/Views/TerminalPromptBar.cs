@@ -53,17 +53,29 @@ internal sealed class TerminalPromptBar(
         return rows;
     }
 
-    /// <summary>Shows the active interpreter and conversational goal at the bottom of the input.</summary>
-    internal IReadOnlyList<string> Footer(int width, bool unicode)
+    /// <summary>Aligns the complete shell status to the right when it fits beside the primary content.</summary>
+    internal string TopLine(string primary, int width, bool unicode, bool centered = false, bool includeStatus = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        var plain = Markup.Remove(primary);
+        var primaryWidth = TerminalText.Width(plain);
+        if (primaryWidth > width)
+            return $"[{TerminalTheme.Muted}]{Markup.Escape(TerminalText.Clip(plain, width))}[/]";
 
-        if (status is null || session is null || !showStatus) return [];
+        var offset = centered && primaryWidth > 0 ? (width - primaryWidth) / 2 : 0;
+        var left = new string(' ', offset) + primary;
+        var available = width - offset - primaryWidth;
+        var right = includeStatus ? ShellStatus(available - (primaryWidth > 0 ? 2 : 0), unicode) : null;
+        return right is null ? left : left + new string(' ', available - TerminalText.Width(Markup.Remove(right))) + right;
+    }
 
+    /// <summary>Fits the shell, working directory, and execution mode as one indivisible group.</summary>
+    internal string? ShellStatus(int width, bool unicode)
+    {
+        if (status is null || session is null || !showStatus || width <= 0) return null;
         var windows = OperatingSystem.IsWindows();
-        var platform = windows ? "Windows" : "Linux";
         var logo = session.Options.NoEmoji || !unicode ? string.Empty : session.Options.NerdFont
-            ? (windows ? "\uf17a " : "\uf17c ") : (windows ? "🪟 " : "🐧 ");
+            ? (windows ? "\uf17a " : "\uf17c ") : (windows ? "⊞ " : "🐧 ");
         var shell = text.Text("Shell." + status.ActiveShell);
         var shellLogo = unicode && !session.Options.NoEmoji && session.Options.NerdFont
             ? status.ActiveShell switch
@@ -75,41 +87,29 @@ internal sealed class TerminalPromptBar(
             }
             : string.Empty;
         var separator = unicode ? " · " : " / ";
-        var identity = logo + platform + separator + shellLogo + shell;
-        var rows = new List<string>();
-        var row = $"[bold {TerminalTheme.Accent}]{Markup.Escape(TerminalText.Clip(identity, width))}[/]";
-        var used = TerminalText.Width(identity);
+        var row = $"[bold {TerminalTheme.Accent}]{Markup.Escape(logo + shellLogo + shell)}[/]";
         if (status.WorkingDirectory is { } directory)
         {
             var path = TerminalText.Safe(directory).Replace('\n', ' ');
             var mode = status.ActiveShell is CommandShell.Cmd or CommandShell.Auto ? string.Empty
                 : text.Text(status.ExecutionMode == CommandExecutionMode.Direct ? "Chat.ModeAuto" : "Chat.ModeAsk");
             var modeStyle = status.ExecutionMode == CommandExecutionMode.Direct ? TerminalTheme.Warning : TerminalTheme.Primary;
-            var modeWidth = mode.Length == 0 ? 0 : TerminalText.Width(mode + separator);
-            var remaining = width - used - modeWidth - TerminalText.Width(separator);
-            if (remaining < 12)
-            {
-                rows.Add(row);
-                row = string.Empty;
-                remaining = width - modeWidth;
-            }
-            if (remaining > 0)
-            {
-                var display = TerminalText.Clip(TerminalText.ClipMiddle(path, remaining), remaining);
-                row += (row.Length > 0 ? separator : string.Empty) + $"[{TerminalTheme.Muted}]{Markup.Escape(display)}[/]";
-            }
+            row += $"{separator}[{TerminalTheme.Muted}]{Markup.Escape(path)}[/]";
             if (mode.Length > 0)
-                row += (row.Length > 0 ? separator : string.Empty) + $"[bold {modeStyle}]{Markup.Escape(TerminalText.Clip(mode, width))}[/]";
+                row += $"{separator}[bold {modeStyle}]{Markup.Escape(mode)}[/]";
         }
-        rows.Add(row);
-        if (status.Goal is { } goal)
-        {
-            var label = text.Text("Chat.GoalLabel") + ":";
-            var value = TerminalText.Clip(goal, width - TerminalText.Width(label) - 1);
-            var rowLabel = $"[bold {TerminalTheme.Accent}]{Markup.Escape(TerminalText.Clip(label, width))}[/]";
-            rows.Add(value.Length == 0 ? rowLabel : $"{rowLabel} [{TerminalTheme.Primary}]{Markup.Escape(value)}[/]");
-        }
-        return rows;
+        return TerminalText.Width(Markup.Remove(row)) <= width ? row : null;
+    }
+
+    /// <summary>Shows the current conversational goal independently of shell status.</summary>
+    internal string? GoalLine(int width)
+    {
+        if (!showStatus || status?.Goal is not { } goal) return null;
+
+        var label = text.Text("Chat.GoalLabel") + ":";
+        var value = TerminalText.Clip(goal, width - TerminalText.Width(label) - 1);
+        var rowLabel = $"[bold {TerminalTheme.Accent}]{Markup.Escape(TerminalText.Clip(label, width))}[/]";
+        return value.Length == 0 ? rowLabel : $"{rowLabel} [{TerminalTheme.Primary}]{Markup.Escape(value)}[/]";
     }
 
     #endregion

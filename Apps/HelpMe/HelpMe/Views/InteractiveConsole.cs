@@ -22,21 +22,6 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
-/// <summary>Signals that an interactive terminal flow was cancelled with the Escape key.</summary>
-internal sealed class InteractiveFlowCanceledException : OperationCanceledException
-{
-
-    #region Initialization
-
-    /// <summary>Creates the signal raised when Escape cancels only the active interactive flow.</summary>
-    public InteractiveFlowCanceledException()
-        : base("The current interactive flow was cancelled.")
-    {
-    }
-
-    #endregion
-}
-
 /// <summary>Wraps console output and converts Escape input into a flow-level cancellation.</summary>
 internal sealed class EscapeAwareAnsiConsole : IAnsiConsole
 {

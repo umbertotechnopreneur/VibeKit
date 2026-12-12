@@ -34,15 +34,13 @@ public sealed record SetupViewState(
 
     public bool ContextBudgetOverridden { get; init; }
 
-    public CostOverview? Costs { get; init; }
+    public Func<CostOverview>? LoadCosts { get; init; }
 
     public SettingsFeatureOverview? FeatureOverview { get; init; }
 
     public Action? OpenMemories { get; init; }
 
-    public IReadOnlyList<PersistentMemory> SavedMemories { get; init; } = [];
-
-    public Func<IReadOnlyList<PersistentMemory>>? RefreshSavedMemories { get; init; }
+    public Func<IReadOnlyList<PersistentMemory>>? LoadSavedMemories { get; init; }
 
     public bool SaveSucceeded { get; init; }
 

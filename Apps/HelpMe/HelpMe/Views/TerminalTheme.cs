@@ -55,6 +55,8 @@ internal static class TerminalTheme
     internal static string Error => Current.Colors.Error;
     internal static string SelectionBackground => Current.Colors.SelectionBackground;
     internal static string SelectionForeground => Current.Colors.SelectionForeground;
+    internal static string PositiveAction => $"{Background} on {Success}";
+    internal static string NegativeAction => $"{TerminalThemeColors.NegativeActionForeground} on {TerminalThemeColors.NegativeActionBackground}";
 
     #endregion
 
@@ -171,14 +173,15 @@ internal static class TerminalTheme
     }
 
     /// <summary>Writes an accessible 80%-width divider with a concise section label.</summary>
-    internal static void WriteRule(IAnsiConsole console, string title, string? color = null)
+    internal static void WriteRule(IAnsiConsole console, string title, string? color = null, int indent = 0)
     {
         ArgumentNullException.ThrowIfNull(console);
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         var targetWidth = Math.Max(1, (int)Math.Floor(console.Profile.Width * 0.8d));
 
         console.WriteLine();
-        console.Write(new ThemeSeparator(title, color, targetWidth));
+        var rule = new ThemeSeparator(title, color, targetWidth);
+        console.Write(indent > 0 ? new Padder(rule, new Padding(indent, 0, 0, 0)) : rule);
         console.WriteLine();
     }
 

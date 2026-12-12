@@ -18,6 +18,7 @@
 
 
 using System.Text.RegularExpressions;
+using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
 using HelpMe.Views;
@@ -370,9 +371,9 @@ public sealed class TerminalViewTests
         Assert.DoesNotContain("Would run", rendered, StringComparison.Ordinal);
     }
 
-    /// <summary>Verifies that command results retain measured status and captured error output without a frame.</summary>
+    /// <summary>Verifies that command results retain measured status, captured errors, and an open right edge.</summary>
     [Fact]
-    public void CommandResult_RendersFramelessAlignedMetadata()
+    public void CommandResult_RendersAlignedMetadataWithAnOpenRightEdge()
     {
         var (console, output) = CreateConsole();
         var text = new LocalizationService();
@@ -395,8 +396,10 @@ public sealed class TerminalViewTests
         Assert.Contains("750 ms", rendered, StringComparison.Ordinal);
         Assert.Contains("STDERR", rendered, StringComparison.Ordinal);
         Assert.Contains("fatal: not a git repository", rendered, StringComparison.Ordinal);
-        Assert.DoesNotContain("╭", rendered, StringComparison.Ordinal);
+        Assert.Contains("╭", rendered, StringComparison.Ordinal);
+        Assert.Contains("╰", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("╮", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("╯", rendered, StringComparison.Ordinal);
         Assert.Contains("Segnala un problema con l'output del comando", rendered, StringComparison.Ordinal);
         Assert.Contains("https://github.com/umbertotechnopreneur/PromptMeUp/issues", rendered, StringComparison.Ordinal);
     }
@@ -622,11 +625,15 @@ public sealed class TerminalViewTests
 
         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
         TerminalTurnHeader.Write(console, text, TerminalTurnKind.Assistant, "File nella cartella", speaker: "Jack Smith");
+        TerminalTurnHeader.End(console);
 
         var lines = StripAnsi(output.ToString()).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        Assert.StartsWith("Tu ─", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith("Jack Smith ─", lines[1], StringComparison.Ordinal);
-        Assert.Equal("File nella cartella", lines[2]);
+        Assert.StartsWith("╭─Tu ─", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("╰", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("╭─Jack Smith ─", lines[2], StringComparison.Ordinal);
+        Assert.Equal("│ File nella cartella", lines[3]);
+        Assert.StartsWith("╰", lines[4], StringComparison.Ordinal);
+        Assert.Equal((lines[2].Count(character => character == '─') - 1) / 2, lines[4].Count(character => character == '─'));
     }
 
     /// <summary>Creates a deterministic colorless Spectre console backed by an in-memory writer.</summary>

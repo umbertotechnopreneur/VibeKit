@@ -18,6 +18,7 @@
 
 
 using System.Threading.Channels;
+using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
@@ -25,62 +26,8 @@ using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
-/// <summary>Returns either approval of the current preview, cancellation, or replacement text requiring a new review.</summary>
-public readonly record struct CommandReviewDecision(CommandReviewAction Action, string? EditedCommand = null)
-{
-    internal bool LiveInput { get; init; }
-    internal bool ConfirmRevision { get; init; }
-}
-
-/// <summary>Represents mutually exclusive choices at the command authorization boundary.</summary>
-public enum CommandReviewAction { Cancel, Execute, Edit, Explain, Terminal }
-
-/// <summary>Presents command previews, authorization choices, and execution results.</summary>
-public interface ICommandAuthorizationView
-{
-
-    #region Methods
-
-    /// <summary>Renders the same exact command, risk assessment and output notice for both interaction views.</summary>
-    void RenderPreview(string command, CommandRiskAssessment assessment);
-
-    /// <summary>Chooses the normal confirmation or direct countdown without performing execution or risk review.</summary>
-    Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null);
-
-    /// <summary>Shows the effect and options and waits until the user chooses whether to return to review.</summary>
-    bool ShowExplanation(CommandRiskAssessment assessment);
-
-    /// <summary>Shows how to use a separate terminal and offers an explicit copy of the approved command.</summary>
-    void OfferTerminal(string command, CommandShell shell, string directory);
-
-    /// <summary>Creates a passive live-output view that can request local command interruption.</summary>
-    ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, ChannelWriter<string>? input = null);
-
-    /// <summary>Shows bounded stdout, stderr, timeout, and exit metadata after an authorized command finishes.</summary>
-    void RenderExecutionResult(CommandExecutionResult result);
-
-    #endregion
-}
-
-/// <summary>Lets the terminal keep command review and execution above the originating chat.</summary>
-internal interface ICommandPopupReview
-{
-    /// <summary>Indicates that live output will appear in the current dialog.</summary>
-    bool IsPopupOpen { get; }
-
-    /// <summary>Restores the chat before a command exits, fails or needs its own terminal.</summary>
-    void ClosePopup();
-
-    /// <summary>Shows pending review before starting the assessment and keeps the popup open for its result.</summary>
-    Task<CommandRiskAssessment> WaitForReviewAsync(string command,
-        Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken);
-
-    /// <summary>Shows a read-only review when a popup can be displayed.</summary>
-    bool ShowBlockedPreview(string reason, CancellationToken cancellationToken);
-}
-
 /// <summary>Presents command risk, authorization choices, and execution results in the terminal.</summary>
-public sealed class CommandAuthorizationView : ICommandAuthorizationView, ICommandPopupReview
+public sealed class CommandAuthorizationView : ICommandInteraction
 {
 
     #region Fields
@@ -220,7 +167,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             {
                 CommandExecutionMode.Confirm => _decisionOverride?.Invoke() ??
                     TerminalConversationPrompt.Select(_console, _text, ReviewChoices(editLimit.HasValue),
-                        _text.Text("Command.Authorize"), echoSelection: false),
+                        _text.Text("Command.Authorize"), echoSelection: false, actions: true),
                 CommandExecutionMode.Direct => await new CommandCountdownView(_console, _text)
                     .WaitAsync(cancellationToken, editLimit.HasValue).ConfigureAwait(false),
                 _ => throw new ArgumentOutOfRangeException(nameof(executionMode))
@@ -263,19 +210,38 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
         return new(authorized ? CommandReviewAction.Execute : CommandReviewAction.Cancel) { LiveInput = authorized && allowInput };
     }
 
-    /// <summary>Tracks whether review has opened a dialog for this command.</summary>
-    bool ICommandPopupReview.IsPopupOpen => _reviewPopup is not null;
-
     /// <summary>Restores the terminal buffer originally occupied by the active chat.</summary>
-    void ICommandPopupReview.ClosePopup() => ClosePopup();
+    public void EndInteraction()
+    {
+        _pendingPopup = null;
+        _previewedCommand = null;
+        ClosePopup();
+    }
 
     /// <summary>Shows progress over chat or calls the assessment directly in a flowing terminal.</summary>
-    Task<CommandRiskAssessment> ICommandPopupReview.WaitForReviewAsync(string command,
-        Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken) =>
+    public Task WaitForReviewAsync(string command, Func<CancellationToken, Task> assess, CancellationToken cancellationToken) =>
         CanShowPopup ? ReviewPopup.WaitForReviewAsync(command, assess, cancellationToken) : assess(cancellationToken);
 
+    /// <summary>Localizes command workflow notices and shows blocked previews when a dialog is available.</summary>
+    public Task ShowNoticeAsync(CommandInteractionNotice notice, CancellationToken cancellationToken = default)
+    {
+        var message = _text.Text(notice switch
+        {
+            CommandInteractionNotice.Cancelled => "Command.Cancelled",
+            CommandInteractionNotice.DirectBlocked => "Direct.Blocked",
+            CommandInteractionNotice.DirectReviewRequired => "Direct.ReviewRequired",
+            CommandInteractionNotice.SummaryUnavailable => "Chat.SessionSummaryUnavailable",
+            _ => throw new ArgumentOutOfRangeException(nameof(notice))
+        });
+        if ((notice is CommandInteractionNotice.DirectBlocked or CommandInteractionNotice.DirectReviewRequired)
+            && ShowBlockedPreview(message, cancellationToken)) return Task.CompletedTask;
+
+        _shell.RenderWarning(message);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Lets the chat user read the reasons a direct command was refused without offering execution.</summary>
-    bool ICommandPopupReview.ShowBlockedPreview(string reason, CancellationToken cancellationToken)
+    private bool ShowBlockedPreview(string reason, CancellationToken cancellationToken)
     {
         var assessment = _pendingPopup;
         _pendingPopup = null;
@@ -376,7 +342,7 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     {
         var choices = new List<TerminalMenuChoice<CommandDecision>>
         {
-            ReviewChoice(CommandDecision.Cancel, "Common.Cancel", "X", "X", TerminalMenuTone.Caution),
+            ReviewChoice(CommandDecision.Cancel, "Common.Cancel", "X", "X", TerminalMenuTone.Negative),
             ReviewChoice(CommandDecision.Execute, "Command.Execute", "▶", ">", TerminalMenuTone.Positive)
         };
         if (allowEdit)
@@ -408,11 +374,12 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     #region Methods
 
     /// <summary>Pauses the direct timer while the user reads the review and chooses the next action.</summary>
-    public bool ShowExplanation(CommandRiskAssessment assessment)
+    public Task<bool> ShowExplanationAsync(CommandRiskAssessment assessment, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var choices = new TerminalMenuChoice<bool>[]
         {
-            new(false, _text.Text("Common.Cancel")),
+            new(false, _text.Text("Common.Cancel"), Tone: TerminalMenuTone.Negative),
             new(true, _text.Text("Command.BackToReview"))
         };
         if (CanShowPopup)
@@ -422,20 +389,22 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
                 ? new Rows(new Text(_text.Text("Command.ExplanationLocal"), Style.Parse(TerminalTheme.Muted)), new Text(" "), review)
                 : review;
             var back = ReviewPopup.Choose(_text.Text("Command.Explain"), body, choices,
-                cancelled: false, CancellationToken.None);
+                cancelled: false, cancellationToken);
             if (!back) ClosePopup();
-            return back;
+            return Task.FromResult(back);
         }
 
         TerminalTheme.WriteRule(_console, _text.Text("Command.Explain"), TerminalTheme.Info);
         if (assessment.ExplanationMarkdown is null) _shell.RenderNotice(_text.Text("Command.ExplanationLocal"));
         _markdown.RenderCommandReview(assessment.ExplanationMarkdown ?? assessment.DescriptionMarkdown);
-        return TerminalConversationPrompt.Select(_console, _text, choices, _text.Text("Command.Authorize"), echoSelection: false);
+        return Task.FromResult(TerminalConversationPrompt.Select(_console, _text, choices, _text.Text("Command.Authorize"),
+            echoSelection: false, actions: true));
     }
 
     /// <summary>Leaves interactive input with the user's terminal and copies only when explicitly selected.</summary>
-    public void OfferTerminal(string command, CommandShell shell, string directory)
+    public Task OfferTerminalAsync(string command, CommandShell shell, string directory, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _shell.RenderNotice(_text.Text("Command.TerminalHandoff", CommandShellResolver.Describe(shell), TerminalText.Safe(directory)));
         try
         {
@@ -443,10 +412,11 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
             {
                 new(false, _text.Text("Common.Back")),
                 new(true, _text.Text("Command.Copy"))
-            }, _text.Text("Command.TerminalTitle"), echoSelection: false))
+            }, _text.Text("Command.TerminalTitle"), echoSelection: false, actions: true))
                 CommandCopyView.Copy(_console, _text, _clipboard, command, exitAfterCopy: false);
         }
         catch (InteractiveFlowCanceledException) { }
+        return Task.CompletedTask;
     }
 
     /// <summary>Creates a passive live-output view that can request local command interruption.</summary>
@@ -502,7 +472,8 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
 
         ConversationText.Write(_console, new Rows(details));
         if (!succeeded && !result.Cancelled) WriteOutputIssueLink();
-        _console.WriteLine();
+        ConversationText.Blank(_console);
+        if (!TerminalSession.For(_console).HasPromptDock) TerminalTurnHeader.End(_console);
     }
 
     #endregion
@@ -513,9 +484,11 @@ public sealed class CommandAuthorizationView : ICommandAuthorizationView, IComma
     private void WriteOutputIssueLink()
     {
         const string issuesUrl = "https://github.com/umbertotechnopreneur/PromptMeUp/issues";
-        var indent = new string(' ', ConversationText.Column(_console).Indent);
+        var columns = ConversationText.Column(_console);
+        var indent = TerminalSession.For(_console).TurnBorder?.Gutter(columns.Indent, _console.Profile.Capabilities.Unicode)
+            ?? new string(' ', columns.Indent);
 
-        _console.WriteLine();
+        ConversationText.Blank(_console);
         _console.MarkupLine($"{indent}[{TerminalTheme.Warning}]{TerminalTheme.IconPrefix(_shell.Options, "⚠️", "!")}{Markup.Escape(_text.Text("Command.ReportOutputProblem"))}[/]");
         _console.MarkupLine($"{indent}[{TerminalTheme.Info} link={issuesUrl}]{issuesUrl}[/]");
     }

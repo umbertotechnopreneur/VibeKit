@@ -39,8 +39,7 @@ public sealed class AppLicenseTests
     [Fact]
     public async Task ExpiredLicense_AllowsOnlyHelpAndAbout()
     {
-        var text = new LocalizationService();
-        var guard = CreateGuard(new(AppLicenseState.Expired), text);
+        var guard = CreateGuard(new(AppLicenseState.Expired));
         foreach (var command in Enum.GetValues<AppCommand>())
         {
             Assert.Equal(command is AppCommand.About or AppCommand.Help, await guard.CheckAsync(command, default));
@@ -56,7 +55,7 @@ public sealed class AppLicenseTests
     [InlineData(AppLicenseState.Source, true)]
     public async Task Guard_UsesEntitlementRatherThanPackagePresence(AppLicenseState state, bool enabled)
     {
-        var guard = CreateGuard(new(state), new LocalizationService());
+        var guard = CreateGuard(new(state));
         Assert.Equal(enabled, await guard.CheckAsync(AppCommand.Reset, default));
     }
 
@@ -65,10 +64,18 @@ public sealed class AppLicenseTests
     public async Task Router_ExpiredLicense_DoesNotResolveOperationalHandlers()
     {
         var text = new LocalizationService();
+        var notices = new List<AppLicense>();
+        var shell = TestProxy.Create<IConsoleShellView>((method, args) =>
+        {
+            Assert.Equal("RenderLicenseDenied", method.Name);
+            notices.Add(Assert.IsType<AppLicense>(args[0]));
+            return null;
+        });
         var router = new ApplicationCommandRouter(null!, null!, null!, null!,
-            CreateGuard(new(AppLicenseState.Expired), text), null!);
+            CreateGuard(new(AppLicenseState.Expired)), null!, shell);
         var options = new CommandLineParser(text).Parse(["--setup"]).Options!;
         Assert.Equal(3, await router.DispatchAsync(options, AppSettings.Default, 0, default));
+        Assert.Equal(AppLicenseState.Expired, Assert.Single(notices).State);
     }
 
     /// <summary>Ensures the six UI translations provide the countdown and a Store purchase link.</summary>
@@ -108,7 +115,7 @@ public sealed class AppLicenseTests
     }
 
     /// <summary>Provides an in-memory license and terminal without calling the Store or writing app data.</summary>
-    internal static AppLicenseGuard CreateGuard(AppLicense license, ILocalizationService text)
+    internal static AppLicenseGuard CreateGuard(AppLicense license)
     {
         var service = TestProxy.Create<IAppLicenseService>((method, _) => method.Name switch
         {
@@ -116,9 +123,7 @@ public sealed class AppLicenseTests
             "RefreshAsync" => Task.CompletedTask,
             _ => throw new NotSupportedException(method.Name)
         });
-        var console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(new StringWriter()), Ansi = AnsiSupport.No });
-        TerminalSession.For(console).License = () => service.Current;
-        return new AppLicenseGuard(service, console, text);
+        return new AppLicenseGuard(service);
     }
 
     #endregion

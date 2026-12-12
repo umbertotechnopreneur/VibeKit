@@ -17,6 +17,7 @@
  * VBWR E */
 
 using Microsoft.Extensions.Logging;
+using System.Runtime.CompilerServices;
 using HelpMe.Models;
 using HelpMe.Services;
 using HelpMe.Views;
@@ -26,6 +27,7 @@ namespace HelpMe.Application;
 /// <summary>Coordinates conversation commands, model responses, and session status.</summary>
 public sealed partial class AiConversationWorkflow
 {
+    private readonly ConditionalWeakTable<ConversationSession, PendingPromptStatus> _pendingPromptStatus = new();
 
     #region Implementation
 
@@ -87,12 +89,13 @@ public sealed partial class AiConversationWorkflow
     /// <summary>Applies visibility policy to a fresh session snapshot.</summary>
     private async Task RenderActiveSnapshotAsync(
         string sessionId,
-        ConversationState memory,
+        ConversationSession memory,
         AppSettings settings,
         CancellationToken cancellationToken,
         bool force = false)
     {
         var snapshot = await CreateSessionSnapshotAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
+        _pendingPromptStatus.AddOrUpdate(memory, new(snapshot, settings, memory.PromptId, _text.Language));
 
         if (memory.ShowSessionSummaryDuringWork || force || IsContextWarning(snapshot))
         {
@@ -104,9 +107,26 @@ public sealed partial class AiConversationWorkflow
         }
     }
 
+    /// <summary>Uses the just-rendered snapshot once, provided the prompt still has the same settings and instructions.</summary>
+    private Task<ShellRuntimeStatus> ReadPromptStatusAsync(
+        string sessionId, ConversationSession memory, AppSettings settings, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_pendingPromptStatus.Remove(memory, out var pending)
+            && pending.Settings == settings && pending.PromptId == memory.PromptId && pending.Language == _text.Language)
+        {
+            return Task.FromResult(pending.Status);
+        }
+
+        return CreateSessionSnapshotAsync(sessionId, memory, settings, cancellationToken);
+    }
+
+    /// <summary>Stores the terminal snapshot only until the next prompt in the same conversation.</summary>
+    private sealed record PendingPromptStatus(ShellRuntimeStatus Status, AppSettings Settings, string PromptId, string Language);
+
     /// <summary>Combines local context with the session ledger, including failed calls and risk reviews.</summary>
     private async Task<ShellRuntimeStatus> CreateSessionSnapshotAsync(
-        string sessionId, ConversationState memory, AppSettings settings, CancellationToken cancellationToken, bool closing = false)
+        string sessionId, ConversationSession memory, AppSettings settings, CancellationToken cancellationToken, bool closing = false)
     {
         if (memory.SessionShell is { } shell) settings = settings with { CommandShell = shell };
         var accounting = await _database.GetSessionAccountingAsync(sessionId, cancellationToken).ConfigureAwait(false);
@@ -142,7 +162,7 @@ public sealed partial class AiConversationWorkflow
 
         if (!CommandShellResolver.CanGenerate(settings.CommandShell)) return status;
         var context = await _openAi.EstimateContextAsync(
-            memory.PromptId, CombineMessages(memory.Envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
+            memory.PromptId, ConversationTurnService.CombineMessages(memory.Envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
             cancellationToken, memory.Guide).ConfigureAwait(false);
         return status with
         {
@@ -171,7 +191,7 @@ public sealed partial class AiConversationWorkflow
     #region Implementation
 
     /// <summary>Reads final totals with a short deadline without hiding the original flow failure.</summary>
-    private async Task RenderFinalSnapshotAsync(string sessionId, ConversationState memory, AppSettings settings)
+    private async Task RenderFinalSnapshotAsync(string sessionId, ConversationSession memory, AppSettings settings)
     {
         ShellRuntimeStatus snapshot;
         using var finalRead = new CancellationTokenSource(TimeSpan.FromSeconds(2));

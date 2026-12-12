@@ -24,7 +24,7 @@ internal static class SqliteSchema
     #region Fields
 
     /// <summary>Identifies the schema version supported by this application build.</summary>
-    internal const int Version = 11;
+    internal const int Version = 12;
 
     /// <summary>Enables the persistent write-ahead logging mode before schema creation starts.</summary>
     internal const string EnableWriteAheadLoggingSql = "PRAGMA journal_mode = WAL;";
@@ -122,6 +122,35 @@ internal static class SqliteSchema
             UNIQUE (session_id, sequence)
         );
         CREATE INDEX IF NOT EXISTS ix_ai_session_events_session ON ai_session_events (session_id, sequence);
+
+        CREATE TABLE IF NOT EXISTS chat_checkpoints (
+            id TEXT NOT NULL PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            occurred_unix INTEGER NOT NULL,
+            goal TEXT NULL,
+            shell INTEGER NOT NULL,
+            working_directory TEXT NOT NULL,
+            messages_json TEXT NOT NULL CHECK (json_type(messages_json) = 'array'),
+            results_json TEXT NOT NULL CHECK (json_type(results_json) = 'array')
+        );
+        CREATE INDEX IF NOT EXISTS ix_chat_checkpoints_occurred ON chat_checkpoints (occurred_unix);
+
+        CREATE TABLE IF NOT EXISTS chat_command_results (
+            id TEXT NOT NULL PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            occurred_unix INTEGER NOT NULL,
+            command TEXT NOT NULL,
+            shell INTEGER NOT NULL,
+            exit_code INTEGER NULL,
+            standard_output TEXT NOT NULL,
+            standard_error TEXT NOT NULL,
+            timed_out INTEGER NOT NULL CHECK (timed_out IN (0, 1)),
+            cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+            output_truncated INTEGER NOT NULL CHECK (output_truncated IN (0, 1)),
+            elapsed_ms INTEGER NOT NULL,
+            output_was_streamed INTEGER NOT NULL CHECK (output_was_streamed IN (0, 1))
+        );
+        CREATE INDEX IF NOT EXISTS ix_chat_command_results_session ON chat_command_results (session_id, occurred_unix);
 
         CREATE TABLE IF NOT EXISTS activity_audit (
             id TEXT NOT NULL PRIMARY KEY,

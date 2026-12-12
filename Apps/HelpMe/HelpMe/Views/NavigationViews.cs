@@ -72,11 +72,11 @@ public sealed class HelpView(
 
         if (openGuide is not null && console.Profile.Capabilities.Interactive && console.Profile.Out.IsTerminal)
         {
-            var choice = TerminalChoiceMenu.Select<bool>(console,
+            var choice = TerminalConversationPrompt.Select<bool>(console, text,
             [
                 new TerminalMenuChoice<bool>(false, text.Text("Guide.Finish"), Tone: TerminalMenuTone.Positive),
                 new TerminalMenuChoice<bool>(true, text.Text("Guide.Open"))
-            ]);
+            ], text.Text("Guide.Title"), actions: true);
 
             if (choice) { openGuide(); }
         }
@@ -314,9 +314,9 @@ public sealed class ExecutableLocationView(
             ExecutableLocationAction.OpenContainingFolder
         }.Select(action => new TerminalMenuChoice<ExecutableLocationAction>(
             action, ActionLabel(action), Tone: action == ExecutableLocationAction.DoNothing
-                ? TerminalMenuTone.Muted : TerminalMenuTone.Primary)).ToArray();
+                ? TerminalMenuTone.Negative : TerminalMenuTone.Primary)).ToArray();
 
-        return TerminalChoiceMenu.Select(console, choices, text.Text("Where.Action"));
+        return TerminalConversationPrompt.Select(console, text, choices, text.Text("Where.Action"), actions: true);
     }
 
     /// <summary>Previews the exact file-manager invocation and requests explicit authorization.</summary>
@@ -329,10 +329,7 @@ public sealed class ExecutableLocationView(
         ], preferredPairs: 1, width: console.Profile.Width));
         console.WriteLine();
 
-        return console.Prompt(new ConfirmationPrompt(Markup.Escape(text.Text("Where.Confirm")))
-        {
-            DefaultValue = false
-        });
+        return TerminalConversationPrompt.Confirm(console, text, text.Text("Where.Confirm"));
     }
 
     /// <summary>Reports the authorized file-manager launch or a command that changes the calling terminal manually.</summary>
@@ -470,14 +467,14 @@ public sealed class PortablePathView(
             TerminalTheme.IconPrefix(shell.Options, "↔", "<>") + text.Text("Path.Title"),
             TerminalTheme.Accent);
 
-        return TerminalChoiceMenu.Select<PortablePathAction>(console,
+        return TerminalConversationPrompt.Select<PortablePathAction>(console, text,
         [
             new TerminalMenuChoice<PortablePathAction>(PortablePathAction.Status, text.Text("Path.Status")),
             new TerminalMenuChoice<PortablePathAction>(PortablePathAction.Install, text.Text("Path.Install"),
                 Tone: TerminalMenuTone.Positive),
             new TerminalMenuChoice<PortablePathAction>(PortablePathAction.Remove, text.Text("Path.Remove"),
                 Tone: TerminalMenuTone.Caution)
-        ], text.Text("Path.Action"));
+        ], text.Text("Path.Action"), actions: true);
     }
 
     /// <summary>Shows the exact persistent target and asks before a mutating PATH operation.</summary>
@@ -501,10 +498,7 @@ public sealed class PortablePathView(
             return false;
         }
 
-        return preauthorized || console.Prompt(new ConfirmationPrompt(Markup.Escape(text.Text("Path.Confirm")))
-        {
-            DefaultValue = false
-        });
+        return preauthorized || TerminalConversationPrompt.Confirm(console, text, text.Text("Path.Confirm"));
     }
 
     /// <summary>Reports persistent PATH presence after inspection or mutation.</summary>

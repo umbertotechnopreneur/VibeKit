@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -21,7 +21,6 @@ using System.Text.Json;
 using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
-using HelpMe.Views;
 
 namespace HelpMe.Tests;
 
@@ -398,7 +397,7 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Null(followUp);
         Assert.Equal(0, fixture.Execution.CallCount);
         Assert.Equal(0, fixture.CommandView.RenderCount);
-        Assert.Equal(1, fixture.Shell.WarningCount);
+        Assert.Equal(1, fixture.CommandView.WarningCount);
         Assert.Equal(
             ["event:command_preview", "activity:command_authorization:denied"],
             fixture.Audit.Calls);
@@ -562,14 +561,12 @@ public sealed class AuthorizedCommandWorkflowTests
                 ElapsedMilliseconds: 5));
             Audit = new FakeActivityAuditService();
             CommandView = new FakeCommandAuthorizationView(authorized, cancelAuthorization);
-            Shell = new FakeConsoleShellView();
             Workflow = new AuthorizedCommandWorkflow(
                 RiskAssessment,
                 Execution,
                 audit ?? Audit,
                 new SensitiveDataRedactor(),
                 CommandView,
-                Shell,
                 new FakeLocalizationService(), RegressionFixture.CreatePackagedPrompts());
         }
 
@@ -586,8 +583,6 @@ public sealed class AuthorizedCommandWorkflowTests
         public FakeActivityAuditService Audit { get; }
 
         public FakeCommandAuthorizationView CommandView { get; }
-
-        public FakeConsoleShellView Shell { get; }
 
         #endregion
     }
@@ -717,6 +712,17 @@ public sealed class AuthorizedCommandWorkflowTests
             return Task.CompletedTask;
         }
 
+        /// <summary>Rejects checkpoint writes in a command-only fixture.</summary>
+        public Task SaveChatCheckpointAsync(string sessionId, ChatCheckpoint checkpoint, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Checkpoint storage is outside this workflow.");
+
+        /// <summary>Records the typed result at the expected point in the audit sequence.</summary>
+        public Task RecordCommandResultAsync(string sessionId, CommandExecutionResult result, CancellationToken cancellationToken)
+        {
+            Calls.Add("event:command_output");
+            return Task.CompletedTask;
+        }
+
         /// <summary>Records the ordered activity type and outcome without persisting data.</summary>
         public Task RecordAsync(
             string activityType,
@@ -733,7 +739,7 @@ public sealed class AuthorizedCommandWorkflowTests
     }
 
     /// <summary>Models preview and approval decisions without terminal input.</summary>
-    private sealed class FakeCommandAuthorizationView : ICommandAuthorizationView, ICommandPopupReview
+    private sealed class FakeCommandAuthorizationView : ICommandInteraction
     {
 
         #region Fields
@@ -773,31 +779,40 @@ public sealed class AuthorizedCommandWorkflowTests
         #region Methods
 
         public int Handoffs { get; private set; }
+        public int WarningCount { get; private set; }
 
         /// <summary>Records that a reviewed command was offered for interactive use.</summary>
-        public void OfferTerminal(string command, CommandShell shell, string directory) => Handoffs++;
+        public Task OfferTerminalAsync(string command, CommandShell shell, string directory, CancellationToken cancellationToken)
+        {
+            Handoffs++;
+            return Task.CompletedTask;
+        }
 
         /// <summary>Simulates returning to the preview after reading an explanation.</summary>
-        public bool ShowExplanation(CommandRiskAssessment assessment) => true;
+        public Task<bool> ShowExplanationAsync(CommandRiskAssessment assessment, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
 
         /// <summary>Provides an in-memory output scope without terminal polling.</summary>
         /// <param name="silenceNoticeInterval">The requested status-notice interval.</param>
         public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, System.Threading.Channels.ChannelWriter<string>? input = null)
         {
             PopupOpenAtExecution = IsPopupOpen;
-            return new FakeOutputSession(input is not null);
+            return new FakeOutputSession(input is not null, !IsPopupOpen);
         }
 
         /// <summary>Records restoration of the chat after the popup closes.</summary>
-        public void ClosePopup() => IsPopupOpen = false;
+        public void EndInteraction() => IsPopupOpen = false;
 
         /// <summary>Runs the supplied assessment without a terminal or animation.</summary>
-        public Task<CommandRiskAssessment> WaitForReviewAsync(string command,
-            Func<CancellationToken, Task<CommandRiskAssessment>> assess, CancellationToken cancellationToken) =>
+        public Task WaitForReviewAsync(string command, Func<CancellationToken, Task> assess, CancellationToken cancellationToken) =>
             assess(cancellationToken);
 
-        /// <summary>Leaves blocked notices to the fallback view during workflow tests.</summary>
-        public bool ShowBlockedPreview(string reason, CancellationToken cancellationToken) => false;
+        /// <summary>Records command notices independently of a terminal.</summary>
+        public Task ShowNoticeAsync(CommandInteractionNotice notice, CancellationToken cancellationToken = default)
+        {
+            WarningCount++;
+            return Task.CompletedTask;
+        }
 
         /// <summary>Records the unredacted command that precedes either authorization mode.</summary>
         public void RenderPreview(string command, CommandRiskAssessment assessment) => PreviewedCommand = command;
@@ -826,7 +841,7 @@ public sealed class AuthorizedCommandWorkflowTests
     }
 
     /// <summary>Provides a command output session without a live terminal.</summary>
-    private sealed class FakeOutputSession(bool inputWasSent) : ICommandOutputSession
+    private sealed class FakeOutputSession(bool inputWasSent, bool retainsStreamedOutput) : ICommandOutputSession
     {
 
         #region Properties
@@ -834,6 +849,7 @@ public sealed class AuthorizedCommandWorkflowTests
         public CancellationToken StopToken => CancellationToken.None;
 
         public bool InputWasSent => inputWasSent;
+        public bool RetainsStreamedOutput => retainsStreamedOutput;
 
         /// <summary>Accepts the observed final state without rendering output.</summary>
         public void Complete(CommandExecutionResult result) { }
@@ -848,94 +864,6 @@ public sealed class AuthorizedCommandWorkflowTests
 
         /// <summary>Ends the in-memory scope.</summary>
         public void Dispose() { }
-
-        #endregion
-    }
-
-    /// <summary>Records shell output and executes supplied workflow operations in memory.</summary>
-    private sealed class FakeConsoleShellView : IConsoleShellView
-    {
-
-        #region Properties
-
-        public ConsoleRenderOptions Options { get; private set; } = new(true, true);
-
-        public int WarningCount { get; private set; }
-
-        #endregion
-
-        #region Methods
-
-        /// <summary>Stores rendering options for completeness.</summary>
-        public void Configure(ConsoleRenderOptions options) => Options = options;
-
-        /// <summary>Updates the font preference without resetting the fixture.</summary>
-        public void ApplyNerdFontPreference(bool enabled) => Options = Options with { NerdFont = enabled };
-
-        /// <summary>Rejects unexpected header rendering in this focused workflow fixture.</summary>
-        public void RenderHeader(string command, AppSettings? settings, bool hasApiKey) =>
-            throw new InvalidOperationException("Header rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected runtime-status rendering in this focused workflow fixture.</summary>
-        public void RenderRuntimeStatus(ShellRuntimeStatus status) =>
-            throw new InvalidOperationException("Runtime status is outside this workflow.");
-
-        /// <summary>Rejects chat status updates in this command-only fixture.</summary>
-        public void UpdatePromptStatus(ShellRuntimeStatus status) =>
-            throw new InvalidOperationException("Prompt status is outside this workflow.");
-
-        /// <summary>Runs the supplied in-memory action without terminal animation.</summary>
-        public Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action) => action();
-
-        /// <summary>Rejects unexpected footer rendering in this focused workflow fixture.</summary>
-        public void RenderFooter() =>
-            throw new InvalidOperationException("Footer rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected project-banner rendering in this focused workflow fixture.</summary>
-        public void RenderProjectBanner() =>
-            throw new InvalidOperationException("Project-banner rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected error rendering in this focused workflow fixture.</summary>
-        public void RenderError(string message) =>
-            throw new InvalidOperationException("Error rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected notice rendering in this focused workflow fixture.</summary>
-        public void RenderNotice(string message) =>
-            throw new InvalidOperationException("Notice rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected skill rendering in this focused workflow fixture.</summary>
-        public void RenderActiveSkills(IReadOnlyList<SkillDefinition> skills) =>
-            throw new InvalidOperationException("Skill rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected success rendering in this focused workflow fixture.</summary>
-        public void RenderSuccess(string message) =>
-            throw new InvalidOperationException("Success rendering is outside this workflow.");
-
-        /// <summary>Accepts cancellation warnings without writing to a terminal.</summary>
-        public void RenderWarning(string message)
-        {
-            WarningCount++;
-        }
-
-        /// <summary>Rejects unexpected muted rendering in this focused workflow fixture.</summary>
-        public void RenderMuted(string message) =>
-            throw new InvalidOperationException("Muted rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected section-title rendering in this focused workflow fixture.</summary>
-        public void RenderSectionTitle(string message) =>
-            throw new InvalidOperationException("Section titles are outside this workflow.");
-
-        /// <summary>Rejects unexpected interactive input in this focused workflow fixture.</summary>
-        public string ReadText(string prompt) =>
-            throw new InvalidOperationException("Interactive input is outside this workflow.");
-
-        /// <summary>Rejects unexpected version rendering in this focused workflow fixture.</summary>
-        public void RenderVersion(BuildInformation buildInformation, string runtimeVersion, string runtimeIdentifier) =>
-            throw new InvalidOperationException("Version rendering is outside this workflow.");
-
-        /// <summary>Rejects unexpected blank-line rendering in this focused workflow fixture.</summary>
-        public void WriteLine() =>
-            throw new InvalidOperationException("Line rendering is outside this workflow.");
 
         #endregion
     }

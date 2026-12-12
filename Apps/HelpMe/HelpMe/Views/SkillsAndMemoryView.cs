@@ -175,7 +175,10 @@ public sealed class SkillsAndMemoryView(IAnsiConsole console, ILocalizationServi
     }
 
     /// <summary>Defaults every state-changing confirmation to cancellation.</summary>
-    public bool Confirm(string message) => Choose(message, text.Text("Lab.Cancel"), text.Text("Lab.Confirm")) == 1;
+    public bool Confirm(string message) => TerminalConversationPrompt.Select<bool>(console, text,
+        [new(false, text.Text("Lab.Cancel"), Tone: TerminalMenuTone.Negative),
+         new(true, text.Text("Lab.Confirm"), Tone: TerminalMenuTone.Positive)],
+        message, actions: true);
 
     #endregion
 

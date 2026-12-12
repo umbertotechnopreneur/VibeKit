@@ -31,6 +31,45 @@ public sealed class ApplicationErrorTests
 
     #region Methods
 
+    /// <summary>Rejects unsupported databases at startup while allowing an explicit full reset to start fresh.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_UnsupportedSchema_RequiresExplicitReset(bool reset)
+    {
+        var text = new LocalizationService();
+        var calls = new List<string>();
+        var errors = new List<string>();
+        var database = TestProxy.Create<IDatabaseLifecycle>((method, _) =>
+        {
+            calls.Add(method.Name);
+            return method.Name == nameof(IDatabaseLifecycle.InitializeAsync)
+                ? Task.FromException(new UnsupportedDatabaseSchemaException(11, 12))
+                : Task.CompletedTask;
+        });
+        var settings = TestProxy.Create<ISettingsService>((method, args) => method.Name switch
+        {
+            "LoadAsync" => Task.FromResult(AppSettings.Default),
+            "SaveAsync" when args[0] is AppSettings { SetupCompleted: false, DirectModeEnabled: false } => Task.CompletedTask,
+            _ => throw new NotSupportedException(method.Name)
+        });
+        var shell = TestProxy.Create<IConsoleShellView>((method, args) =>
+        {
+            if (method.Name == "RenderError") errors.Add((string)args[0]!);
+            return null;
+        });
+        var app = new HelpMeApplication(new CommandLineParser(text), database, settings, null!, null!, null!, null!, null!,
+            text, shell, null!, NullLogger<HelpMeApplication>.Instance, null!, null!, null!, null!, null!,
+            AppLicenseTests.CreateGuard(new(AppLicenseState.Source)), null!);
+
+        var result = await app.RunAsync(reset ? ["--reset", "all", "--language", "it"] : ["--setup", "--language", "it"], default);
+
+        Assert.Equal(reset ? 0 : 1, result);
+        Assert.Equal(reset ? nameof(IDatabaseLifecycle.ResetAsync) : nameof(IDatabaseLifecycle.InitializeAsync), Assert.Single(calls));
+        if (reset) Assert.Empty(errors);
+        else Assert.Equal(text.Text("Error.UnsupportedDatabaseSchema", 11, 12), Assert.Single(errors));
+    }
+
     /// <summary>Verifies that explicit cost refresh failures show authentication guidance when appropriate and still render cached costs.</summary>
     /// <param name="statusCode">The simulated provider HTTP status code.</param>
     [Theory]
@@ -89,10 +128,10 @@ public sealed class ApplicationErrorTests
                 shell: shell,
                 paths: null!,
                 artifactLimits: ArtifactLimits.Default),
-            null!, AppLicenseTests.CreateGuard(new(AppLicenseState.Source), text), null!);
+            null!, AppLicenseTests.CreateGuard(new(AppLicenseState.Source)), null!, shell);
         var app = new HelpMeApplication(
             parser: new CommandLineParser(text),
-            database: TestProxy.Create<IDatabaseService>((method, _) => method.Name == "InitializeAsync"
+            database: TestProxy.Create<IDatabaseLifecycle>((method, _) => method.Name == "InitializeAsync"
                 ? Task.CompletedTask : throw new NotSupportedException(method.Name)),
             settings: TestProxy.Create<ISettingsService>((method, _) => method.Name == "LoadAsync"
                 ? Task.FromResult(settings) : throw new NotSupportedException(method.Name)),
@@ -112,7 +151,7 @@ public sealed class ApplicationErrorTests
             firstRun: null!,
             home: null!,
             diagnosticBundles: null!,
-            license: AppLicenseTests.CreateGuard(new(AppLicenseState.Source), text),
+            license: AppLicenseTests.CreateGuard(new(AppLicenseState.Source)),
             about: null!);
 
         var exitCode = await app.RunAsync(["--costs"], default);

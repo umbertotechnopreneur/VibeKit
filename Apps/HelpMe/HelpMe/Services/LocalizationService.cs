@@ -106,12 +106,15 @@ public sealed class LocalizationService : ILocalizationService
     public void SetLanguage(string language) => Language = SupportedLanguages.Normalize(language);
 
     /// <summary>Resolves one UI string and formats its values using the selected language culture.</summary>
-    public string Text(string key, params object?[] args)
+    public string Text(string key, params object?[] args) => TextForLanguage(Language, key, args);
+
+    /// <summary>Formats a message for an explicit language without changing the current interface language.</summary>
+    internal static string TextForLanguage(string language, string key, params object?[] args)
     {
-        var template = UiTextCatalog.TryGet(key, Language, out var translation)
+        var template = UiTextCatalog.TryGet(key, language, out var translation)
             ? translation
             : key;
-        return args.Length == 0 ? template : string.Format(Culture, template, args);
+        return args.Length == 0 ? template : string.Format(SupportedLanguages.Culture(language), template, args);
     }
 
     #endregion

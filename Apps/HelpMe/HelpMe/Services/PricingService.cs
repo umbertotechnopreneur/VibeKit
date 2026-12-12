@@ -47,7 +47,8 @@ public sealed class OpenAiPricingService : IPricingService
     public const string PricingMarkdownUrl = "https://developers.openai.com/api/docs/pricing.md";
     private const string Provider = "openai";
     private readonly HttpClient _http;
-    private readonly IDatabaseService _database;
+    private readonly IPricingStore _database;
+    private readonly IProviderUsageStore _usage;
     private readonly IEnvironmentSecretService _secrets;
     private readonly ILogger<OpenAiPricingService> _logger;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
@@ -59,12 +60,14 @@ public sealed class OpenAiPricingService : IPricingService
     /// <summary>Creates the official pricing and optional organization-cost synchronization service.</summary>
     public OpenAiPricingService(
         HttpClient http,
-        IDatabaseService database,
+        IPricingStore database,
+        IProviderUsageStore usage,
         IEnvironmentSecretService secrets,
         ILogger<OpenAiPricingService> logger)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _database = database ?? throw new ArgumentNullException(nameof(database));
+        _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -126,7 +129,7 @@ public sealed class OpenAiPricingService : IPricingService
     public async Task<CostOverview> GetOverviewAsync(CancellationToken cancellationToken)
     {
         var prices = await _database.ListModelPricesAsync(Provider, cancellationToken).ConfigureAwait(false);
-        var requestSummary = await _database.GetAiRequestSummaryAsync(cancellationToken).ConfigureAwait(false);
+        var requestSummary = await _usage.GetAiRequestSummaryAsync(cancellationToken).ConfigureAwait(false);
         return new CostOverview(
             await _database.GetLatestModelPriceSyncAsync(Provider, cancellationToken).ConfigureAwait(false),
             await _database.GetLastOrganizationCostSyncAsync(cancellationToken).ConfigureAwait(false),

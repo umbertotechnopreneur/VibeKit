@@ -50,6 +50,12 @@ public interface IActivityAuditService
         object payload,
         CancellationToken cancellationToken);
 
+    /// <summary>Stores the redacted operational checkpoint alongside its audit event.</summary>
+    Task SaveChatCheckpointAsync(string sessionId, ChatCheckpoint checkpoint, CancellationToken cancellationToken);
+
+    /// <summary>Stores an observed, redacted command result alongside its audit event.</summary>
+    Task RecordCommandResultAsync(string sessionId, CommandExecutionResult result, CancellationToken cancellationToken);
+
     /// <summary>Records a redacted activity audit entry.</summary>
     Task RecordAsync(
         string activityType,
@@ -66,7 +72,7 @@ public sealed class ActivityAuditService : IActivityAuditService
 {
     #region Fields
 
-    private readonly IDatabaseService _database;
+    private readonly IActivityAuditStore _database;
     private readonly ISensitiveDataRedactor _redactor;
     private readonly ILogger<ActivityAuditService> _logger;
 
@@ -75,7 +81,7 @@ public sealed class ActivityAuditService : IActivityAuditService
     #region Initialization
 
     /// <summary>Creates the JSON-backed activity and session ledger.</summary>
-    public ActivityAuditService(IDatabaseService database, ISensitiveDataRedactor redactor, ILogger<ActivityAuditService>? logger = null)
+    public ActivityAuditService(IActivityAuditStore database, ISensitiveDataRedactor redactor, ILogger<ActivityAuditService>? logger = null)
     {
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
@@ -130,17 +136,59 @@ public sealed class ActivityAuditService : IActivityAuditService
         object payload,
         CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
         ArgumentNullException.ThrowIfNull(payload);
-        return _database.AppendAiSessionEventAsync(
-            new AiSessionEventRecord(
-                Guid.NewGuid().ToString("N"),
-                sessionId,
-                DateTimeOffset.UtcNow,
-                eventType,
-                SerializeSafe(payload)),
-            cancellationToken);
+        return _database.AppendAiSessionEventAsync(CreateSessionEvent(sessionId, eventType, payload), cancellationToken);
+    }
+
+    /// <summary>Removes sensitive text from checkpoint values before committing them to conversation history.</summary>
+    public Task SaveChatCheckpointAsync(string sessionId, ChatCheckpoint checkpoint, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(checkpoint);
+        var safe = checkpoint with
+        {
+            Goal = checkpoint.Goal is { } goal ? _redactor.Redact(goal) : null,
+            WorkingDirectory = _redactor.Redact(checkpoint.WorkingDirectory),
+            Messages = checkpoint.Messages.Select(message => message with { Content = _redactor.Redact(message.Content) }).ToArray(),
+            Results = checkpoint.Results.Select(RedactCommandResult).ToArray()
+        };
+        return _database.AppendChatCheckpointAsync(CreateSessionEvent(sessionId, "chat_suspended", safe), safe, cancellationToken);
+    }
+
+    /// <summary>Commits safe observed command output as typed history and a correlated audit event.</summary>
+    public Task RecordCommandResultAsync(string sessionId, CommandExecutionResult result, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var safe = RedactCommandResult(result);
+        var sessionEvent = CreateSessionEvent(sessionId, "command_output", new
+        {
+            safe.Command,
+            safe.Shell,
+            safe.ExitCode,
+            standardOutput = safe.StandardOutput,
+            standardError = safe.StandardError,
+            safe.TimedOut,
+            safe.Cancelled,
+            safe.OutputTruncated,
+            safe.ElapsedMilliseconds
+        });
+        return _database.AppendChatCommandResultAsync(sessionEvent, safe, cancellationToken);
+    }
+
+    /// <summary>Applies the same sensitive-data boundary to persisted command history as to audit text.</summary>
+    private CommandExecutionResult RedactCommandResult(CommandExecutionResult result) => result with
+    {
+        Command = _redactor.Redact(result.Command),
+        StandardOutput = _redactor.Redact(result.StandardOutput),
+        StandardError = _redactor.Redact(result.StandardError)
+    };
+
+    /// <summary>Creates a redacted audit event with a stable identity for the transaction.</summary>
+    private AiSessionEventRecord CreateSessionEvent(string sessionId, string eventType, object payload)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return new AiSessionEventRecord(Guid.NewGuid().ToString("N"), sessionId, DateTimeOffset.UtcNow,
+            eventType, SerializeSafe(payload));
     }
 
     /// <summary>Appends one flexible user-activity audit event with sensitive property names redacted.</summary>

@@ -58,6 +58,28 @@ internal sealed class TerminalInputReader
     /// <summary>Reads one keyboard action or one complete paste without submitting pasted line endings.</summary>
     internal TerminalInputEvent Read() => ReadAsync().GetAwaiter().GetResult();
 
+    /// <summary>Repaints after a viewport change while one input read remains pending.</summary>
+    internal TerminalInputEvent ReadWithResize(IAnsiConsole console, Action repaint,
+        CancellationToken cancellationToken = default, (int Width, int Height)? paintedSize = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var size = paintedSize ?? (console.Profile.Width, console.Profile.Height);
+        var pending = ReadAsync(cancellationToken);
+        while (!pending.IsCompleted)
+        {
+            Task.WhenAny(pending, Task.Delay(100, cancellationToken)).GetAwaiter().GetResult();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (pending.IsCompleted) break;
+
+            var current = (console.Profile.Width, console.Profile.Height);
+            if (current == size) continue;
+            size = current;
+            repaint();
+        }
+
+        return pending.GetAwaiter().GetResult();
+    }
+
     internal bool HasPendingKey => _pendingKeys.Count > 0;
 
     /// <summary>Recognizes raw terminal control prefixes before interpreting ordinary keys.</summary>

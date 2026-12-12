@@ -76,12 +76,12 @@ public sealed class ReviewImprovementTests
     {
         using var fixture = new RegressionFixture();
         await fixture.Database.InitializeAsync(default);
-        var database = TestProxy.Create<IDatabaseService>((method, args) => method.Name == "FindModelPriceAsync"
+        var database = TestProxy.Create<IPricingStore>((method, args) => method.Name == "FindModelPriceAsync"
             ? Task.FromException<AiModelPrice?>(new SqliteException("Synthetic price failure", 5))
             : method.Invoke(fixture.Database, args));
         using var http = new HttpClient(new SyntheticHttpHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
         { Content = new StringContent(RegressionFixture.ResponseJson()) }));
-        var response = await fixture.CreateOpenAi(http, database: database).SendAsync("query-system", "price-failure",
+        var response = await fixture.CreateOpenAi(http, prices: database).SendAsync("query-system", "price-failure",
             [new ChatMessage("user", "Hello")], AppSettings.Default, "en", default);
         Assert.Equal("Answer", response.Text);
         Assert.Equal(21, response.Usage.TotalTokens);
@@ -120,7 +120,7 @@ public sealed class ReviewImprovementTests
     [Fact]
     public async Task CloseSessionAsync_DatabaseFails_DoesNotThrow()
     {
-        var database = TestProxy.Create<IDatabaseService>((_, _) => Task.FromException(new SqliteException("Synthetic close failure", 5)));
+        var database = TestProxy.Create<IActivityAuditStore>((_, _) => Task.FromException(new SqliteException("Synthetic close failure", 5)));
         await new ActivityAuditService(database, new SensitiveDataRedactor()).CloseSessionAsync("test", "completed", default);
     }
 

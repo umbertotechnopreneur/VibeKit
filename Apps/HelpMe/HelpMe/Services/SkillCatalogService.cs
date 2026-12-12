@@ -216,13 +216,13 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
     {
         if (enabled)
         {
-            await EnsureContextFitsAsync(skill, ct).ConfigureAwait(false);
+            await EnsureContextFitsAsync(skill, text.Language, ct).ConfigureAwait(false);
         }
         await store.SetAsync("skill:" + skill.Name, enabled ? skill.Fingerprint : string.Empty, ct).ConfigureAwait(false);
     }
 
     /// <summary>Rechecks an inspected approval draft against the current effective package without writing preferences.</summary>
-    internal async Task ValidateActivationAsync(SkillDefinition skill, CancellationToken ct)
+    internal async Task ValidateActivationAsync(SkillDefinition skill, string language, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var current = Inspect(skill.Directory, skill.Origin);
@@ -233,7 +233,7 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
         {
             throw Invalid();
         }
-        await EnsureContextFitsAsync(current, ct).ConfigureAwait(false);
+        await EnsureContextFitsAsync(current, language, ct).ConfigureAwait(false);
     }
 
     /// <summary>Rejects an unusable manual selection before replacing the user's current choice.</summary>
@@ -243,7 +243,7 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
         {
             throw new InvalidOperationException(text.Text("Lab.Activate"));
         }
-        await EnsureContextFitsAsync(skill, ct).ConfigureAwait(false);
+        await EnsureContextFitsAsync(skill, text.Language, ct).ConfigureAwait(false);
         await store.SetAsync("selected-skill", skill.Name, ct).ConfigureAwait(false);
     }
 
@@ -281,7 +281,8 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
         var approvals = await store.GetSkillApprovalsAsync(
             candidates.Select(candidate => candidate.Skill.Name).ToArray(), ct).ConfigureAwait(false);
         var selected = new List<SkillDefinition>();
-        var template = (await prompts.GetAsync("skill-context", ct).ConfigureAwait(false)).ResolveText(text.Language);
+        var language = text.Language;
+        var template = await ResolveContextTemplateAsync(language, ct).ConfigureAwait(false);
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
@@ -291,7 +292,7 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
             {
                 continue;
             }
-            var resolved = await ResolveInstructionsAsync(candidate.Skill, ct).ConfigureAwait(false);
+            var resolved = await ResolveInstructionsAsync(candidate.Skill, language, ct).ConfigureAwait(false);
             if (ContextTokenEstimator.Messages([new("user", SerializeContext([.. selected, resolved], template))]) <= MaximumContextTokens)
             {
                 selected.Add(resolved);
@@ -339,7 +340,7 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
         {
             return string.Empty;
         }
-        var template = (await prompts.GetAsync("skill-context", ct).ConfigureAwait(false)).ResolveText(text.Language);
+        var template = await ResolveContextTemplateAsync(text.Language, ct).ConfigureAwait(false);
         return SerializeContext(selected, template);
     }
 
@@ -348,20 +349,26 @@ public sealed class SkillCatalogService(AppPaths paths, SkillsAndMemoryStore sto
     #region Implementation
 
     /// <summary>Explains oversized instructions before activation or manual selection can appear to succeed.</summary>
-    private async Task EnsureContextFitsAsync(SkillDefinition skill, CancellationToken ct)
+    private async Task EnsureContextFitsAsync(SkillDefinition skill, string language, CancellationToken ct)
     {
-        var resolved = await ResolveInstructionsAsync(skill, ct).ConfigureAwait(false);
-        var context = await ContextAsync([resolved], ct).ConfigureAwait(false);
+        var resolved = await ResolveInstructionsAsync(skill, language, ct).ConfigureAwait(false);
+        var template = await ResolveContextTemplateAsync(language, ct).ConfigureAwait(false);
+        var context = SerializeContext([resolved], template);
         if (ContextTokenEstimator.Messages([new("user", context)]) > MaximumContextTokens)
         {
-            throw new InvalidOperationException(text.Text("Lab.SkillTooLarge", skill.Name, MaximumContextTokens));
+            throw new InvalidOperationException(LocalizationService.TextForLanguage(language,
+                "Lab.SkillTooLarge", skill.Name, MaximumContextTokens));
         }
     }
 
+    /// <summary>Loads the context wrapper in the same language as the skill instructions.</summary>
+    private async Task<string> ResolveContextTemplateAsync(string language, CancellationToken ct) =>
+        (await prompts.GetAsync("skill-context", ct).ConfigureAwait(false)).ResolveText(language);
+
     /// <summary>Resolves bundled YAML before budgeting while retaining local package instructions unchanged.</summary>
-    private async Task<SkillDefinition> ResolveInstructionsAsync(SkillDefinition skill, CancellationToken ct) =>
+    private async Task<SkillDefinition> ResolveInstructionsAsync(SkillDefinition skill, string language, CancellationToken ct) =>
         skill.Origin == "bundled"
-            ? skill with { Instructions = (await prompts.GetAsync("skill-" + skill.Name, ct).ConfigureAwait(false)).ResolveText(text.Language) }
+            ? skill with { Instructions = (await prompts.GetAsync("skill-" + skill.Name, ct).ConfigureAwait(false)).ResolveText(language) }
             : skill;
 
     /// <summary>Uses the same JSON escaping and wrapper for admission checks and provider-bound context.</summary>

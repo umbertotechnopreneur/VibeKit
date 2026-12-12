@@ -79,7 +79,8 @@ public sealed class OpenAiService : IOpenAiService
     private readonly IEnvironmentSecretService _secrets;
     private readonly IPromptCatalogService _prompts;
     private readonly IRuntimeContextService _runtimeContext;
-    private readonly IDatabaseService _database;
+    private readonly IPricingStore _prices;
+    private readonly IProviderUsageStore _usage;
     private readonly IAiCostCalculator _costCalculator;
     private readonly IActivityAuditService _audit;
     private readonly ISensitiveDataRedactor _redactor;
@@ -96,7 +97,8 @@ public sealed class OpenAiService : IOpenAiService
         IEnvironmentSecretService secrets,
         IPromptCatalogService prompts,
         IRuntimeContextService runtimeContext,
-        IDatabaseService database,
+        IPricingStore prices,
+        IProviderUsageStore usage,
         IAiCostCalculator costCalculator,
         IActivityAuditService audit,
         ISensitiveDataRedactor redactor,
@@ -109,7 +111,8 @@ public sealed class OpenAiService : IOpenAiService
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
         _runtimeContext = runtimeContext ?? throw new ArgumentNullException(nameof(runtimeContext));
-        _database = database ?? throw new ArgumentNullException(nameof(database));
+        _prices = prices ?? throw new ArgumentNullException(nameof(prices));
+        _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _costCalculator = costCalculator ?? throw new ArgumentNullException(nameof(costCalculator));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
@@ -526,7 +529,7 @@ public sealed class OpenAiService : IOpenAiService
         }
         try
         {
-            return await _database.FindModelPriceAsync(Provider, model, inputTokens, cancellationToken).ConfigureAwait(false);
+            return await _prices.FindModelPriceAsync(Provider, model, inputTokens, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -580,7 +583,7 @@ public sealed class OpenAiService : IOpenAiService
         try
         {
             // The provider has already reported this usage; stopping execution must not discard the ledger entry.
-            await _database.AppendAiRequestAsync(request, CancellationToken.None).ConfigureAwait(false);
+            await _usage.AppendAiRequestAsync(request, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

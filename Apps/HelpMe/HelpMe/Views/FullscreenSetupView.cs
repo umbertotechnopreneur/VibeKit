@@ -170,7 +170,8 @@ public sealed class FullscreenSetupView : ISetupView
     /// <summary>Groups every preference into stable sidebar sections that share one local draft.</summary>
     private IReadOnlyList<FormPage> CreateSetupPages(SetupDraft draft, SetupViewState state)
     {
-        IReadOnlyList<PersistentMemory> savedMemories = state.SavedMemories;
+        var costs = new Lazy<CostOverview?>(() => state.LoadCosts?.Invoke());
+        var savedMemories = new Lazy<IReadOnlyList<PersistentMemory>>(() => state.LoadSavedMemories?.Invoke() ?? []);
         var showThemeDetails = false;
         var ai = new List<FormField>
         {
@@ -204,8 +205,7 @@ public sealed class FullscreenSetupView : ISetupView
             new("Settings.Ai", ai)
             {
                 HelpKey = "Settings.AiHelp",
-                Overview = () => ModelPricingTable.Create(_text, _shell.Options, state.Costs?.Prices ?? [],
-                    draft.Settings.Model, selectableModelsOnly: true)
+                Overview = () => CreateAiOverview(draft, costs.Value)
             },
             new("Settings.Credentials",
             [
@@ -315,10 +315,10 @@ public sealed class FullscreenSetupView : ISetupView
                 Open = () =>
                 {
                     OpenSavedMenu(state.OpenMemories ?? throw new InvalidOperationException("Memory navigation must be configured."));
-                    savedMemories = state.RefreshSavedMemories?.Invoke() ?? savedMemories;
+                    savedMemories = new Lazy<IReadOnlyList<PersistentMemory>>(() => state.LoadSavedMemories?.Invoke() ?? []);
                 },
                 HelpKey = "MemoryManager.OpenHint",
-                Overview = () => CreateSavedMemoriesOverview(savedMemories)
+                Overview = () => CreateSavedMemoriesOverview(savedMemories.Value)
             },
             new("Settings.Privacy", [])
             {
@@ -412,9 +412,9 @@ public sealed class FullscreenSetupView : ISetupView
         }).ToArray();
     }
 
-    /// <summary>Introduces first-run setup with shared product details, then shows draft status and cached usage after setup.</summary>
+    /// <summary>Shows first-run product details or the current draft status without loading optional sections.</summary>
     /// <param name="draft">The settings currently being edited.</param>
-    /// <param name="state">The saved installation state and cached usage.</param>
+    /// <param name="state">The saved installation state.</param>
     private IRenderable CreateGeneralOverview(SetupDraft draft, SetupViewState state)
     {
         if (!state.Settings.SetupCompleted)
@@ -422,8 +422,6 @@ public sealed class FullscreenSetupView : ISetupView
             return _about.CreateContent(renderInstallationCard: true);
         }
 
-        var costs = state.Costs;
-        var unavailable = _text.Text("Costs.Unavailable");
         var status = new Grid().AddColumn(new GridColumn().RightAligned()).AddColumn();
 
         AddOverviewMetric(status, "Status.Setup", _text.Text(state.Settings.SetupCompleted ? "Status.Completed" : "Status.Required"));
@@ -431,6 +429,15 @@ public sealed class FullscreenSetupView : ISetupView
         AddOverviewMetric(status, "Status.Model", draft.Settings.Model);
         AddOverviewMetric(status, "Status.ApiKey", _text.Text(HasApiKey(draft, state) ? "Status.Ready" : "Status.Missing"));
         AddOverviewMetric(status, "Status.AdminKey", _text.Text(state.AdminKeyConfigured || draft.AdminKey is not null ? "Status.Ready" : "Status.Missing"));
+        return new VibeWareBrand(_console, new Rows(
+            new Text(TerminalTheme.IconPrefix(_shell.Options, "🪞", "=") + _text.Text("Settings.DraftStatus"), Style.Parse("bold " + TerminalTheme.Accent)),
+            status, TrialNotice.Create(_console, _text, detailed: true)));
+    }
+
+    /// <summary>Shows cached costs and model prices together on the AI page.</summary>
+    private IRenderable CreateAiOverview(SetupDraft draft, CostOverview? costs)
+    {
+        var unavailable = _text.Text("Costs.Unavailable");
         var usage = new Grid().AddColumn(new GridColumn().RightAligned()).AddColumn();
 
         AddOverviewMetric(usage, "Costs.TodayEstimate", costs is null ? unavailable : $"${costs.EstimatedCostTodayUsd.ToString("0.########", _text.Culture)}");
@@ -440,11 +447,11 @@ public sealed class FullscreenSetupView : ISetupView
         AddOverviewMetric(usage, "Costs.Tokens", costs?.TotalTokensToday.ToString("N0", _text.Culture) ?? unavailable);
         AddOverviewMetric(usage, "Costs.LastSync", costs?.LastPricingSync?.ToLocalTime().ToString("g", _text.Culture) ?? unavailable);
 
-        return new VibeWareBrand(_console, new Rows(
-            new Text(TerminalTheme.IconPrefix(_shell.Options, "🪞", "=") + _text.Text("Settings.DraftStatus"), Style.Parse("bold " + TerminalTheme.Accent)),
-            status, new Text(" "),
+        return new Rows(
+            ModelPricingTable.Create(_text, _shell.Options, costs?.Prices ?? [], draft.Settings.Model, selectableModelsOnly: true),
+            new Text(" "),
             new Text(TerminalTheme.IconPrefix(_shell.Options, "📊", "=") + _text.Text("Main.Costs"), Style.Parse("bold " + TerminalTheme.Accent)),
-            usage, TrialNotice.Create(_console, _text, detailed: true)));
+            usage);
     }
 
     /// <summary>Builds ordinary skill preference fields from the inspected snapshot without reading files.</summary>

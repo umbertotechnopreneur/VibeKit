@@ -193,7 +193,7 @@ public sealed class PreferredNameProviderTests
     private static OpenAiService Provider(RegressionFixture fixture, HttpClient http, IPromptCatalogService prompts) =>
         new(http, fixture.Secrets, prompts,
             TestProxy.Create<IRuntimeContextService>((_, _) => new RuntimeContext("test", "PowerShell 7 (pwsh)", "PowerShell 7", true, "~")),
-            fixture.Database, new AiCostCalculator(), fixture.Audit, new SensitiveDataRedactor(),
+            fixture.Database, fixture.Database, new AiCostCalculator(), fixture.Audit, new SensitiveDataRedactor(),
             new PromptInjectionProtectionService(), NullLogger<OpenAiService>.Instance);
 
     /// <summary>Supplies the current structured reply contract, including an empty guide-topic collection.</summary>

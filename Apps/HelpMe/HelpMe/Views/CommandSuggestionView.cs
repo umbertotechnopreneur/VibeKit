@@ -79,6 +79,7 @@ public sealed class CommandSuggestionView(
 
         if (showHint)
         {
+            TerminalTurnHeader.End(console);
             var prefix = "    " + TerminalTheme.IconPrefix(shell.Options, "ℹ️", "i");
             var hint = prefix + text.Text("CommandMenu.Hint");
 

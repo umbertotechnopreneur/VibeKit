@@ -96,7 +96,7 @@ public sealed partial class AiConversationWorkflow
     }
 
     /// <summary>Changes the session approval mode locally, with an optional explicit saved default.</summary>
-    private async Task<bool> HandleChatModeAsync(string sessionId, string input, ConversationState memory, CancellationToken ct)
+    private async Task<bool> HandleChatModeAsync(string input, ConversationSession memory, CancellationToken ct)
     {
         var parts = input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0 || !parts[0].Equals("/mode", StringComparison.OrdinalIgnoreCase)) return false;
@@ -117,8 +117,9 @@ public sealed partial class AiConversationWorkflow
 
         var preference = new ChatExecutionPreference(
             mode == "ask" ? CommandExecutionMode.Confirm : CommandExecutionMode.Direct, parts.Length == 3);
-        var confirmation = await ApplyDisplayIntentAsync(sessionId, memory, new ChatDisplayIntent(null, null, preference, false), ct).ConfigureAwait(false);
-        _shell.RenderMuted(confirmation);
+        var confirmations = await _turns.ApplyDisplayIntentAsync(memory,
+            new ChatDisplayIntent(null, null, preference, false), ct).ConfigureAwait(false);
+        _shell.RenderMuted(TerminalConversationTurnFeedback.FormatConfirmations(confirmations, _shell.Options));
         return true;
     }
 

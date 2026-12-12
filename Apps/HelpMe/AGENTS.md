@@ -7,7 +7,7 @@
 ## Virtual machines, test runs, and bulk reads
 
 - Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
-- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Run checks and tests only when Umberto explicitly requests them. Before starting requested tests, including tests triggered by scripts or CI, tell him what will run and where.
 - Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
 
 These instructions apply to every change in this repository.
@@ -49,7 +49,7 @@ These instructions apply to every change in this repository.
 - For all other changes, keep `main` protected. Make changes on a focused branch, open a pull request, and use squash merge only after required checks and conversations are resolved. Do not bypass branch protections, required checks, or review requirements for these changes. Delete the branch after a successful merge.
 - Prioritize Windows CI, then Linux. Do not run macOS jobs.
 - Create MSIX release artifacts only through GitHub Actions. For explicit local debug testing, a signed MSIX may be built and installed from an ignored `artifacts/msix` subdirectory using the existing current-user certificate; do not upload, publish, tag, or describe it as a release. Create an annotated `v<version>` tag only after the matching source version is on `main`.
-- For an owner-requested local Debug build or reinstall, use the fast path: reuse the established Debug configuration and known current-user signing certificate, create the package, and attempt installation immediately. Verify only the installation result, installed version, and package status. Diagnose the signature, manifest, or dependencies only after installation fails, and do not run unrequested UI tests. Keep full validation for Release and Store builds. Run any mandatory cleanup quietly and report it concisely.
+- For an authorized local Debug installation or reinstall, reuse the established Debug configuration and current-user signing certificate, create the package and attempt installation immediately. Report the installer result. Compare installed files with build output only if Umberto explicitly requests that comparison. Run mandatory cleanup quietly and report it concisely.
 - Preserve unrelated working-tree changes. Never commit credentials, tokens, local data, logs, generated artifacts, or private machine paths. Exclude `.env`, local databases, `bin/`, `obj/`, `artifacts/`, and `.vs/`.
 - Use `artifacts/` as the only repository-local area for temporary, generated, compiled, and packaging output produced during work, including intermediates, logs, reports, and scratch files. Store each output type in a dedicated subdirectory; never place these outputs at the repository root or beside source files.
 
@@ -122,16 +122,15 @@ These instructions apply to every change in this repository.
 - Apply Mandatory artifact cleanup after build work, including failed attempts. Use `scripts/HelpMe.ps1 -Command clean` with the matching configuration and runtime for development output. Packaging helpers must clean their own matching configuration, platform, runtime, and output paths. Commit or push alone does not require cleanup.
 - Record active work in `.github/tasks/todo.md`. On completion, replace `.github/tasks/archive.md` with a brief summary of that task only. Keep unresolved tasks actionable and omit narratives of earlier attempts.
 
-## Required validation
+## Verification on request
 
-Choose non-test checks by the changed files and run them once after the final relevant edit, before committing. Repeat only after relevant edits or to diagnose failures.
+Run only the checks Umberto requests. A change, build, commit or push does not authorize routine validation. Required CI checks and branch protections remain in place.
 
-- Documentation-only or instruction-only changes: inspect the scoped diff and staging; skip preflight, restore, formatting, XML checks, build, and cleanup.
-- C# or project/dependency changes: run the applicable checks below. Run XML checks for C# changes and restore only when dependency assets are missing or stale.
-- Script, workflow, or runtime prompt changes: use applicable syntax, schema, or preflight checks; build only when compilation or packaging is affected.
-- Automated tests and smoke tests still require an explicit user request. Required CI checks and branch protections remain unchanged.
+- For documentation or instruction changes, inspect the scoped diff and staging. Skip preflight, restore, formatting, XML checks, build and cleanup.
+- For requested C# or project checks, use the applicable commands below. Restore only when dependency assets are missing or stale.
+- For requested script, workflow or runtime prompt checks, use the applicable syntax, schema or preflight checks.
 
-Non-test commands for code changes:
+Available commands for requested checks and builds
 
 ```powershell
 pwsh -NoProfile -File .\scripts\HelpMe.ps1 -Command preflight

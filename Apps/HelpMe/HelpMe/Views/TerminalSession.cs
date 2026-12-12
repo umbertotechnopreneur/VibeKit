@@ -45,6 +45,7 @@ internal sealed class TerminalSession
     internal Func<HelpMe.Models.AppLicense>? License { get; set; }
 
     internal TerminalTranscript History { get; } = new();
+    internal TerminalTurnBorder? TurnBorder { get; set; }
     internal bool HasPromptDock { get; set; }
 
     internal int ChatIndent => ModeKey == "Terminal.Mode.Chat" && HasPromptDock ? 2 : 0;
@@ -75,6 +76,7 @@ internal sealed class TerminalSession
         State = TerminalActivityState.Ready;
         LastStatus = null;
         HasPromptDock = false;
+        TurnBorder = null;
         History.Clear();
         _elapsed.Restart();
     }

@@ -411,13 +411,13 @@ internal static partial class UiTextCatalog
             "Speichern übernimmt diese Änderungen; Abbrechen verwirft sie.",
             "Guardar aplica estos cambios; Cancelar los descarta.",
             "Lưu áp dụng thay đổi; Hủy bỏ qua chúng."));
-        entries.Add("Settings.FeaturesPartiallySaved", new(
-            "Skills and memory were saved. The other settings could not be saved.",
-            "Skills e memoria salvate. Non è stato possibile salvare le altre impostazioni.",
-            "Les compétences et la mémoire ont été enregistrées. Les autres réglages n’ont pas pu être enregistrés.",
-            "Skills und Gedächtnis wurden gespeichert. Die anderen Einstellungen konnten nicht gespeichert werden.",
-            "Skills y memoria se guardaron. No se pudieron guardar los demás ajustes.",
-            "Đã lưu kỹ năng và bộ nhớ. Không thể lưu các cài đặt khác."));
+        entries.Add("Settings.CredentialsNotSaved", new(
+            "Settings saved. Open Setup to retry saving {0}.",
+            "Impostazioni salvate. Apri il Setup per riprovare a salvare {0}.",
+            "Réglages enregistrés. Ouvrez la configuration pour réessayer d’enregistrer {0}.",
+            "Einstellungen gespeichert. Öffne die Einrichtung, um {0} erneut zu speichern.",
+            "Ajustes guardados. Abre la configuración para volver a guardar {0}.",
+            "Đã lưu cài đặt. Mở phần thiết lập để thử lưu lại {0}."));
         entries.Add("Settings.FeatureMaster", new(
             "Global skills and memory",
             "Skills e memoria globali",

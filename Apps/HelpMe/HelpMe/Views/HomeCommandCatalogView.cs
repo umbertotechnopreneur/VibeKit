@@ -50,8 +50,9 @@ internal sealed class HomeCommandCatalogView(IAnsiConsole console, ILocalization
         }
         if (command.Arguments[0] == "--reset")
         {
-            var confirmation = await TerminalChoiceMenu.SelectChoiceAsync<bool>(console,
-                [new(false, text.Text("Common.Cancel")), new(true, text.Text(command.LabelKey))], ct).ConfigureAwait(false);
+            var confirmation = await TerminalChoiceMenu.SelectActionAsync<bool>(console, text,
+                [new(false, text.Text("Common.Cancel"), Tone: TerminalMenuTone.Negative),
+                 new(true, text.Text(command.LabelKey), Tone: TerminalMenuTone.Positive)], ct).ConfigureAwait(false);
             if (!confirmation.Value) return null;
         }
         return command.Bind(values);

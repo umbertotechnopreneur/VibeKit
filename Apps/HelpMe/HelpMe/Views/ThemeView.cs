@@ -76,8 +76,7 @@ public sealed class ThemeView(IAnsiConsole console, ILocalizationService text,
             TerminalTheme.WriteSection(console, text.Text("Theme.Title"), text.Text("Theme.Preview"));
             shell.RenderSuccess(Name(choice));
 
-            return console.Prompt(new ConfirmationPrompt(Markup.Escape(text.Text("Setup.Confirm")))
-            { DefaultValue = true }) ? choice.Id : null;
+            return TerminalConversationPrompt.Confirm(console, text, text.Text("Setup.Confirm"), initial: true) ? choice.Id : null;
         }
         finally
         {

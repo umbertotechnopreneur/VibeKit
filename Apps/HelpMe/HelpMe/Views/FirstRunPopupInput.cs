@@ -25,11 +25,11 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
 {
     /// <summary>Returns the highlighted choice after an explicit confirmation.</summary>
     internal T Choose<T>(IRenderable details, IReadOnlyList<TerminalMenuChoice<T>> choices, Action<IRenderable> paint,
-        CancellationToken ct) => Select(details, choices, paint, multiple: false, ct)[0];
+        CancellationToken ct, bool actions) => Select(details, choices, paint, multiple: false, ct, actions)[0];
 
     /// <summary>Returns only the choices the user explicitly checked before confirming.</summary>
     internal IReadOnlyList<T> ChooseMany<T>(IRenderable details, IReadOnlyList<TerminalMenuChoice<T>> choices,
-        Action<IRenderable> paint, CancellationToken ct) => Select(details, choices, paint, multiple: true, ct);
+        Action<IRenderable> paint, CancellationToken ct) => Select(details, choices, paint, multiple: true, ct, actions: false);
 
     /// <summary>Edits a bounded single-line draft and passes secret contents only to the caller and validator.</summary>
     internal string ReadText(IRenderable details, string label, string currentValue, bool secret,
@@ -59,7 +59,7 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
         Paint();
         while (true)
         {
-            var input = ReadEvent(keyboard, Paint, ct);
+            var input = keyboard.ReadWithResize(console, Paint, ct);
             if (input.Key is { Key: ConsoleKey.Escape }) throw new InteractiveFlowCanceledException();
             if (!CanInteract) continue;
             error = null;
@@ -99,7 +99,7 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
 
     /// <summary>Runs the shared single-choice and checkbox navigation without publishing intermediate selections.</summary>
     private IReadOnlyList<T> Select<T>(IRenderable details, IReadOnlyList<TerminalMenuChoice<T>> choices,
-        Action<IRenderable> paint, bool multiple, CancellationToken ct)
+        Action<IRenderable> paint, bool multiple, CancellationToken ct, bool actions)
     {
         if (choices.Count == 0)
         {
@@ -114,7 +114,7 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
 
         void Paint()
         {
-            var rows = choices.Select((choice, index) =>
+            IRenderable[] rows = actions ? [TerminalActionBar.Create(choices, cursor)] : choices.Select((choice, index) =>
             {
                 var focused = index == cursor;
                 var marker = focused ? "› " : "  ";
@@ -123,11 +123,12 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
                     : TerminalChoiceMenu.Color(choice.Tone);
                 return new FullscreenLine(marker + check + choice.Label, Style.Parse(style));
             }).ToArray();
-            var hint = Shortcut(text.Text("Terminal.ChoiceKeys", cursor + 1, choices.Count));
-            IRenderable[] actions = multiple
+            var keys = text.Text("Terminal.ChoiceKeys", cursor + 1, choices.Count);
+            var hint = Shortcut(actions ? keys.Replace("↑/↓", "←/→", StringComparison.Ordinal) : keys);
+            IRenderable[] hints = multiple
                 ? [new FullscreenLine(text.Text("Home.CheckboxHelp"), Style.Parse(TerminalTheme.Muted)), hint]
                 : [hint];
-            paint(new PopupBody(details, rows, cursor, detailScroll, actions, Math.Min(3, rows.Length)));
+            paint(new PopupBody(details, rows, actions ? 0 : cursor, detailScroll, hints, Math.Min(3, rows.Length)));
         }
 
         Paint();
@@ -142,47 +143,19 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
                 case ConsoleKey.Enter:
                     return multiple ? choices.Where((_, index) => selected[index]).Select(choice => choice.Value).ToArray()
                         : [choices[cursor].Value];
-                case ConsoleKey.UpArrow:
-                    cursor = (cursor + choices.Count - 1) % choices.Count;
-                    break;
-                case ConsoleKey.DownArrow:
-                    cursor = (cursor + 1) % choices.Count;
-                    break;
-                case ConsoleKey.Home:
-                    cursor = 0;
-                    break;
-                case ConsoleKey.End:
-                    cursor = choices.Count - 1;
-                    break;
                 case ConsoleKey.Spacebar when multiple:
                     selected[cursor] = !selected[cursor];
                     break;
                 default:
-                    if (!detailScroll.Handle(key.Value.Key)) continue;
+                    if (detailScroll.Handle(key.Value.Key)) break;
+                    var next = TerminalActionBar.MoveFocus(key.Value, cursor, choices.Count, actions ? 0 : choices.Count);
+                    if (next == cursor) continue;
+                    cursor = next;
                     break;
             }
 
             Paint();
         }
-    }
-
-    /// <summary>Waits for a keyboard or paste event and repaints if a resize arrives first.</summary>
-    private TerminalInputEvent ReadEvent(TerminalInputReader reader, Action repaint, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        var pending = reader.ReadAsync(ct);
-        var size = (console.Profile.Width, console.Profile.Height);
-        while (!pending.IsCompleted)
-        {
-            Task.WhenAny(pending, Task.Delay(100, ct)).GetAwaiter().GetResult();
-            ct.ThrowIfCancellationRequested();
-            var current = (console.Profile.Width, console.Profile.Height);
-            if (current == size) continue;
-            size = current;
-            repaint();
-        }
-
-        return pending.GetAwaiter().GetResult();
     }
 
     /// <summary>Builds a shared styled one-row hint that clips to the width assigned by the popup.</summary>
@@ -291,14 +264,8 @@ internal sealed class FirstRunPopupInput(IAnsiConsole console, ILocalizationServ
             if (spaceBeforeControls > 0) rows.Add([new Segment(" ")]);
             rows.AddRange(controls.Skip(firstControl).Take(shownControls).Select(row => row.Render(options, maxWidth)));
             if (spaceBeforeActions > 0) rows.Add([new Segment(" ")]);
-            if (withDivider) rows.Add(new ThemeSeparator().Render(options, maxWidth));
-            rows.AddRange(actions.Select(action => action.Render(options, maxWidth)));
-
-            for (var index = 0; index < rows.Count; index++)
-            {
-                if (index > 0) yield return Segment.LineBreak;
-                foreach (var segment in rows[index]) yield return segment;
-            }
+            IReadOnlyList<IRenderable> footer = withDivider ? [new ThemeSeparator(), .. actions] : actions;
+            return TerminalOverlayPainter.DockFooter(options, maxWidth, rows, footer);
         }
     }
 }

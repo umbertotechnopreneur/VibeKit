@@ -43,7 +43,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
     #region Fields
 
     private readonly ICommandLineParser _parser;
-    private readonly IDatabaseService _database;
+    private readonly IDatabaseLifecycle _database;
     private readonly ISettingsService _settings;
     private readonly IEnvironmentSecretService _secrets;
     private readonly IPromptCatalogService _prompts;
@@ -69,7 +69,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
     /// <summary>Creates the application orchestrator while keeping business services independent from Spectre views.</summary>
     public HelpMeApplication(
         ICommandLineParser parser,
-        IDatabaseService database,
+        IDatabaseLifecycle database,
         ISettingsService settings,
         IEnvironmentSecretService secrets,
         IPromptCatalogService prompts,
@@ -135,12 +135,18 @@ public sealed class HelpMeApplication : IHelpMeApplication
         _shell.Configure(new ConsoleRenderOptions(options.NoAnimation, options.NoEmoji));
         _text.SetLanguage(options.Language ?? SupportedLanguages.ResolveSystemLanguage());
 
-        if (!await _license.CheckAsync(options.Command, cancellationToken).ConfigureAwait(false)) return 3;
+        if (!await CheckLicenseAsync(options.Command, cancellationToken).ConfigureAwait(false)) return 3;
 
         if (options.Command == AppCommand.About) return _about.Run(options, cancellationToken);
 
         var utility = await RunUtilityAsync(options.Command, cancellationToken).ConfigureAwait(false);
         if (utility.HasValue) return utility.Value;
+
+        if (options.Command == AppCommand.Reset && options.ResetAll)
+        {
+            await ResetAllAsync(cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
 
         if (options.Command == AppCommand.Help && !_license.AllowsCommands)
         {
@@ -151,7 +157,16 @@ public sealed class HelpMeApplication : IHelpMeApplication
         }
 
 
-        await _database.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _database.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (UnsupportedDatabaseSchemaException exception)
+        {
+            _shell.RenderError(_text.Text("Error.UnsupportedDatabaseSchema", exception.FoundVersion, exception.ExpectedVersion));
+            return 1;
+        }
+
         var promptCount = (await _prompts.ListAsync(cancellationToken).ConfigureAwait(false)).Count;
         var settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
         settings = CommandShellResolver.ForInvocation(settings, options.Shell);
@@ -190,7 +205,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
         {
             if (options.Command == AppCommand.Reset)
             {
-                await RestartSetupAsync(settings, options.ResetAll, cancellationToken).ConfigureAwait(false);
+                await RestartSetupAsync(settings, cancellationToken).ConfigureAwait(false);
 
                 return 0;
             }
@@ -249,6 +264,12 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
             return 130;
         }
+        catch (AppLicenseDeniedException exception)
+        {
+            _shell.RenderLicenseDenied(exception.License);
+            await _activity.TryRecordAsync(commandName, "failed", null, new { error = exception.GetType().Name }).ConfigureAwait(false);
+            return 1;
+        }
         catch (Exception exception) when (exception is OpenAiRequestException
                                           or HttpRequestException
                                           or TaskCanceledException
@@ -283,7 +304,7 @@ public sealed class HelpMeApplication : IHelpMeApplication
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!await _license.CheckAsync(AppCommand.Main, cancellationToken).ConfigureAwait(false)) return 3;
+            if (!await CheckLicenseAsync(AppCommand.Main, cancellationToken).ConfigureAwait(false)) return 3;
 
             var current = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
             _shell.ApplyNerdFontPreference(current.UseNerdFontIcons);
@@ -351,10 +372,11 @@ public sealed class HelpMeApplication : IHelpMeApplication
 
                 if (invocation.Command is AppCommand.Reset or AppCommand.PrepareLogs or AppCommand.Lenna)
                 {
-                    if (!await _license.CheckAsync(invocation.Command, cancellationToken).ConfigureAwait(false)) continue;
+                    if (!await CheckLicenseAsync(invocation.Command, cancellationToken).ConfigureAwait(false)) continue;
                     if (invocation.Command == AppCommand.Reset)
                     {
-                        await RestartSetupAsync(current, invocation.ResetAll, cancellationToken).ConfigureAwait(false);
+                        if (invocation.ResetAll) await ResetAllAsync(cancellationToken).ConfigureAwait(false);
+                        else await RestartSetupAsync(current, cancellationToken).ConfigureAwait(false);
                         return 0;
                     }
                     await RunUtilityAsync(invocation.Command, cancellationToken).ConfigureAwait(false);
@@ -372,6 +394,12 @@ public sealed class HelpMeApplication : IHelpMeApplication
             {
                 _shell.RenderNotice(_text.Text("Common.Cancelled"));
             }
+            catch (AppLicenseDeniedException exception)
+            {
+                _shell.RenderLicenseDenied(exception.License);
+                if (action == HomeAction.Catalog)
+                    await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
+            }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is
                 OpenAiRequestException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
                 or InvalidOperationException or ConversationLimitException)
@@ -383,6 +411,15 @@ public sealed class HelpMeApplication : IHelpMeApplication
                     await _home.WaitForReturnAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>Checks entitlement before a terminal action and presents a refusal at the host boundary.</summary>
+    private async Task<bool> CheckLicenseAsync(AppCommand command, CancellationToken cancellationToken)
+    {
+        if (await _license.CheckAsync(command, cancellationToken).ConfigureAwait(false)) return true;
+
+        _shell.RenderLicenseDenied(_license.Current);
+        return false;
     }
 
     /// <summary>Runs commands that operate independently of the settings database.</summary>
@@ -411,15 +448,17 @@ public sealed class HelpMeApplication : IHelpMeApplication
         return null;
     }
 
-    /// <summary>Applies the selected reset scope and restarts onboarding on the next launch.</summary>
-    private async Task RestartSetupAsync(AppSettings settings, bool resetAll, CancellationToken cancellationToken)
+    /// <summary>Recreates the explicitly reset database and restarts onboarding on the next launch.</summary>
+    private async Task ResetAllAsync(CancellationToken cancellationToken)
     {
-        if (resetAll)
-        {
-            await _database.ResetAsync(cancellationToken).ConfigureAwait(false);
-            settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await _database.ResetAsync(cancellationToken).ConfigureAwait(false);
+        var settings = await _settings.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await RestartSetupAsync(settings, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>Resets onboarding and direct execution while preserving the other stored settings.</summary>
+    private async Task RestartSetupAsync(AppSettings settings, CancellationToken cancellationToken)
+    {
         await _settings.SaveAsync(settings with
         {
             SetupCompleted = false,

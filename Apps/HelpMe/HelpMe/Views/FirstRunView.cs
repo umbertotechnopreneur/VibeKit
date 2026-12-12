@@ -136,9 +136,9 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
         Heading(0, "Language");
         var choice = await ChooseAsync<LanguageChoice>(0, "Language", detail,
         [
-            new(LanguageChoice.Keep, text.Text("Oobe.KeepLanguage", selected.NativeName)),
+            new(LanguageChoice.Keep, text.Text("Oobe.KeepLanguage", selected.NativeName), Tone: TerminalMenuTone.Positive),
             new(LanguageChoice.Change, text.Text("Oobe.ChangeLanguage")),
-            new(LanguageChoice.Exit, text.Text("Oobe.Exit"))
+            new(LanguageChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Negative)
         ], ct).ConfigureAwait(false);
 
         if (choice == LanguageChoice.Exit) return new(FirstRunAction.Exit, language);
@@ -146,7 +146,7 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
         {
             var languages = SupportedLanguages.All.OrderByDescending(item => item.Code == language).ToArray();
             language = await ChooseAsync(0, "Language", Text.Empty, languages.Select(item =>
-                new TerminalMenuChoice<string>(item.Code, item.NativeName)).ToArray(), ct).ConfigureAwait(false);
+                new TerminalMenuChoice<string>(item.Code, item.NativeName)).ToArray(), ct, actions: false).ConfigureAwait(false);
             text.SetLanguage(language);
         }
 
@@ -163,13 +163,13 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
                 new(CredentialChoice.VerifyExisting, text.Text("Oobe.VerifyExisting"), Tone: TerminalMenuTone.Positive),
                 new(CredentialChoice.EnterKey, text.Text("Oobe.ReplaceKey")),
                 new(CredentialChoice.Back, text.Text("Oobe.Back")),
-                new(CredentialChoice.Exit, text.Text("Oobe.Exit"))
+                new(CredentialChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Negative)
             ]
             :
             [
                 new(CredentialChoice.EnterKey, text.Text("Oobe.EnterKey")),
                 new(CredentialChoice.Back, text.Text("Oobe.Back")),
-                new(CredentialChoice.Exit, text.Text("Oobe.Exit"))
+                new(CredentialChoice.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Negative)
             ];
         var choice = await ChooseAsync(1, "Connect", Details(Copy(configured ? "ExistingKey" : "KeyHelp"),
             Copy("Cost", TerminalTheme.Muted)), choices, ct).ConfigureAwait(false);
@@ -228,9 +228,9 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
             Link("Oobe.Portal", "https://platform.openai.com/api-keys"),
             Link("Oobe.Billing", "https://platform.openai.com/settings/organization/billing/overview")),
         [
-            new(FirstRunAction.Next, text.Text("Oobe.Retry")),
+            new(FirstRunAction.Next, text.Text("Oobe.Retry"), Tone: TerminalMenuTone.Positive),
             new(FirstRunAction.Back, text.Text("Oobe.ReplaceKey")),
-            new(FirstRunAction.Exit, text.Text("Oobe.Exit"))
+            new(FirstRunAction.Exit, text.Text("Oobe.Exit"), Tone: TerminalMenuTone.Negative)
         ], ct);
     }
 
@@ -361,10 +361,10 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
 
     /// <summary>Runs a keyboard choice in the overlay or an ordinary menu on the fallback terminal.</summary>
     private async Task<T> ChooseAsync<T>(int phase, string title, IRenderable details,
-        IReadOnlyList<TerminalMenuChoice<T>> choices, CancellationToken ct, string? question = null)
+        IReadOnlyList<TerminalMenuChoice<T>> choices, CancellationToken ct, string? question = null, bool actions = true)
     {
         if (_inputs is { } inputs)
-            return inputs.Choose(details, choices, body => Paint(phase, title, body, question), ct);
+            return inputs.Choose(details, choices, body => Paint(phase, title, body, question), ct, actions);
         console.Write(details);
         console.WriteLine();
         if (question is not null)
@@ -372,19 +372,16 @@ public sealed class FirstRunView(IAnsiConsole console, ILocalizationService text
             console.Write(Copy(question, TerminalTheme.Accent));
             console.WriteLine();
         }
-        var selected = await TerminalChoiceMenu.SelectChoiceAsync(console, choices, ct).ConfigureAwait(false);
+        var selected = actions
+            ? await TerminalChoiceMenu.SelectActionAsync(console, text, choices, ct).ConfigureAwait(false)
+            : await TerminalChoiceMenu.SelectChoiceAsync(console, choices, ct).ConfigureAwait(false);
         console.WriteLine(selected.Label, Style.Parse(TerminalTheme.Muted));
         return selected.Value;
     }
 
     /// <summary>Presents the consent question while preserving the existing safe default.</summary>
     private Task<bool> YesNoAsync(int phase, string title, IRenderable details, string question, bool initial, CancellationToken ct)
-    {
-        TerminalMenuChoice<bool>[] choices = initial
-            ? [new(true, text.Text("Common.Yes")), new(false, text.Text("Common.No"))]
-            : [new(false, text.Text("Common.No")), new(true, text.Text("Common.Yes"))];
-        return ChooseAsync(phase, title, details, choices, ct, question);
-    }
+        => ChooseAsync(phase, title, details, TerminalChoiceMenu.YesNo(text, initial), ct, question);
 
     /// <summary>Lists reviewed bundled skills and returns only the checked names.</summary>
     private async Task<string[]> SelectSkillsAsync(SettingsSkillState[] available, CancellationToken ct)

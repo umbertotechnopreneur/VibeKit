@@ -18,34 +18,12 @@
 
 
 using System.Threading.Channels;
+using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
 using Spectre.Console;
 
 namespace HelpMe.Views;
-
-/// <summary>Receives streamed output for one visible command execution.</summary>
-public interface ICommandOutputSession : IDisposable
-{
-
-    #region Properties
-
-    CancellationToken StopToken { get; }
-
-    bool InputWasSent { get; }
-
-    #endregion
-
-    #region Methods
-
-    /// <summary>Appends new text or redraws only a simple line owned by this command.</summary>
-    void Write(CommandOutputUpdate update);
-
-    /// <summary>Closes live status reporting once the process has returned its observed result.</summary>
-    void Complete(CommandExecutionResult result);
-
-    #endregion
-}
 
 /// <summary>Shows live simple output without allowing child processes to address the surrounding terminal.</summary>
 internal sealed class TerminalCommandOutput : ICommandOutputSession
@@ -147,6 +125,7 @@ internal sealed class TerminalCommandOutput : ICommandOutputSession
     public CancellationToken StopToken => _stop.Token;
 
     public bool InputWasSent { get; private set; }
+    public bool RetainsStreamedOutput => _popup is null;
 
     #endregion
 

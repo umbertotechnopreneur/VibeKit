@@ -63,8 +63,8 @@ public sealed class SettingsFeatureOverviewService(SkillsAndMemoryStore store, S
         }
     }
 
-    /// <summary>Validates every newly active package before atomically saving the reviewed project feature draft.</summary>
-    public async Task SaveAsync(SettingsFeatureChanges changes, CancellationToken ct)
+    /// <summary>Validates every newly active package before the reviewed draft enters the settings transaction.</summary>
+    internal async Task<SettingsFeatureChanges> PrepareSaveAsync(SettingsFeatureChanges changes, string language, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         store.ValidateFeatureChanges(changes);
@@ -78,10 +78,10 @@ public sealed class SettingsFeatureOverviewService(SkillsAndMemoryStore store, S
             ct.ThrowIfCancellationRequested();
             if (change.Enabled && (!change.ExpectedEnabled || (!snapshot.Expected.Enabled && snapshot.Settings.Enabled)))
             {
-                await skills.ValidateActivationAsync(change.Skill, ct).ConfigureAwait(false);
+                await skills.ValidateActivationAsync(change.Skill, language, ct).ConfigureAwait(false);
             }
         }
-        await store.SaveFeatureChangesAsync(snapshot, ct).ConfigureAwait(false);
+        return snapshot;
     }
 
     #endregion

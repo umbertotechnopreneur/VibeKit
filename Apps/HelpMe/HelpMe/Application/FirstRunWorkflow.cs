@@ -25,7 +25,7 @@ using HelpMe.Views;
 namespace HelpMe.Application;
 
 /// <summary>Coordinates explicit onboarding consent, credential verification, and resumable preferences.</summary>
-public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecretService secrets,
+public sealed class FirstRunWorkflow(SetupSettingsService settings, IEnvironmentSecretService secrets,
     IOpenAiService openAi, SettingsFeatureOverviewService features, IFirstRunView view,
     ILocalizationService text, IDesktopLauncherService desktop, ILogger<FirstRunWorkflow> logger,
     CommandGuideWorkflow guide)
@@ -166,8 +166,8 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
             {
                 ExpectedApprovalFingerprint = item.ApprovalFingerprint
             }).ToArray();
-            await features.SaveAsync(new(overview.Settings, preferences, skills,
-                CaptureConsent: selection.Value.Capture, ClearLearningConsent: true), ct).ConfigureAwait(false);
+            var changes = new SettingsFeatureChanges(overview.Settings, preferences, skills,
+                CaptureConsent: selection.Value.Capture, ClearLearningConsent: true);
             current = current with
             {
                 PreferredName = selection.Value.Name,
@@ -177,7 +177,7 @@ public sealed class FirstRunWorkflow(ISettingsService settings, IEnvironmentSecr
                 DirectModeEnabled = !selection.Value.ConfirmCommands,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
-            await settings.SaveAsync(current, ct).ConfigureAwait(false);
+            await settings.SaveAsync(current, ct, changes).ConfigureAwait(false);
             logger.LogInformation("Onboarding preferences saved. MemoriesEnabled={MemoriesEnabled}, LearningCapture={LearningCapture}, DirectMode={DirectMode}",
                 preferences.Enabled, preferences.CaptureObservations, current.DirectModeEnabled);
 

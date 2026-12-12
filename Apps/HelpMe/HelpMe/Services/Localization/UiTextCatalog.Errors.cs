@@ -40,6 +40,13 @@ internal static partial class UiTextCatalog
             German: "Dieser Befehl benötigt ein interaktives Terminal.",
             Spanish: "Este comando requiere un terminal interactivo.",
             Vietnamese: "Lệnh này cần terminal tương tác."));
+        entries.Add("Error.UnsupportedDatabaseSchema", new(
+            "HelpMe cannot open this local database. It uses schema version {0} and this build requires version {1}.",
+            "HelpMe non può aprire questo database locale. Lo schema è alla versione {0} e questa build richiede la versione {1}.",
+            "HelpMe ne peut pas ouvrir cette base de données locale. Le schéma est en version {0} et cette build exige la version {1}.",
+            "HelpMe kann diese lokale Datenbank nicht öffnen. Das Schema hat Version {0}, diese Build benötigt Version {1}.",
+            "HelpMe no puede abrir esta base de datos local. El esquema tiene la versión {0} y esta compilación requiere la versión {1}.",
+            "HelpMe không thể mở cơ sở dữ liệu cục bộ này. Lược đồ có phiên bản {0} và bản dựng này yêu cầu phiên bản {1}."));
         entries.Add("Error.KeyRestartRequired", new(
             English: "If you recently changed the key, fully close and reopen the terminal application before trying again (including the IDE for an integrated terminal).",
             Italian: "Se hai modificato recentemente la chiave, chiudi completamente e riapri l'applicazione del terminale prima di riprovare (anche l'IDE se usi un terminale integrato).",

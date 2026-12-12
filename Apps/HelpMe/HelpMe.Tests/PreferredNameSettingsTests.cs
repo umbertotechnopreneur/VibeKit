@@ -208,7 +208,8 @@ public sealed class PreferredNameSettingsTests
     {
         using var fixture = new RegressionFixture();
         var logger = new RecordingLogger();
-        var database = new SqliteDatabaseService(fixture.Paths, logger, new PromptInjectionProtectionService(), new SensitiveDataRedactor());
+        var database = new SqliteDatabaseService(fixture.Paths, logger, new PromptInjectionProtectionService(), new SensitiveDataRedactor(),
+            new SkillsAndMemoryStore(fixture.Paths, new SensitiveDataRedactor(), new LocalizationService()));
         await database.InitializeAsync(default);
         const string name = "SyntheticPrivateNickname42";
         await database.SaveSettingsAsync((await database.LoadSettingsAsync(default)) with { PreferredName = name }, default);

@@ -46,7 +46,7 @@ public sealed class OpenAiServiceRegressionTests
         await fixture.Database.ReplaceModelPricesAsync("openai", [RegressionFixture.Price("short")], default);
         using var cancellation = new CancellationTokenSource();
         using var http = CreateHttp(new StringContent(RegressionFixture.ResponseJson()));
-        var database = TestProxy.Create<IDatabaseService>((method, args) =>
+        var usage = TestProxy.Create<IProviderUsageStore>((method, args) =>
         {
             if (method.Name == "AppendAiRequestAsync")
             {
@@ -56,7 +56,7 @@ public sealed class OpenAiServiceRegressionTests
             return method.Invoke(fixture.Database, args);
         });
 
-        await fixture.CreateOpenAi(http, database: database).SendAsync("query-system", "completed-cancel",
+        await fixture.CreateOpenAi(http, usage: usage).SendAsync("query-system", "completed-cancel",
             [new ChatMessage("user", "Hello")], AppSettings.Default, "en", cancellation.Token);
 
         Assert.True(cancellation.IsCancellationRequested);
@@ -74,7 +74,7 @@ public sealed class OpenAiServiceRegressionTests
         await fixture.Database.InitializeAsync(default);
         using var cancellation = new CancellationTokenSource();
         using var http = CreateHttp(new StringContent(RegressionFixture.ResponseJson()));
-        var database = TestProxy.Create<IDatabaseService>((method, args) =>
+        var prices = TestProxy.Create<IPricingStore>((method, args) =>
         {
             if (method.Name == "FindModelPriceAsync")
             {
@@ -83,7 +83,7 @@ public sealed class OpenAiServiceRegressionTests
             }
             return method.Invoke(fixture.Database, args);
         });
-        var provider = fixture.CreateOpenAi(http, database: database);
+        var provider = fixture.CreateOpenAi(http, prices: prices);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.SendAsync("query-system", "charged-cancel",
             [new ChatMessage("user", "Hello")], AppSettings.Default, "en", cancellation.Token));
@@ -339,7 +339,7 @@ public sealed class OpenAiServiceRegressionTests
             new Dictionary<string, string> { ["en"] = "Answer or request a built-in guide chapter." },
             new Dictionary<string, string> { ["response-format"] = "helpme-console-response-v2" }))),
         TestProxy.Create<IRuntimeContextService>((_, _) => new RuntimeContext("test", "PowerShell 7 (pwsh)", "PowerShell 7", true, "~")),
-        fixture.Database, new AiCostCalculator(), fixture.Audit, new SensitiveDataRedactor(), new PromptInjectionProtectionService(),
+        fixture.Database, fixture.Database, new AiCostCalculator(), fixture.Audit, new SensitiveDataRedactor(), new PromptInjectionProtectionService(),
         NullLogger<OpenAiService>.Instance);
 
     /// <summary>Creates a synthetic v2 response with independent provider accounting for either retrieval or a final answer.</summary>

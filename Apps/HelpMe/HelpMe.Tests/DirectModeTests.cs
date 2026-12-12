@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -242,17 +242,29 @@ public sealed class DirectModeTests
 
         var auditService = TestProxy.Create<IActivityAuditService>((method, args) =>
         {
-            calls.Add((string)args[1]!);
+            calls.Add(method.Name == "RecordCommandResultAsync" ? "command_output" : (string)args[1]!);
             return Task.CompletedTask;
         });
 
         var redactor = new SensitiveDataRedactor();
-        var authorizationView = TestProxy.Create<ICommandAuthorizationView>((method, args) =>
+        var authorizationView = TestProxy.Create<ICommandInteraction>((method, args) =>
         {
+            if (method.Name == "WaitForReviewAsync") return ((Func<CancellationToken, Task>)args[1]!)((CancellationToken)args[2]!);
+            if (method.Name == "EndInteraction") return null;
+            if (method.Name == "ShowNoticeAsync")
+            {
+                calls.Add("warning");
+                return Task.CompletedTask;
+            }
             if (method.Name == "BeginExecution")
             {
                 return TestProxy.Create<ICommandOutputSession>((member, _) =>
-                    member.Name == "get_StopToken" ? CancellationToken.None : null);
+                    member.Name switch
+                    {
+                        "get_StopToken" => CancellationToken.None,
+                        "get_RetainsStreamedOutput" => true,
+                        _ => null
+                    });
             }
 
             if (method.Name == "AuthorizeAsync")
@@ -266,26 +278,12 @@ public sealed class DirectModeTests
             return null;
         });
 
-        var shellView = TestProxy.Create<IConsoleShellView>((method, args) =>
-        {
-            if (method.Name == "RunWithStatusAsync")
-            {
-                // Execute the supplied operation so the fake preserves the real workflow order.
-                var operation = (Delegate)args[1]!;
-                return operation.DynamicInvoke();
-            }
-
-            calls.Add("warning");
-            return null;
-        });
-
         return new AuthorizedCommandWorkflow(
             riskService,
             executionService,
             auditService,
             redactor,
             authorizationView,
-            shellView,
             new LocalizationService(),
             RegressionFixture.CreatePackagedPrompts());
     }

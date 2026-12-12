@@ -65,7 +65,7 @@ internal sealed class ThemeSeparator(string? title = null, string? titleColor = 
 
         var character = options.Capabilities.Unicode ? "─" : "-";
         var stops = fadeToBackground
-            ? new[] { ParseColor(titleColor ?? TerminalTheme.Accent), ParseColor(TerminalTheme.Info), ParseColor(TerminalTheme.Background) }
+            ? FadeStops(titleColor ?? TerminalTheme.Accent)
             : GradientStops();
 
         for (var index = 0; index < available; index++)
@@ -75,25 +75,37 @@ internal sealed class ThemeSeparator(string? title = null, string? titleColor = 
     }
 
     /// <summary>Provides the same gradient as escaped markup for line-based prompt bars.</summary>
-    internal static string Markup(int width)
+    internal static string Markup(int width, string? fadeFrom = null, bool unicode = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         var result = new StringBuilder(width * 15);
-        var stops = GradientStops();
+        var stops = fadeFrom is null ? GradientStops() : FadeStops(fadeFrom);
+        var character = unicode ? '─' : '-';
 
         for (var index = 0; index < width; index++)
         {
             var color = GradientColor(index, width, stops);
 
-            result.Append($"[#{color.R:X2}{color.G:X2}{color.B:X2}]─[/]");
+            result.Append($"[#{color.R:X2}{color.G:X2}{color.B:X2}]{character}[/]");
         }
 
         return result.ToString();
     }
 
+    /// <summary>Samples the active theme gradient for compact indicators.</summary>
+    internal static Color[] GradientColors(int count)
+    {
+        var stops = GradientStops();
+        return Enumerable.Range(0, count).Select(index => GradientColor(index, count, stops)).ToArray();
+    }
+
     #endregion
 
     #region Implementation
+
+    /// <summary>Fades from a role color through the theme accent into the terminal background.</summary>
+    private static Color[] FadeStops(string color) =>
+        [ParseColor(color), ParseColor(TerminalTheme.Info), ParseColor(TerminalTheme.Background)];
 
     /// <summary>Reads the three active theme stops once per rendered separator.</summary>
     private static Color[] GradientStops() =>

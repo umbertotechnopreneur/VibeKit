@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -39,7 +39,7 @@ internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationServ
             while (true)
             {
                 Paint();
-                var input = ReadEvent(keyboard, Paint, cancellationToken);
+                var input = keyboard.ReadWithResize(console, Paint, cancellationToken);
                 if (input.Key is { Key: ConsoleKey.Escape }) return null;
                 if (!FullscreenViewport.CanUse(console)) continue;
 
@@ -112,28 +112,7 @@ internal sealed class CommandPopupEditor(IAnsiConsole console, ILocalizationServ
             rows.Add(new FullscreenLine(status, Style.Parse(tone)));
         }
 
-        rows.Add(new ThemeSeparator(width: width));
-        rows.Add(hint);
-        overlay.Paint(new Rows(rows), title);
+        overlay.PaintWithFooter(new Rows(rows), [new ThemeSeparator(width: width), hint], title);
     }
 
-    /// <summary>Repaints on resize without consuming or starting a second pending key read.</summary>
-    private TerminalInputEvent ReadEvent(TerminalInputReader keyboard, Action repaint, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var pending = keyboard.ReadAsync(cancellationToken);
-        var size = (console.Profile.Width, console.Profile.Height);
-        while (!pending.IsCompleted)
-        {
-            Task.WhenAny(pending, Task.Delay(100, cancellationToken)).GetAwaiter().GetResult();
-            cancellationToken.ThrowIfCancellationRequested();
-            var current = (console.Profile.Width, console.Profile.Height);
-            if (current == size) continue;
-
-            size = current;
-            repaint();
-        }
-
-        return pending.GetAwaiter().GetResult();
-    }
 }

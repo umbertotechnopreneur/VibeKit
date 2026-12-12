@@ -1,3 +1,7 @@
+> **File name** `ARCHITECTURE.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\docs\ARCHITECTURE.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/HelpMe/docs/ARCHITECTURE.md`
+
 # HelpMe architecture
 
 If you're looking through the code, start here. HelpMe is a .NET 10 console app that answers terminal questions, keeps notes you choose to save, and asks before running commands. It runs when you start `hm` and closes when you leave.
@@ -11,7 +15,7 @@ flowchart TB
     USER["User at the terminal"]
     subgraph APP["hm · .NET 10 console process"]
         VIEW["Spectre.Console views<br/>Input, settings and previews"]
-        FLOW["Application workflows<br/>Conversation and authorization"]
+        FLOW["Application workflows<br/>Conversation turns, session operations, and authorization"]
         STATE["Models<br/>Settings, active turns and usage"]
         AI["OpenAI and context services<br/>Select notes and assemble requests"]
         LOCAL["Persistence and audit services<br/>Save settings and redact records"]
@@ -19,7 +23,7 @@ flowchart TB
     end
     subgraph DISK["Local application files"]
         YAML["Localized YAML instructions"]
-        DB["SQLite<br/>Settings, notes and audit ledger"]
+        DB["SQLite<br/>Settings, notes, history, and audit"]
         LOG["Serilog diagnostics"]
     end
     PROVIDER["OpenAI<br/>Responses, pricing and optional Costs API"]
@@ -53,7 +57,7 @@ flowchart TB
 - `Models/` holds the data types for settings, AI usage, prices, command approval, notes, status, and history. These types are immutable: code creates new values rather than changing them in place.
 - `Services/` owns SQLite, OpenAI, pricing, prompt loading, localization, recent conversation memory, saved notes, command risk, command execution, secrets, PATH, font support, redaction, and cost calculation.
 - `Views/` owns Spectre.Console rendering and user input. Views do not call OpenAI, SQLite, or PowerShell.
-- `Application/` brings services and views together to guide a conversation or an approved command. Other layers keep those jobs separate.
+- `Application/` runs conversation turns, checkpoint operations, and command authorization. The CLI maps typed results to terminal messages and parses slash commands before calling those operations.
 - `Infrastructure/` resolves local application paths.
 - `/prompt` contains versioned runtime instructions and metadata. `/prompts` contains contributor-facing development prompts and is not sent by the application.
 
@@ -173,18 +177,22 @@ At exit, including cancellation, the workflow refreshes the snapshot from curren
 
 ## How data is saved
 
-SQLite uses WAL mode, foreign keys, integer microdollars, UTC timestamps, and schema version `5`. Initialization upgrades older supported databases in a transaction, retaining settings and history. Version 5 adds the default-on `direct_mode_enabled` preference; version 4 made every saved note global. A database from a newer schema is rejected.
+SQLite uses WAL mode, foreign keys, integer microdollars, UTC timestamps, and schema version `12`. Initialization creates the current schema in an empty database. An existing database with an unsupported version produces an error and keeps its data.
+
+Persistence contracts cover settings, pricing, usage, audit, and conversation history. They share the same SQLite database. Setup and first-run personalization commit application preferences and reviewed feature changes in one transaction. Setup applies requested credential updates after that commit and reports any failed credential separately.
 
 | Table | Purpose |
 | --- | --- |
 | `app_settings` | Singleton non-secret setup and memory settings. |
-| `persistent_memories` | Saved note text, ID, last-updated timestamp, and a compatibility scope column written as `global`. |
+| `persistent_memories` | Saved global note text, ID, and last-updated timestamp. |
 | `ai_model_pricing` | Daily normalized model price snapshots. |
 | `organization_costs` | Optional admin Costs API buckets. |
 | `sync_state` | Named synchronization timestamps. |
 | `ai_requests` | One normalized provider call, usage, estimated cost, IDs, redacted latest prompt/response, and outcome. |
 | `ai_sessions` | Session header, model, language, kind, and lifecycle. |
 | `ai_session_events` | Ordered flexible JSON prompt, response, command, output, pruning, and error events. |
+| `chat_checkpoints` | The goal, context, shell, working directory, and results for a suspended conversation. |
+| `chat_command_results` | Recent command results with typed status, output, and timing fields. |
 | `activity_audit` | Flexible JSON records for setup, authorization, PATH, font, status, and other user activity. |
 
 JSON is checked before saving, and recognizable secrets are removed from fields and strings. SQLite errors are logged. A failure to record activity doesn't replace an answer already received from OpenAI.
@@ -233,6 +241,10 @@ The latest response's provider input/output counters are kept separately in `Con
 
 - The managed application, SQLite, OpenAI client, rendering, and memory are platform-neutral.
 - Authorized commands require PowerShell 7 on every platform.
-- Windows setup can persist API keys in current-user environment variables; Unix setup provides export guidance and does not edit a secret profile.
+- Windows setup stores API keys in Windows Credential Manager for the current user. Unix setup provides export guidance for future sessions.
 - PATH persistence uses the Windows user environment or one marked Unix profile block.
 - Automatic Nerd Font installation is an optional Windows helper; other platforms receive manual guidance.
+
+> **File name** `ARCHITECTURE.md`<br>
+> **Full path** `E:\vibekit\Apps\HelpMe\docs\ARCHITECTURE.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/HelpMe/docs/ARCHITECTURE.md`

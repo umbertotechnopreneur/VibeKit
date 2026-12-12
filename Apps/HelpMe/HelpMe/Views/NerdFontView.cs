@@ -62,10 +62,7 @@ public sealed class NerdFontView(
             operation,
             TerminalTheme.Accent);
 
-        return preauthorized || console.Prompt(new ConfirmationPrompt(Markup.Escape(text.Text("Font.Confirm")))
-        {
-            DefaultValue = false
-        });
+        return preauthorized || TerminalConversationPrompt.Confirm(console, text, text.Text("Font.Confirm"));
     }
 
     /// <summary>Renders the font helper result and terminal-profile hint.</summary>

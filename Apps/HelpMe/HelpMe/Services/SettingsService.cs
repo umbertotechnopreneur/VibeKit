@@ -35,7 +35,7 @@ public interface ISettingsService
 }
 
 /// <summary>Loads and saves the application's typed local settings through the database service.</summary>
-public sealed class SettingsService(IDatabaseService database) : ISettingsService
+public sealed class SettingsService(ISettingsStore database) : ISettingsService
 {
     #region Methods
 

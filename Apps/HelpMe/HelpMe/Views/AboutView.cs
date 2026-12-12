@@ -216,7 +216,7 @@ public sealed class AboutView(
         var close = TerminalActionBar.Create(
         [
             new TerminalAction(TerminalTheme.IconPrefix(shell.Options, "↩️", "<") + text.Text("Help.Browse.Close"),
-                TerminalTheme.Warning, Selected: true)
+                TerminalTheme.NegativeAction, Selected: true)
         ]);
         var overflowing = _lineCount > _visibleRows;
         var notice = _supportNotice is not null

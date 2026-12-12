@@ -41,52 +41,86 @@ internal static class TerminalActionBar
             throw new ArgumentException("An action bar needs at least one action.", nameof(actions));
         }
 
-        var row = new Grid();
-
-        foreach (var action in actions)
-        {
-            row.AddColumn();
-        }
-
-        row.AddRow(actions.Select(action => (IRenderable)new Button(action, showBrackets)).ToArray());
-
-        return row;
+        return new ActionRow(actions, showBrackets);
     }
+
+    /// <summary>Renders a row of menu actions with the active theme's semantic colors.</summary>
+    internal static IRenderable Create<T>(IReadOnlyList<TerminalMenuChoice<T>> choices, int selected, bool numbered = false) =>
+        Create(choices.Select((choice, index) => new TerminalAction(
+            (numbered ? $"{index}  " : string.Empty) + choice.Label, choice.Tone switch
+            {
+                TerminalMenuTone.Positive => TerminalTheme.PositiveAction,
+                TerminalMenuTone.Negative => TerminalTheme.NegativeAction,
+                _ => TerminalChoiceMenu.Color(choice.Tone)
+            }, index == selected)).ToArray(), showBrackets: false);
+
+    /// <summary>Moves focus across the row while retaining the existing vertical shortcuts.</summary>
+    internal static int MoveFocus(ConsoleKeyInfo key, int selected, int count, int firstAction = 0) => key.Key switch
+    {
+        ConsoleKey.LeftArrow when selected >= firstAction => selected == firstAction ? count - 1 : selected - 1,
+        ConsoleKey.RightArrow when selected >= firstAction => selected == count - 1 ? firstAction : selected + 1,
+        ConsoleKey.UpArrow => (selected + count - 1) % count,
+        ConsoleKey.DownArrow => (selected + 1) % count,
+        ConsoleKey.Tab => (selected + (key.Modifiers.HasFlag(ConsoleModifiers.Shift) ? count - 1 : 1)) % count,
+        ConsoleKey.Home => 0,
+        ConsoleKey.End => count - 1,
+        _ => selected
+    };
 
     #endregion
 
     #region Types
 
-    /// <summary>Renders one action with a visible focus marker and the current theme selection colors.</summary>
-    private sealed class Button(TerminalAction action, bool showBrackets) : IRenderable
+    /// <summary>Fits all buttons into a single terminal row and keeps focus visible.</summary>
+    private sealed class ActionRow(IReadOnlyList<TerminalAction> actions, bool showBrackets) : IRenderable
     {
-
-        #region Fields
-
-        private readonly string _label = (action.Selected ? ">" : " ")
-            + (showBrackets ? $" [ {action.Label} ]" : $" {action.Label}");
-
-        #endregion
-
-        #region Methods
+        private readonly string[] _labels = actions.Select(action => showBrackets ? $"[ {action.Label} ]" : action.Label).ToArray();
 
         /// <summary>Accepts the available width without requesting a wrapped action row.</summary>
         public Measurement Measure(RenderOptions options, int maxWidth) =>
-            new(0, Math.Min(new Segment(_label).CellCount(), Math.Max(0, maxWidth)));
+            new(0, Math.Min(_labels.Sum(TerminalText.Width) + 4 * actions.Count - 2, Math.Max(0, maxWidth)));
 
-        /// <summary>Clips an oversized label while retaining complete terminal cells.</summary>
+        /// <summary>Shares the available cells among the buttons, giving unused cells to longer labels.</summary>
         public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
         {
-            var style = Style.Parse(action.Selected
-                ? $"{TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}"
-                : action.Color);
+            var gap = maxWidth >= 8 * actions.Count ? 2 : maxWidth >= 5 * actions.Count ? 1 : 0;
+            var remaining = Math.Max(0, maxWidth - gap * (actions.Count - 1));
+            var widths = new int[actions.Count];
+            var desired = _labels.Select(label => TerminalText.Width(label) + 2).ToArray();
+            var order = Enumerable.Range(0, actions.Count).OrderByDescending(index => actions[index].Selected).ToArray();
+            var focused = order[0];
+            if (actions[focused].Selected)
+            {
+                var focusedWidth = Math.Min(desired[focused], Math.Max(0, Math.Min(remaining / 2, remaining - 4 * (actions.Count - 1))));
+                widths[focused] = focusedWidth;
+                remaining -= focusedWidth;
+            }
+            while (remaining > 0)
+            {
+                var previous = remaining;
+                foreach (var index in order)
+                {
+                    if (widths[index] == desired[index]) continue;
+                    widths[index]++;
+                    if (--remaining == 0) break;
+                }
+                if (remaining == previous) break;
+            }
 
-            return maxWidth > 0
-                ? Segment.SplitOverflow(new Segment(_label, style), Overflow.Ellipsis, maxWidth)
-                : [];
+            var separator = new Segment(new string(' ', gap));
+            for (var index = 0; index < actions.Count; index++)
+            {
+                if (widths[index] == 0) continue;
+                if (index > 0 && gap > 0) yield return separator;
+                var action = actions[index];
+                var style = action.Selected && !action.Color.Contains(" on ", StringComparison.Ordinal)
+                    ? $"{TerminalTheme.SelectionForeground} on {TerminalTheme.SelectionBackground}"
+                    : action.Color;
+                var marker = action.Selected ? ">" : " ";
+                var label = widths[index] == 1 ? marker : marker + " " + TerminalText.Clip(_labels[index], widths[index] - 2);
+                yield return new Segment(label, Style.Parse(action.Selected ? $"bold {style}" : style));
+            }
         }
-
-        #endregion
     }
 
     #endregion

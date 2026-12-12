@@ -20,6 +20,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using HelpMe.Infrastructure;
+using HelpMe.Models;
 using HelpMe.Services;
 using HelpMe.Services.Sqlite;
 
@@ -28,6 +29,25 @@ namespace HelpMe.Tests;
 /// <summary>Verifies SQLite database service behavior.</summary>
 public sealed class SqliteDatabaseServiceTests : IDisposable
 {
+    /// <summary>Rolls back the corresponding audit event if operational history cannot be written.</summary>
+    [Fact]
+    public async Task RecordCommandResultAsync_WhenHistoryWriteFails_RollsBackTheAuditEvent()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        const string session = "history-transaction";
+        await fixture.Audit.StartSessionAsync(session, "chat", AppSettings.Default, null, default);
+        await fixture.ScalarAsync("""
+            CREATE TRIGGER refuse_history BEFORE INSERT ON chat_command_results
+            BEGIN SELECT RAISE(ABORT, 'synthetic history rejection'); END;
+            """);
+
+        var result = new CommandExecutionResult("echo ready", 0, "ready", "", false, false, 5);
+        await Assert.ThrowsAsync<SqliteException>(() => fixture.Audit.RecordCommandResultAsync(session, result, default));
+
+        Assert.Empty(await fixture.Database.GetChatResultsAsync(session, 10, default));
+        Assert.Equal(0L, await fixture.ScalarAsync("SELECT COUNT(*) FROM ai_session_events WHERE event_type = 'command_output';"));
+    }
 
     #region Fields
 
@@ -78,7 +98,7 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
         Assert.Equal(1L, await ExecuteScalarInt64Async(connection, "SELECT COUNT(*) FROM app_settings WHERE id = 1;"));
     }
 
-    /// <summary>Verifies that failed initialization leaves an unversioned database eligible for a later retry.</summary>
+    /// <summary>Verifies that initialization refuses unversioned data without marking or changing its schema.</summary>
     [Fact]
     public async Task InitializeAsync_UnversionedIncompatibleDatabase_DoesNotSetVersion()
     {
@@ -89,7 +109,7 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
             await command.ExecuteNonQueryAsync();
         }
 
-        await Assert.ThrowsAsync<SqliteException>(
+        await Assert.ThrowsAsync<UnsupportedDatabaseSchemaException>(
             () => CreateService().InitializeAsync(CancellationToken.None));
 
         await using var verificationConnection = await OpenDatabaseAsync();
@@ -101,7 +121,7 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_settings';"));
     }
 
-    /// <summary>Verifies that current-schema initialization preserves settings and restores a missing index.</summary>
+    /// <summary>Verifies that opening the current schema leaves its settings and objects untouched.</summary>
     [Fact]
     public async Task InitializeAsync_CurrentDatabase_PreservesExistingSettings()
     {
@@ -124,15 +144,15 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
         await using var verificationConnection = await OpenDatabaseAsync();
         Assert.Equal(SqliteSchema.Version, await ReadSchemaVersionAsync(verificationConnection));
         Assert.Equal(
-            1L,
+            0L,
             await ExecuteScalarInt64Async(
                 verificationConnection,
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_ai_requests_occurred';"));
     }
 
-    /// <summary>Assigns a legacy profile one assistant name and preserves an edited name across restarts.</summary>
+    /// <summary>Rejects a historical schema before making any changes to the existing profile.</summary>
     [Fact]
-    public async Task InitializeAsync_VersionTen_AssignsAssistantNameWithoutReplacingProfile()
+    public async Task InitializeAsync_VersionTen_RejectsWithoutReplacingProfile()
     {
         var service = CreateService();
         await service.InitializeAsync(CancellationToken.None);
@@ -147,18 +167,13 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
             await command.ExecuteNonQueryAsync();
         }
 
-        await service.InitializeAsync(CancellationToken.None);
-        var migrated = await service.LoadSettingsAsync(CancellationToken.None);
-        Assert.Matches(@"^[A-Za-z]+ [A-Za-z]+$", migrated.AssistantName);
-        Assert.Equal("Luca", migrated.PreferredName);
-        Assert.True(migrated.SetupCompleted);
+        var error = await Assert.ThrowsAsync<UnsupportedDatabaseSchemaException>(() => service.InitializeAsync(CancellationToken.None));
 
-        await service.InitializeAsync(CancellationToken.None);
-        Assert.Equal(migrated.AssistantName, (await service.LoadSettingsAsync(CancellationToken.None)).AssistantName);
-
-        await service.SaveSettingsAsync(migrated with { AssistantName = "  Ada Lovelace  " }, CancellationToken.None);
-        await service.InitializeAsync(CancellationToken.None);
-        Assert.Equal("Ada Lovelace", (await service.LoadSettingsAsync(CancellationToken.None)).AssistantName);
+        Assert.Contains("'10'", error.Message, StringComparison.Ordinal);
+        await using var verification = await OpenDatabaseAsync();
+        Assert.Equal(10, await ReadSchemaVersionAsync(verification));
+        Assert.Equal(1L, await ExecuteScalarInt64Async(verification, "SELECT COUNT(*) FROM app_settings WHERE preferred_name = 'Luca' AND setup_completed = 1;"));
+        Assert.Equal(0L, await ExecuteScalarInt64Async(verification, "SELECT COUNT(*) FROM pragma_table_info('app_settings') WHERE name = 'assistant_name';"));
     }
 
     /// <summary>Verifies that persisted preamble text is Unicode-normalized and stripped of invisible formatting controls.</summary>
@@ -189,7 +204,7 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
             await command.ExecuteNonQueryAsync();
         }
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<UnsupportedDatabaseSchemaException>(
             () => CreateService().InitializeAsync(CancellationToken.None));
 
         Assert.Contains($"'{futureVersion}'", exception.Message, StringComparison.Ordinal);
@@ -212,7 +227,8 @@ public sealed class SqliteDatabaseServiceTests : IDisposable
             _paths,
             NullLogger<SqliteDatabaseService>.Instance,
             new PromptInjectionProtectionService(),
-            new SensitiveDataRedactor());
+            new SensitiveDataRedactor(),
+            new SkillsAndMemoryStore(_paths, new SensitiveDataRedactor(), new LocalizationService()));
 
     /// <summary>Opens the isolated test database without connection pooling.</summary>
     private async Task<SqliteConnection> OpenDatabaseAsync()

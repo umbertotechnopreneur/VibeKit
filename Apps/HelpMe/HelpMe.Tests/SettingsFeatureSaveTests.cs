@@ -59,7 +59,7 @@ public sealed class SettingsFeatureSaveTests
         var changes = overview.Skills.Where(state => state.Skill.Name == first.Name || state.Skill.Name == second.Name)
             .Select(state => Change(state, true)).ToArray();
 
-        await service.SaveAsync(new(overview.Settings, next, changes), default);
+        await SaveAsync(fixture, service, new(overview.Settings, next, changes), default);
 
         Assert.Equal(next, await store.SettingsAsync(default));
         Assert.Equal(first.Fingerprint, await store.GetAsync("skill:" + first.Name, default));
@@ -83,7 +83,7 @@ public sealed class SettingsFeatureSaveTests
         await store.SetAsync("skill:" + second.Name, string.Empty, default);
         var revision = await store.RevisionAsync(default);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service,
             new(overview.Settings, new(Enabled: true, CaptureObservations: true), changes, CaptureConsent: true), default));
 
         Assert.Equal(overview.Settings, await store.SettingsAsync(default));
@@ -106,7 +106,7 @@ public sealed class SettingsFeatureSaveTests
         var current = overview.Settings with { CaptureObservations = false };
         await store.SaveSettingsAsync(current, overview.Settings, default);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(overview.Settings,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(overview.Settings,
             overview.Settings with { MaintenanceReminder = true }, [Change(state, true)]), default));
 
         Assert.Equal(current, await store.SettingsAsync(default));
@@ -126,11 +126,11 @@ public sealed class SettingsFeatureSaveTests
         var next = previous with { Enabled = true, CaptureObservations = true };
         var revision = await store.RevisionAsync(default);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(previous, next, []), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(previous, next, []), default));
 
         Assert.Equal(previous, await store.SettingsAsync(default));
         Assert.Equal(revision, await store.RevisionAsync(default));
-        await service.SaveAsync(new(previous, next, [], CaptureConsent: true), default);
+        await SaveAsync(fixture, service, new(previous, next, [], CaptureConsent: true), default);
         Assert.Equal(next, await store.SettingsAsync(default));
     }
 
@@ -148,12 +148,12 @@ public sealed class SettingsFeatureSaveTests
         var next = disableMaster ? previous with { Enabled = false } : previous with { CaptureObservations = false };
         var revision = await store.RevisionAsync(default);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(previous, next, []), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(previous, next, []), default));
 
         Assert.Equal(previous, await store.SettingsAsync(default));
         Assert.Single(await store.ObservationsAsync(default));
         Assert.Equal(revision, await store.RevisionAsync(default));
-        await service.SaveAsync(new(previous, next, [], ClearLearningConsent: true), default);
+        await SaveAsync(fixture, service, new(previous, next, [], ClearLearningConsent: true), default);
         Assert.Equal(next, await store.SettingsAsync(default));
         Assert.Empty(await store.ObservationsAsync(default));
         Assert.NotEqual(revision, await store.RevisionAsync(default));
@@ -175,7 +175,7 @@ public sealed class SettingsFeatureSaveTests
         var serialized = await store.GetAsync("settings", default);
         var revision = await store.RevisionAsync(default);
 
-        await service.SaveAsync(new(settings, settings, [], ClearLearningConsent: true), default);
+        await SaveAsync(fixture, service, new(settings, settings, [], ClearLearningConsent: true), default);
 
         Assert.Equal(settings, await store.SettingsAsync(default));
         Assert.Equal(serialized, await store.GetAsync("settings", default));
@@ -196,7 +196,7 @@ public sealed class SettingsFeatureSaveTests
             .Select(state => Change(state, true)).ToArray();
         File.AppendAllText(Path.Combine(changed.Directory, "SKILL.md"), "\nNew instructions after inspection.");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(overview.Settings,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(overview.Settings,
             new(Enabled: true, AutomaticSkills: true), changes), default));
 
         Assert.Equal(overview.Settings, await store.SettingsAsync(default));
@@ -217,7 +217,7 @@ public sealed class SettingsFeatureSaveTests
         var overview = await service.ReadAsync(default);
         var state = Assert.Single(overview.Skills, item => item.Skill.Name == skill.Name);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(overview.Settings,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(overview.Settings,
             new(Enabled: true), [Change(state, true)]), default));
 
         Assert.Null(await store.GetAsync("skill:" + skill.Name, default));
@@ -236,7 +236,7 @@ public sealed class SettingsFeatureSaveTests
         var state = Assert.Single(overview.Skills, item => item.Skill.Name == skill.Name);
         File.WriteAllText(Path.Combine(skill.Directory, "SKILL.md"), "The package is no longer valid YAML.");
 
-        await service.SaveAsync(new(overview.Settings, overview.Settings, [Change(state, false)]), default);
+        await SaveAsync(fixture, service, new(overview.Settings, overview.Settings, [Change(state, false)]), default);
 
         Assert.Equal(string.Empty, await store.GetAsync("skill:" + skill.Name, default));
         Assert.Equal(overview.Settings, await store.SettingsAsync(default));
@@ -256,7 +256,7 @@ public sealed class SettingsFeatureSaveTests
         Assert.False(state.Enabled);
         Assert.Equal(old.Fingerprint, state.ApprovalFingerprint);
 
-        await service.SaveAsync(new(overview.Settings, overview.Settings, [Change(state, true)]), default);
+        await SaveAsync(fixture, service, new(overview.Settings, overview.Settings, [Change(state, true)]), default);
 
         Assert.NotEqual(old.Fingerprint, state.Skill.Fingerprint);
         Assert.Equal(state.Skill.Fingerprint, await store.GetAsync("skill:" + old.Name, default));
@@ -274,7 +274,7 @@ public sealed class SettingsFeatureSaveTests
         var overview = await service.ReadAsync(default);
         var state = Assert.Single(overview.Skills, item => item.Skill.Name == skill.Name);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(overview.Settings,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(overview.Settings,
             new(Enabled: true), [Change(state, true)]), default));
 
         Assert.False((await store.SettingsAsync(default)).Enabled);
@@ -293,7 +293,7 @@ public sealed class SettingsFeatureSaveTests
         Assert.True(overview.CatalogUnavailable);
         Assert.Empty(overview.Skills);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service,
             new(overview.Settings, new(Enabled: true), []), default));
 
         Assert.Equal(overview.Settings, await store.SettingsAsync(default));
@@ -316,7 +316,7 @@ public sealed class SettingsFeatureSaveTests
         Assert.True(overview.CatalogUnavailable);
         var next = previous with { Enabled = false };
 
-        await service.SaveAsync(new(overview.Settings, next, [], ClearLearningConsent: true), default);
+        await SaveAsync(fixture, service, new(overview.Settings, next, [], ClearLearningConsent: true), default);
 
         Assert.Equal(next, await store.SettingsAsync(default));
         Assert.Empty(await store.ObservationsAsync(default));
@@ -335,7 +335,7 @@ public sealed class SettingsFeatureSaveTests
         var requestedState = Assert.Single(overview.Skills, state => state.Skill.Name == requested.Name);
         var revision = await store.RevisionAsync(default);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(new(overview.Settings,
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(fixture, service, new(overview.Settings,
             new(Enabled: true), [Change(requestedState, true)]), default));
 
         Assert.Equal(overview.Settings, await store.SettingsAsync(default));
@@ -353,7 +353,7 @@ public sealed class SettingsFeatureSaveTests
         var catalog = Catalog(fixture, store);
         var service = new SettingsFeatureOverviewService(store, catalog);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SaveAsync(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SaveAsync(fixture, service,
             new(new(), new(), []), new CancellationToken(canceled: true)));
 
         Assert.False(File.Exists(fixture.Paths.DatabasePath));
@@ -362,6 +362,14 @@ public sealed class SettingsFeatureSaveTests
     #endregion
 
     #region Implementation
+
+    /// <summary>Validates the draft and commits it through the same transactional settings path as Setup.</summary>
+    private static async Task SaveAsync(RegressionFixture fixture, SettingsFeatureOverviewService service,
+        SettingsFeatureChanges changes, CancellationToken cancellationToken)
+    {
+        var prepared = await service.PrepareSaveAsync(changes, AppSettings.Default.Language, cancellationToken);
+        await fixture.Database.SaveSetupAsync(AppSettings.Default, prepared, cancellationToken);
+    }
 
     /// <summary>Creates real settings persistence and catalog services against a fresh disposable database.</summary>
     private static async Task<(SkillsAndMemoryStore Store, SkillCatalogService Catalog, SettingsFeatureOverviewService Service)> PrepareAsync(RegressionFixture fixture)

@@ -46,6 +46,45 @@ internal static class TerminalPromptDock
         return new TemporaryPlacement(console, rows, size);
     }
 
+    /// <summary>Reclaims the visible rows immediately above the cursor, including rows rewrapped by a resize.</summary>
+    internal static void EraseTransientRows(IAnsiConsole console, IEnumerable<int> paintedCellWidths)
+    {
+        var width = Math.Max(1, console.Profile.Width);
+        var rows = paintedCellWidths.Sum(cells => 1 + (Math.Max(1, cells) - 1) / width);
+        rows = Math.Min(rows, RowsAboveCursor(console));
+        if (rows == 0) return;
+
+        console.WriteAnsi(writer =>
+        {
+            writer.CursorUp(rows);
+            writer.Write("\r");
+
+            for (var row = 0; row < rows; row++)
+            {
+                writer.EraseInLine(2);
+                if (row + 1 < rows) writer.CursorDown(1);
+            }
+
+            if (rows > 1) writer.CursorUp(rows - 1);
+        });
+    }
+
+    /// <summary>Bounds cursor movement to visible rows without issuing a terminal input query.</summary>
+    private static int RowsAboveCursor(IAnsiConsole console)
+    {
+        var limit = Math.Max(0, console.Profile.Height - 1);
+        if (!OperatingSystem.IsWindows() || Console.IsOutputRedirected) return limit;
+
+        try
+        {
+            return Math.Clamp(Console.CursorTop - Console.WindowTop, 0, limit);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or PlatformNotSupportedException)
+        {
+            return limit;
+        }
+    }
+
     /// <summary>Measures how far an active prompt can move down without passing the bottom of the window.</summary>
     private static int PaddingRows(IAnsiConsole console, int reservedRows, bool enabled)
     {

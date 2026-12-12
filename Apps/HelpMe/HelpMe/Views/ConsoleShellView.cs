@@ -53,7 +53,7 @@ public interface IConsoleShellView
     void RenderRuntimeStatus(ShellRuntimeStatus status);
 
     /// <summary>Shows indeterminate progress while working and retains the measured outcome in scrollback.</summary>
-    Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action);
+    Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action, bool compact = false);
 
     /// <summary>Displays the shared project banner on exit unless help has already shown it.</summary>
     void RenderFooter();
@@ -63,6 +63,9 @@ public interface IConsoleShellView
 
     /// <summary>Shows a sanitized frameless error without exposing exception internals.</summary>
     void RenderError(string message);
+
+    /// <summary>Shows a license refusal with the available Store action.</summary>
+    void RenderLicenseDenied(AppLicense license);
 
     /// <summary>Shows a short frameless informational message.</summary>
     void RenderNotice(string message);
@@ -191,6 +194,7 @@ public sealed class ConsoleShellView : IConsoleShellView
     public void RenderRuntimeStatus(ShellRuntimeStatus status)
     {
         UpdatePromptStatus(status);
+        TerminalTurnHeader.End(_console);
         if (status.FinalCommands is { } commands)
         {
             var summary = commands.Executed == 0 && commands.Cancelled == 0
@@ -261,9 +265,10 @@ public sealed class ConsoleShellView : IConsoleShellView
     /// <typeparam name="T">The operation's result type.</typeparam>
     /// <param name="message">The localized description of the running operation.</param>
     /// <param name="action">The asynchronous operation to execute.</param>
+    /// <param name="compact">Uses only the activity dots and timer during the operation.</param>
     /// <exception cref="ArgumentException">The operation description is blank.</exception>
     /// <exception cref="ArgumentNullException">The operation callback is missing.</exception>
-    public async Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action)
+    public async Task<T> RunWithStatusAsync<T>(string message, Func<Task<T>> action, bool compact = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
         ArgumentNullException.ThrowIfNull(action);
@@ -278,18 +283,25 @@ public sealed class ConsoleShellView : IConsoleShellView
         {
             if (Options.NoAnimation || !_console.Profile.Capabilities.Interactive || Console.IsOutputRedirected)
             {
-                _console.Write(new Padder(row, new Padding(indent, 0, 0, 0)));
-                _console.WriteLine();
+                if (session.TurnBorder is null)
+                {
+                    _console.Write(new Padder(row, new Padding(indent, 0, 0, 0)));
+                    _console.WriteLine();
+                }
+                else
+                {
+                    ConversationText.Write(_console, row);
+                }
 
                 return await action().ConfigureAwait(false);
             }
 
+            ProgressColumn[] columns = compact
+                ? [new ModelActivityColumn(indent, elapsed, session.TurnBorder)]
+                : [new TaskDescriptionColumn(), new SpinnerColumn(), new ElapsedTimeColumn()];
             return await _console.Progress()
                 .AutoClear(true)
-                .Columns(
-                    new TaskDescriptionColumn(),
-                    new SpinnerColumn(),
-                    new ElapsedTimeColumn())
+                .Columns(columns)
                 .StartAsync(async context =>
                 {
                     var task = context.AddTask(new string(' ', indent) + Markup.Escape(message));
@@ -322,16 +334,47 @@ public sealed class ConsoleShellView : IConsoleShellView
 
             if (typeof(T) != typeof(CommandExecutionResult) || outcome != TerminalActivityState.Completed)
             {
-                _console.Write(new Padder(new TerminalActivityRow(message, outcome, elapsed.Elapsed, !Options.NoEmoji),
-                    new Padding(indent, 0, 0, 0)));
-                _console.WriteLine();
+                var result = new TerminalActivityRow(message, outcome, elapsed.Elapsed, !Options.NoEmoji);
+                if (session.TurnBorder is null)
+                {
+                    _console.Write(new Padder(result, new Padding(indent, 0, 0, 0)));
+                    _console.WriteLine();
+                }
+                else
+                {
+                    ConversationText.Write(_console, result);
+                }
             }
+        }
+    }
+
+    /// <summary>Draws the four-dot model indicator and its timer as one progress column.</summary>
+    private sealed class ModelActivityColumn(int indent, Stopwatch elapsed, TerminalTurnBorder? border) : ProgressColumn
+    {
+        private readonly Color[] _colors = ThemeSeparator.GradientColors(4);
+
+        /// <summary>Rotates the active theme colors and keeps one space between the dots and the timer.</summary>
+        public override IRenderable Render(RenderOptions options, ProgressTask task, TimeSpan deltaTime)
+        {
+            var row = new Paragraph();
+            if (border is null) row.Append(new string(' ', indent));
+            else row.Append(options.Unicode ? "│ " : "| ", Style.Parse(border.Color));
+            var phase = (int)(elapsed.ElapsedMilliseconds / 180 % _colors.Length);
+            var dot = options.Unicode ? "●" : ".";
+            for (var index = 0; index < _colors.Length; index++)
+            {
+                row.Append(dot, new Style(_colors[(index + phase) % _colors.Length]));
+                row.Append(" ");
+            }
+
+            return row.Append(elapsed.Elapsed.ToString(@"hh\:mm\:ss"), Style.Parse(TerminalTheme.Info));
         }
     }
 
     /// <summary>Displays the shared project banner on exit unless help has already shown it.</summary>
     public void RenderFooter()
     {
+        TerminalTurnHeader.End(_console);
         if (!Options.SuppressFooter)
         {
             RenderProjectBanner();
@@ -366,6 +409,7 @@ public sealed class ConsoleShellView : IConsoleShellView
     /// <summary>Shows a sanitized frameless error without exposing exception internals.</summary>
     public void RenderError(string message)
     {
+        TerminalTurnHeader.End(_console);
         var safe = TerminalText.Safe(message);
         var collapse = safe.Length > 400 || safe.Count(character => character == '\n') > 4;
 
@@ -384,14 +428,23 @@ public sealed class ConsoleShellView : IConsoleShellView
             new Text(safe, Style.Parse(TerminalTheme.Primary)), safe.Length);
     }
 
+    /// <summary>Presents a failed license check at the terminal boundary.</summary>
+    public void RenderLicenseDenied(AppLicense license)
+    {
+        TerminalTurnHeader.End(_console);
+        var notice = TrialNotice.MarkupFor(_text, license);
+        if (notice.Length > 0) _console.MarkupLine(notice);
+        _console.MarkupLine(Markup.Escape(_text.Text("Trial.Blocked")));
+    }
+
     /// <summary>Shows a short frameless informational message.</summary>
     public void RenderNotice(string message)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
-        _console.WriteLine();
+        ConversationText.Blank(_console);
         ConversationText.Write(_console, new Markup(
             $"[bold {TerminalTheme.Info}]{TerminalTheme.IconPrefix(Options, "ℹ", "i")}[/][{TerminalTheme.Primary}]{Markup.Escape(message)}[/]"));
-        _console.WriteLine();
+        ConversationText.Blank(_console);
     }
 
     /// <summary>Identifies each selected skill with its package icon and a readable name color.</summary>
@@ -413,23 +466,31 @@ public sealed class ConsoleShellView : IConsoleShellView
             return $"[bold {color}]{Markup.Escape(label)}[/]";
         });
 
-        _console.WriteLine();
+        ConversationText.Blank(_console);
         ConversationText.Write(_console, new Markup(
             $"[bold {TerminalTheme.Info}]{TerminalTheme.IconPrefix(Options, "ℹ", "i")}[/][{TerminalTheme.Primary}]{_text.Text("Lab.Active", string.Join(", ", names))}[/]"));
-        _console.WriteLine();
+        ConversationText.Blank(_console);
     }
 
     /// <summary>Shows one successful operation message using the shared terminal palette.</summary>
     public void RenderSuccess(string message) =>
-        _console.MarkupLine($"[{TerminalTheme.Success}]{Markup.Escape(message)}[/]");
+        WriteMessage(message, TerminalTheme.Success);
 
     /// <summary>Shows one recoverable warning using the shared terminal palette.</summary>
     public void RenderWarning(string message) =>
-        _console.MarkupLine($"[{TerminalTheme.Warning}]{Markup.Escape(message)}[/]");
+        WriteMessage(message, TerminalTheme.Warning);
 
     /// <summary>Shows low-emphasis explanatory text without leaking Spectre into the application layer.</summary>
     public void RenderMuted(string message) =>
-        _console.MarkupLine($"[{TerminalTheme.Muted}]{Markup.Escape(message)}[/]");
+        WriteMessage(message, TerminalTheme.Muted);
+
+    /// <summary>Continues an active section's edge when a workflow prints a short message.</summary>
+    private void WriteMessage(string message, string color)
+    {
+        var markup = $"[{color}]{Markup.Escape(message)}[/]";
+        if (TerminalSession.For(_console).TurnBorder is null) _console.MarkupLine(markup);
+        else ConversationText.Write(_console, new Markup(markup));
+    }
 
     /// <summary>Shows a compact section heading for a focused command workflow.</summary>
     public void RenderSectionTitle(string message)

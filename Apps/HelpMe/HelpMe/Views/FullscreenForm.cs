@@ -889,8 +889,8 @@ internal sealed class FullscreenForm(IAnsiConsole console, ILocalizationService 
     /// <summary>Assigns navigation, progression, saving, and cancellation their semantic theme colors.</summary>
     private static string ActionColor(string label) => label switch
     {
-        "Form.Save" => TerminalTheme.Success,
-        "Form.Cancel" => TerminalTheme.Warning,
+        "Form.Save" => TerminalTheme.PositiveAction,
+        "Form.Cancel" => TerminalTheme.NegativeAction,
         _ => throw new InvalidOperationException("Unsupported fullscreen form action.")
     };
 

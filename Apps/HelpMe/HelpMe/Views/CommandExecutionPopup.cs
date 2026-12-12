@@ -81,11 +81,8 @@ internal sealed class CommandExecutionPopup(IAnsiConsole console, ILocalizationS
         if (height >= footer.Count + 6) rows.Add(new ThemeSeparator(width: width));
 
         var outputRows = Math.Max(0, height - rows.Count - footer.Count);
-        var output = VisibleOutput(options, width, outputRows);
-        rows.AddRange(output);
-        rows.AddRange(Enumerable.Repeat<IRenderable>(Text.Empty, outputRows - output.Count));
-        rows.AddRange(footer);
-        overlay.Paint(new Rows(rows), title);
+        rows.AddRange(VisibleOutput(options, width, outputRows));
+        overlay.PaintWithFooter(new Rows(rows), footer, title);
     }
 
     /// <summary>Reports observed process state and elapsed time using the same wording as the inline console.</summary>

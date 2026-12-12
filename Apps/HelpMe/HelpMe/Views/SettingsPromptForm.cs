@@ -71,10 +71,11 @@ internal sealed class SettingsPromptForm(IAnsiConsole console, ILocalizationServ
                 Tone: action.Kind switch
                 {
                     "save" => TerminalMenuTone.Positive,
-                    "cancel" => TerminalMenuTone.Caution,
+                    "cancel" => TerminalMenuTone.Negative,
                     _ => TerminalMenuTone.Primary
                 })).ToArray();
-            var selected = TerminalChoiceMenu.Select(console, menuChoices, text.Text(page.HelpKey ?? "Form.Help"));
+            var selected = TerminalConversationPrompt.Select(console, text, menuChoices,
+                text.Text(page.HelpKey ?? "Form.Help"), echoSelection: false, trailingActions: 2);
 
             switch (selected.Kind)
             {
@@ -164,10 +165,16 @@ internal sealed class SettingsPromptForm(IAnsiConsole console, ILocalizationServ
                 throw new InvalidOperationException("A choice field needs at least one available value.");
             }
 
-            var ordered = choices.OrderBy(choice => choice.Value == field.Read() ? 0 : 1)
-                .Select(choice => new TerminalMenuChoice<FormChoice>(choice, choice.Label)).ToArray();
+            var binary = choices.All(choice => choice.Value is "true" or "false");
+            var current = field.Read();
+            var ordered = choices.OrderBy(choice => choice.Value == current ? 0 : 1)
+                .Select(choice => new TerminalMenuChoice<FormChoice>(choice, choice.Label, Tone: binary
+                    ? choice.Value == "true" ? TerminalMenuTone.Positive : TerminalMenuTone.Negative
+                    : TerminalMenuTone.Primary)).ToArray();
 
-            value = TerminalChoiceMenu.Select(console, ordered, FullscreenForm.FieldLabel(field, text)).Value;
+            var title = FullscreenForm.FieldLabel(field, text);
+            value = (binary ? TerminalConversationPrompt.Select(console, text, ordered, title, actions: true)
+                : TerminalChoiceMenu.Select(console, ordered, title)).Value;
         }
         else
         {

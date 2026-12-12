@@ -4,9 +4,9 @@
 
 # Latest completed task
 
-## 2026-12-10 — Command preview alignment and shortcuts
+## 2026-12-12 — Reusable chat operations and atomic setup
 
-Public update: Setup separates its steps, explanations, and controls with more space. Home and command review show their shortcuts on one line, and typing in chat updates only changed rows. When HelpMe suggests commands, you can preview them for execution, copy them, or insert one into the prompt as an editable draft.
+The chat uses shared session operations for goals, checkpoints, results, and retry context. SQLite opens the current schema or creates it in an empty database. Setup and first-run personalization save settings and reviewed feature preferences together. Setup reports failed credential writes after the settings commit.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

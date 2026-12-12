@@ -170,7 +170,7 @@ public sealed class MemoryCommandWorkflow(
             });
             var response = await shell.RunWithStatusAsync(text.Text("Status.Thinking"),
                 () => openAi.SendAsync("memory-forget", session.Id, [new ChatMessage("user", payload)],
-                    settings, settings.Language, cancellationToken)).ConfigureAwait(false);
+                    settings, settings.Language, cancellationToken), compact: true).ConfigureAwait(false);
             totalCost += response.EstimatedCostUsd ?? 0;
             lastResponse = response;
             try

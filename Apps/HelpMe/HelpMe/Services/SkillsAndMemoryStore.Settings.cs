@@ -18,6 +18,7 @@
 
 using System.Text.Json;
 using HelpMe.Models;
+using Microsoft.Data.Sqlite;
 
 namespace HelpMe.Services;
 
@@ -58,13 +59,12 @@ public sealed partial class SkillsAndMemoryStore
         }
     }
 
-    /// <summary>Saves a fully validated draft only when every preference and approval still matches its reviewed snapshot.</summary>
-    internal async Task SaveFeatureChangesAsync(SettingsFeatureChanges changes, CancellationToken ct)
+    /// <summary>Applies a reviewed feature draft inside the caller's settings transaction.</summary>
+    internal async Task ApplyFeatureChangesAsync(
+        SqliteConnection connection, SqliteTransaction transaction, SettingsFeatureChanges changes, CancellationToken ct)
     {
         ValidateFeatureChanges(changes);
         var scope = PersistentMemoryService.GlobalScope;
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var transaction = connection.BeginTransaction();
         var previous = await ReadSettingsAsync(connection, transaction, scope, ct).ConfigureAwait(false);
         if (previous != changes.Expected)
         {
@@ -102,7 +102,6 @@ public sealed partial class SkillsAndMemoryStore
             await WritePreferenceAsync(connection, transaction, scope, "skill:" + change.Skill.Name,
                 change.Enabled ? change.Skill.Fingerprint : string.Empty, ct).ConfigureAwait(false);
         }
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
     #endregion

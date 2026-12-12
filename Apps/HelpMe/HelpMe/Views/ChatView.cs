@@ -117,6 +117,7 @@ public sealed class ChatView : IChatView
     /// <summary>Shows every chat command and the session-summary explanation when the user asks for help.</summary>
     public void RenderCommandGuide()
     {
+        TerminalTurnHeader.End(_console);
         RenderGuideGroup("Chat.Guide.Goals",
             [("/goal", "Chat.GoalHelp"), ("/done", "Chat.DoneHelp"), ("/suspend", "Chat.SuspendHelp"), ("/resume", "Chat.ResumeHelp")]);
         RenderGuideGroup("Chat.Guide.Commands",
@@ -126,7 +127,9 @@ public sealed class ChatView : IChatView
         RenderGuideGroup("Chat.Guide.Session",
             [("/help", "Chat.Command.Help"), ("/status", "Chat.Command.Status"), ("/context", "Chat.Command.Context"),
              ("/costs", "Chat.Command.Costs"), ("/clear", "Chat.Command.Clear"), ("/exit", "Chat.Command.Exit")]);
-        _console.Write(new Text(_text.Text("Chat.DisplayHint"), Style.Parse(TerminalTheme.Muted)));
+        var indent = ConversationText.Column(_console).Indent;
+        _console.Write(new Padder(new Text(_text.Text("Chat.DisplayHint"), Style.Parse(TerminalTheme.Muted)),
+            new Padding(indent, 0, 0, 0)));
         _console.WriteLine();
         RenderGuideGroup("Lab.Title",
             [("/skills", "Help.Skills"), ("/learning", "Help.Learning"), ("/proposals", "Help.Proposals"),
@@ -145,15 +148,15 @@ public sealed class ChatView : IChatView
         if (evidence is not null)
             metrics.Add(TerminalTheme.CompactMetric(_text.Text("Chat.GoalEvidence"), TerminalText.Safe(evidence)));
 
-        _console.WriteLine();
-        _console.Write(TerminalTheme.PairGrid(metrics, preferredPairs: 1, width: _console.Profile.Width));
+        var (width, _) = ConversationText.Column(_console);
+        ConversationText.Blank(_console);
+        ConversationText.Write(_console, TerminalTheme.PairGrid(metrics, preferredPairs: 1, width: width));
         if (evidence is not null)
         {
-            _console.WriteLine();
-            _console.Write(new Text(_text.Text("Chat.GoalDecision"), Style.Parse(TerminalTheme.Muted)));
-            _console.WriteLine();
+            ConversationText.Blank(_console);
+            ConversationText.Write(_console, new Text(_text.Text("Chat.GoalDecision"), Style.Parse(TerminalTheme.Muted)));
         }
-        _console.WriteLine();
+        ConversationText.Blank(_console);
     }
 
     /// <summary>Shows a compact reminder of saved-memory commands available inside chat.</summary>
@@ -253,6 +256,7 @@ public sealed class ChatView : IChatView
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.User);
         ConversationText.Write(_console, new Text(TerminalText.Safe(text), Style.Parse(TerminalTheme.Primary)));
+        TerminalTurnHeader.End(_console);
         TerminalSession.For(_console).History.Add(TerminalTurnKind.User, _text.Text("Terminal.Role.User"),
             new Text(TerminalText.Safe(text), Style.Parse(TerminalTheme.Primary)), text.Length);
     }
@@ -276,14 +280,23 @@ public sealed class ChatView : IChatView
             document, markdown.Length, speaker: assistantName);
         TerminalTurnHeader.Write(_console, _text, TerminalTurnKind.Assistant, heading, speaker: assistantName);
 
-        if (!string.IsNullOrWhiteSpace(body))
+        try
         {
-            var shouldAnimate = animate && !_shell.Options.NoAnimation && !Console.IsOutputRedirected;
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                var shouldAnimate = animate && !_shell.Options.NoAnimation && !Console.IsOutputRedirected;
+                _markdown.Render(document, shouldAnimate, cancellationToken);
+            }
 
-            _markdown.Render(document, shouldAnimate, cancellationToken);
+            ConversationText.Blank(_console);
+        }
+        catch
+        {
+            TerminalTurnHeader.End(_console);
+            throw;
         }
 
-        _console.WriteLine();
+        if (!TerminalSession.For(_console).HasPromptDock) TerminalTurnHeader.End(_console);
     }
 
     /// <summary>Notifies the user when old active-context messages were pruned but remain in the session ledger.</summary>
@@ -297,9 +310,10 @@ public sealed class ChatView : IChatView
     /// <summary>Groups related commands in two columns, stacking the description when space is limited.</summary>
     private void RenderGuideGroup(string titleKey, (string Command, string DescriptionKey)[] commands)
     {
-        TerminalTheme.WriteRule(_console, _text.Text(titleKey), TerminalTheme.Accent);
+        var indent = ConversationText.Column(_console).Indent;
+        TerminalTheme.WriteRule(_console, _text.Text(titleKey), TerminalTheme.Accent, indent);
         var grid = new Grid().AddColumn(new GridColumn { Padding = new Padding(0, 0, 2, 0) });
-        var stacked = _console.Profile.Width - commands.Max(item => TerminalText.Width(item.Command)) < 32;
+        var stacked = _console.Profile.Width - indent - commands.Max(item => TerminalText.Width(item.Command)) < 32;
         if (!stacked) grid.AddColumn(new GridColumn { Padding = new Padding(0) });
         foreach (var (command, key) in commands)
         {
@@ -316,7 +330,7 @@ public sealed class ChatView : IChatView
                 grid.AddRow(label, description);
             }
         }
-        _console.Write(grid);
+        _console.Write(new Padder(grid, new Padding(indent, 0, 0, 0)));
     }
 
     /// <summary>Separates one leading Markdown heading so it can appear below the assistant’s name.</summary>

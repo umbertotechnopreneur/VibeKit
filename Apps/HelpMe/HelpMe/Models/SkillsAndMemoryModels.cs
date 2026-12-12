@@ -87,6 +87,3 @@ public sealed record LearningObservation(string Id, string SessionId, string Tex
 /// <summary>Represents an untrusted suggestion that requires local validation and explicit review.</summary>
 public sealed record MemoryProposal(string Id, string Kind, string Operation, string Text, string Rationale,
     IReadOnlyList<string> SourceIds, IReadOnlyList<PersistentMemory> Targets, DateTimeOffset CreatedAt);
-
-/// <summary>Reports maintenance success separately from an attempt that failed or produced no candidates.</summary>
-public sealed record MaintenanceState(string Kind, DateTimeOffset? LastSuccess, int PendingCount);

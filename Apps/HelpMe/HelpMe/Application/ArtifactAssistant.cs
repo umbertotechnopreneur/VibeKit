@@ -47,7 +47,8 @@ public sealed class ArtifactAssistant(
         await using var session = await AuditSessionScope.StartAsync(
             audit, promptId, settings, new { invocation = promptId }, AuditSessionOutcome.Failed, cancellationToken).ConfigureAwait(false);
         var response = await shell.RunWithStatusAsync(text.Text("Status.Thinking"),
-            () => openAi.SendAsync(promptId, session.Id, [new ChatMessage("user", request)], settings, settings.Language, cancellationToken)).ConfigureAwait(false);
+            () => openAi.SendAsync(promptId, session.Id, [new ChatMessage("user", request)], settings, settings.Language, cancellationToken),
+            compact: true).ConfigureAwait(false);
         session.Outcome = AuditSessionOutcome.Completed;
 
         return response;

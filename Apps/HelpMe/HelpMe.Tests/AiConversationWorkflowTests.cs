@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 /* VBWR B
  *
  * Project: HelpMe
@@ -32,6 +32,36 @@ public sealed class AiConversationWorkflowTests
 {
 
     #region Methods
+
+    /// <summary>Reuses the post-turn accounting and context for the immediately following prompt.</summary>
+    [Fact]
+    public async Task RunChatAsync_UsesThePostTurnSnapshotForTheNextPrompt()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        using var http = new HttpClient(new RecordingConversationHandler(_ => RegressionFixture.ResponseJson("Ready.")));
+        var provider = fixture.CreateOpenAi(http, promptId: "chat-system");
+        var estimates = 0;
+        var openAi = TestProxy.Create<IOpenAiService>((method, args) =>
+        {
+            if (method.Name == nameof(IOpenAiService.EstimateContextAsync)) estimates++;
+            return method.Invoke(provider, args);
+        });
+        var reads = 0;
+        var database = TestProxy.Create<IProviderUsageStore>((method, args) =>
+        {
+            if (method.Name == nameof(IProviderUsageStore.GetSessionAccountingAsync)) reads++;
+            return method.Invoke(fixture.Database, args);
+        });
+        var inputs = new Queue<string>(["Ready?", "/exit"]);
+        var workflow = CreateScriptedWorkflow(fixture, openAi, inputs.Dequeue, [], snapshotDatabase: database);
+
+        await workflow.RunChatAsync(AppSettings.Default with { CommandShell = CommandShell.PowerShell }, default);
+
+        Assert.Empty(inputs);
+        Assert.Equal(3, reads);
+        Assert.Equal(3, estimates);
+    }
 
     /// <summary>Includes a paid classifier in the final totals when the following answer fails or the user cancels.</summary>
     [Theory]
@@ -88,7 +118,7 @@ public sealed class AiConversationWorkflowTests
         var snapshots = new List<ShellRuntimeStatus>();
         var warnings = new List<string>();
         var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http), () => "/exit", snapshots,
-            snapshotDatabase: TestProxy.Create<IDatabaseService>((_, _) => throw failure), displayWarning: warnings.Add);
+            snapshotDatabase: TestProxy.Create<IProviderUsageStore>((_, _) => throw failure), displayWarning: warnings.Add);
 
         var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => workflow.RunQueryAsync("Hello", AppSettings.Default, false, default));
 
@@ -297,6 +327,8 @@ public sealed class AiConversationWorkflowTests
         Assert.Equal("Find the report", checkpoint.Goal);
         Assert.Equal("paused", await fixture.ScalarAsync("SELECT status FROM ai_sessions WHERE status = 'paused';"));
         Assert.DoesNotContain("synthetic-private-value", JsonSerializer.Serialize(checkpoint));
+        Assert.Equal(42, Assert.Single(checkpoint.Results).ElapsedMilliseconds);
+        await fixture.ScalarAsync("DELETE FROM ai_session_events WHERE event_type IN ('command_output', 'chat_suspended');");
 
         var resumedInput = new Queue<string>(["/resume", "/results", "/results 1", "Is that the same folder?", "/exit"]);
         var selections = new List<int?>();
@@ -317,9 +349,45 @@ public sealed class AiConversationWorkflowTests
         async Task<CommandFollowUp?> RecordResultAsync(string sessionId)
         {
             var result = new CommandExecutionResult("Get-Location", 0, "folder found", "", false, false, 42);
-            await fixture.Audit.AppendSessionEventAsync(sessionId, "command_output", result, default);
+            await fixture.Audit.RecordCommandResultAsync(sessionId, result, default);
             return new CommandFollowUp("folder found password=synthetic-private-value", result);
         }
+    }
+
+    /// <summary>Suspends without a terminal and leaves the target session intact when the checkpoint directory is unavailable.</summary>
+    [Fact]
+    public async Task SessionService_ResumeWithMissingDirectory_LeavesFreshSessionIntact()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        var service = new ConversationSessionService(new ConversationMemoryService(), fixture.Audit, fixture.Database);
+        var directory = Path.Combine(fixture.Paths.DataDirectory, "removed-workspace");
+        Directory.CreateDirectory(directory);
+        var settings = AppSettings.Default with { WorkingDirectory = fixture.Paths.DataDirectory };
+        var suspendedSettings = settings with { WorkingDirectory = directory };
+        await fixture.Audit.StartSessionAsync("source", "chat", suspendedSettings, new { }, default);
+        var source = service.Create("source", suspendedSettings, "chat-system", CommandExecutionMode.Confirm);
+        Assert.True(ConversationSessionService.TrySetGoal(source, "Find\nthe report"));
+        Assert.Equal("Find the report", source.Goal);
+        await service.SuspendAsync(source, suspendedSettings, default);
+        Directory.Delete(directory);
+
+        var target = service.Create("target", settings, "chat-system", CommandExecutionMode.Confirm);
+        var rejected = await service.ResumeAsync(target, settings, default);
+
+        Assert.Equal(ConversationResumeStatus.DirectoryUnavailable, rejected.Status);
+        Assert.Equal(directory, rejected.UnavailableDirectory);
+        Assert.Same(settings, rejected.Settings);
+        Assert.Null(target.Goal);
+        Assert.Empty(await service.ReadResultsAsync(target, default));
+
+        Directory.CreateDirectory(directory);
+        var restored = await service.ResumeAsync(target, settings, default);
+
+        Assert.Equal(ConversationResumeStatus.Restored, restored.Status);
+        Assert.Equal(directory, restored.Settings.WorkingDirectory);
+        Assert.Equal("Find the report", target.Goal);
+        Assert.True(ConversationSessionService.CompleteGoal(target));
     }
 
     /// <summary>Redirected output returns one answer and never opens a chat or executes suggestions.</summary>
@@ -371,8 +439,15 @@ public sealed class AiConversationWorkflowTests
         using var http = new HttpClient(handler);
         var rendered = new List<string>();
         var viewCalls = new List<string>();
-        var workflow = new AiConversationWorkflow(new ConversationMemoryService(), fixture.CreateOpenAi(http),
-            TestProxy.Create<IPromptCatalogService>((method, _) => throw new NotSupportedException(method.Name)),
+        var provider = fixture.CreateOpenAi(http);
+        var prompts = TestProxy.Create<IPromptCatalogService>((method, _) => throw new NotSupportedException(method.Name));
+        var text = new LocalizationService();
+        var persistentMemory = CreatePersistentMemory(fixture);
+        var turns = new ConversationTurnService(provider, prompts, fixture.Audit, text, persistentMemory,
+            fixture.Database, CreateAppGuide(fixture));
+        var sessions = new ConversationSessionService(new ConversationMemoryService(), fixture.Audit, fixture.Database);
+        var workflow = new AiConversationWorkflow(sessions, provider,
+            prompts,
             TestProxy.Create<IPricingService>((method, _) => throw new NotSupportedException(method.Name)), fixture.Audit,
             TestProxy.Create<IAuthorizedCommandWorkflow>((method, _) => throw new NotSupportedException(method.Name)),
             TestProxy.Create<IChatView>((method, args) =>
@@ -393,10 +468,10 @@ public sealed class AiConversationWorkflowTests
                 "RunWithStatusAsync" => ((Delegate)args[1]!).DynamicInvoke(),
                 "RenderRuntimeStatus" or "UpdatePromptStatus" => null,
                 _ => throw new NotSupportedException(method.Name)
-            }), new LocalizationService(),
-            CreatePersistentMemory(fixture),
+            }), text,
+            persistentMemory,
             TestProxy.Create<IMemoryView>((method, _) => throw new NotSupportedException(method.Name)),
-            fixture.Database, CreateAppGuide(fixture), NullLogger<AiConversationWorkflow>.Instance);
+            fixture.Database, turns, NullLogger<AiConversationWorkflow>.Instance);
 
         await workflow.RunQueryAsync("Hello", AppSettings.Default with { MaxMessageCharacters = 500 }, renderQuery, default);
 
@@ -406,6 +481,88 @@ public sealed class AiConversationWorkflowTests
         Assert.Equal("completed", await fixture.ScalarAsync("SELECT status FROM ai_sessions;"));
         Assert.Equal(2, handler.RequestBodies.Count);
         Assert.Equal(2L, await fixture.ScalarAsync("SELECT COUNT(*) FROM ai_requests WHERE success = 1;"));
+    }
+
+    /// <summary>Processes a suggestion, its approved result and the subsequent answer without a terminal or a child process.</summary>
+    [Fact]
+    public async Task ConversationTurnService_UsesAHeadlessCommandInteraction()
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        var suggestion = new SuggestedCommand("Show ready", "echo ready");
+        using var http = new HttpClient(new RecordingConversationHandler(index => index == 1
+            ? RegressionFixture.StructuredResponseJson("I can run `echo ready`.", [suggestion], includeGuideTopics: true)
+            : RegressionFixture.StructuredResponseJson("The result was ready.", [], includeGuideTopics: true)));
+        var text = new LocalizationService();
+        var prompts = RegressionFixture.CreatePackagedPrompts();
+        var provider = new OpenAiService(http, fixture.Secrets, prompts,
+            TestProxy.Create<IRuntimeContextService>((_, _) => new RuntimeContext("test", "PowerShell 7", "PowerShell 7", true, "~")),
+            fixture.Database, fixture.Database, new AiCostCalculator(), fixture.Audit, new SensitiveDataRedactor(),
+            new PromptInjectionProtectionService(), NullLogger<OpenAiService>.Instance);
+        var turns = new ConversationTurnService(provider, prompts, fixture.Audit, text,
+            CreatePersistentMemory(fixture), fixture.Database, CreateAppGuide(fixture));
+        var settings = AppSettings.Default with { CommandShell = CommandShell.PowerShell, ReviewCommandsWithAi = false };
+        const string sessionId = "headless-conversation";
+        var session = new ConversationSession(sessionId, new ConversationMemoryService().Create(settings), "chat-system");
+
+        var answer = await turns.RunAsync(session, new("Check readiness.", settings, "chat-system"), default);
+        var command = Assert.Single(answer.Response.SuggestedCommands);
+        Assert.Equal(suggestion, command);
+
+        var assessment = new CommandRiskAssessment(5, CommandRiskLevel.Low, "Read-only output.", false, null)
+        {
+            Shell = settings.CommandShell
+        };
+        var risk = TestProxy.Create<ICommandRiskAssessmentService>((_, args) =>
+        {
+            Assert.Equal(command.Command, args[1]);
+            return Task.FromResult(assessment);
+        });
+        var output = TestProxy.Create<ICommandOutputSession>((method, _) => method.Name switch
+        {
+            "get_StopToken" => CancellationToken.None,
+            "get_RetainsStreamedOutput" => true,
+            _ => null
+        });
+        var previews = new List<string>();
+        var interaction = TestProxy.Create<ICommandInteraction>((method, args) =>
+        {
+            switch (method.Name)
+            {
+                case "WaitForReviewAsync": return ((Func<CancellationToken, Task>)args[1]!)((CancellationToken)args[2]!);
+                case "RenderPreview":
+                    previews.Add(Assert.IsType<string>(args[0]));
+                    return null;
+                case "AuthorizeAsync":
+                    Assert.Equal(CommandExecutionMode.Confirm, args[0]);
+                    Assert.Equal(command.Command, Assert.Single(previews));
+                    return Task.FromResult(new CommandReviewDecision(CommandReviewAction.Execute));
+                case "BeginExecution": return output;
+                case "EndInteraction":
+                case "RenderExecutionResult": return null;
+                default: throw new NotSupportedException(method.Name);
+            }
+        });
+        var executions = new List<string>();
+        var execution = TestProxy.Create<ICommandExecutionService>((_, args) =>
+        {
+            var approved = Assert.IsType<ApprovedCommand>(args[0]);
+            Assert.Equal(CommandShell.PowerShell, approved.Shell);
+            executions.Add(approved.Text);
+            return Task.FromResult(new CommandExecutionResult(approved.Text, 0, "ready", "", false, false, 1)
+            {
+                Shell = approved.Shell
+            });
+        });
+        var commands = new AuthorizedCommandWorkflow(risk, execution, fixture.Audit, new SensitiveDataRedactor(), interaction, text, prompts);
+        var followUp = Assert.IsType<CommandFollowUp>(await commands.RunAsync(sessionId, command.Command, settings, default));
+        Assert.Equal(command.Command, Assert.Single(executions));
+
+        var final = await turns.RunAsync(session,
+            new(followUp.Text, settings, "chat-system", CommandResult: followUp.Result), default);
+
+        Assert.Equal("The result was ready.", final.Text);
+        Assert.Contains(session.Memory.Snapshot().Messages, message => message.IsToolOutput);
     }
 
     /// <summary>Verifies exact, argument-bearing, and similarly prefixed run input without executing a command.</summary>
@@ -804,7 +961,7 @@ public sealed class AiConversationWorkflowTests
         Action<string>? displayError = null,
         Action<string>? displayAnswer = null,
         IAuthorizedCommandWorkflow? authorizedCommands = null,
-        IDatabaseService? snapshotDatabase = null,
+        IProviderUsageStore? snapshotDatabase = null,
         Action<string>? displayWarning = null,
         Action<string>? displayNotice = null,
         bool continueQuery = false,
@@ -899,9 +1056,13 @@ public sealed class AiConversationWorkflowTests
             return null;
         });
 
+        var database = snapshotDatabase ?? fixture.Database;
+        var turns = new ConversationTurnService(openAi, prompts, fixture.Audit, text, persistentMemory,
+            fixture.Database, CreateAppGuide(fixture));
+        var sessions = new ConversationSessionService(conversationMemory, fixture.Audit, fixture.Database);
         // Keep each collaborator named so individual tests can override one behavior at a time.
         return new AiConversationWorkflow(
-            conversationMemory,
+            sessions,
             openAi,
             prompts,
             pricing,
@@ -914,8 +1075,8 @@ public sealed class AiConversationWorkflowTests
             text,
             persistentMemory,
             memoryView,
-            snapshotDatabase ?? fixture.Database,
-            CreateAppGuide(fixture),
+            database,
+            turns,
             NullLogger<AiConversationWorkflow>.Instance);
     }
 

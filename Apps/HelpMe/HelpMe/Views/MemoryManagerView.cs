@@ -532,8 +532,8 @@ public sealed class MemoryManagerView : IMemoryManagerView
         {
             return
             [
-                new(EditorCommand.Cancel, "Lab.Cancel", TerminalTheme.Warning),
-                new(EditorCommand.Confirm, "Lab.Confirm", TerminalTheme.Error)
+                new(EditorCommand.Cancel, "Lab.Cancel", TerminalTheme.NegativeAction),
+                new(EditorCommand.Confirm, "Lab.Confirm", TerminalTheme.PositiveAction)
             ];
         }
 
@@ -541,8 +541,8 @@ public sealed class MemoryManagerView : IMemoryManagerView
         {
             return
             [
-                new(EditorCommand.Save, "Form.Save", TerminalTheme.Success),
-                new(EditorCommand.Close, "Form.Cancel", TerminalTheme.Warning)
+                new(EditorCommand.Save, "Form.Save", TerminalTheme.PositiveAction),
+                new(EditorCommand.Close, "Form.Cancel", TerminalTheme.NegativeAction)
             ];
         }
 
@@ -550,9 +550,9 @@ public sealed class MemoryManagerView : IMemoryManagerView
         {
             return
             [
-                new(EditorCommand.Save, "Form.Save", TerminalTheme.Success),
+                new(EditorCommand.Save, "Form.Save", TerminalTheme.PositiveAction),
                 new(EditorCommand.Delete, "MemoryManager.Delete", TerminalTheme.Error),
-                new(EditorCommand.Close, "Form.Cancel", TerminalTheme.Warning)
+                new(EditorCommand.Close, "Form.Cancel", TerminalTheme.NegativeAction)
             ];
         }
 
@@ -560,18 +560,18 @@ public sealed class MemoryManagerView : IMemoryManagerView
 
         if (!proposals.Enabled || proposal is null)
         {
-            return [new(EditorCommand.Close, "Form.Cancel", TerminalTheme.Warning)];
+            return [new(EditorCommand.Close, "Form.Cancel", TerminalTheme.NegativeAction)];
         }
 
         var actions = new List<EditorAction>();
 
         if (proposal.Operation != "flag")
         {
-            actions.Add(new(EditorCommand.Approve, "Lab.Approve", TerminalTheme.Success));
+            actions.Add(new(EditorCommand.Approve, "Lab.Approve", TerminalTheme.PositiveAction));
         }
 
-        actions.Add(new(EditorCommand.Reject, "Lab.Reject", TerminalTheme.Error));
-        actions.Add(new(EditorCommand.Close, "Form.Cancel", TerminalTheme.Warning));
+        actions.Add(new(EditorCommand.Reject, "Lab.Reject", TerminalTheme.NegativeAction));
+        actions.Add(new(EditorCommand.Close, "Form.Cancel", TerminalTheme.NegativeAction));
 
         return actions;
     }
@@ -988,7 +988,7 @@ public sealed class MemoryManagerView : IMemoryManagerView
 
             _console.Write(Details(new(NavigationKind.Memory, selected.Id, memory.Text, "📚", id), memories, proposals));
             _console.WriteLine();
-            var action = Prompt(_text.Text("MemoryManager.Choose"),
+            var action = PromptActions(_text.Text("MemoryManager.Choose"),
                 [new("back", _text.Text("Form.Back")), new("edit", _text.Text("MemoryManager.Edit")), new("delete", _text.Text("MemoryManager.Delete"))]);
 
             if (action.Id == "edit")
@@ -1000,7 +1000,7 @@ public sealed class MemoryManagerView : IMemoryManagerView
                     return new(MemoryManagerAction.Edit, memory.Id, value);
                 }
             }
-            else if (action.Id == "delete" && Prompt(_text.Text("MemoryManager.DeleteConfirm"),
+            else if (action.Id == "delete" && PromptActions(_text.Text("MemoryManager.DeleteConfirm"),
                 [new("cancel", _text.Text("Lab.Cancel")), new("confirm", _text.Text("Lab.Confirm"))]).Id == "confirm")
             {
                 return new(MemoryManagerAction.Delete, memory.Id);
@@ -1047,7 +1047,7 @@ public sealed class MemoryManagerView : IMemoryManagerView
             actions.Add(new("approve", _text.Text("Lab.Approve")));
         }
 
-        var action = Prompt(_text.Text("MemoryManager.Choose"), actions);
+        var action = PromptActions(_text.Text("MemoryManager.Choose"), actions);
 
         if (action.Id == "edit")
         {
@@ -1059,7 +1059,7 @@ public sealed class MemoryManagerView : IMemoryManagerView
             }
 
             _drafts[ProposalKey(proposal.Id)] = edited;
-            action = Prompt(_text.Text("MemoryManager.Choose"),
+            action = PromptActions(_text.Text("MemoryManager.Choose"),
                 [new("back", _text.Text("Form.Back")), new("reject", _text.Text("Lab.Reject")), new("approve", _text.Text("Lab.Approve"))]);
         }
 
@@ -1068,7 +1068,7 @@ public sealed class MemoryManagerView : IMemoryManagerView
             return null;
         }
 
-        if (Prompt(_text.Text(action.Id == "approve" ? "Lab.Approve" : "Lab.Reject"),
+        if (PromptActions(_text.Text(action.Id == "approve" ? "Lab.Approve" : "Lab.Reject"),
             [new("cancel", _text.Text("Lab.Cancel")), new("confirm", _text.Text("Lab.Confirm"))]).Id != "confirm")
         {
             return null;
@@ -1101,6 +1101,17 @@ public sealed class MemoryManagerView : IMemoryManagerView
         _console, choices.Select(choice => new TerminalMenuChoice<MenuChoice>(choice, choice.Label)).ToArray(),
         title, pageSize: Math.Clamp(_console.Profile.Height - 6, 3, 10),
         moreChoicesText: _text.Text("MemoryManager.More"));
+
+    /// <summary>Shows editor actions with the same semantic colors as the fullscreen buttons.</summary>
+    private MenuChoice PromptActions(string title, IReadOnlyList<MenuChoice> choices) =>
+        TerminalConversationPrompt.Select(_console, _text,
+            choices.Select(choice => new TerminalMenuChoice<MenuChoice>(choice, choice.Label, Tone: choice.Id switch
+            {
+                "approve" or "confirm" => TerminalMenuTone.Positive,
+                "cancel" or "reject" => TerminalMenuTone.Negative,
+                "delete" => TerminalMenuTone.Caution,
+                _ => TerminalMenuTone.Primary
+            })).ToArray(), title, actions: true);
 
     /// <summary>Keeps sidebar previews concise while the complete content remains in the editor.</summary>
     private static string PreviewLabel(string value)

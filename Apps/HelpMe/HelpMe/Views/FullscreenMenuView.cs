@@ -364,7 +364,7 @@ internal sealed class FullscreenMenuView(IAnsiConsole console, ILocalizationServ
         var actions = TerminalActionBar.Create(
         [
             new TerminalAction(TerminalTheme.IconPrefix(options, "↩️", "x") + backLabel,
-                TerminalTheme.Warning, _focus == MenuFocus.Back)
+                TerminalTheme.NegativeAction, _focus == MenuFocus.Back)
         ]);
         var footerKey = _focus == MenuFocus.Editor ? "Lab.MenuEditorFooter" : "Lab.MenuFooter";
         var footer = FullscreenFooter.Create(

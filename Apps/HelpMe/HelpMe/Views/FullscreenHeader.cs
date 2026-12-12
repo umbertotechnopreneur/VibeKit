@@ -39,13 +39,14 @@ internal static class FullscreenHeader
     #region Methods
 
     /// <summary>Places a product row above a single full-width divider and a blank line.</summary>
-    internal static IRenderable Create(string title, ConsoleRenderOptions options, bool showRepository = false)
+    internal static IRenderable Create(string title, ConsoleRenderOptions options, bool showRepository = false,
+        Func<int, bool, string?>? rightStatus = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(options);
 
         return new Rows(
-            new Padder(new HeaderLine(title, options, showRepository), new Padding(2, 0, 2, 0)),
+            new Padder(new HeaderLine(title, options, showRepository, rightStatus), new Padding(2, 0, 2, 0)),
             new ThemeSeparator(),
             new Text(" "));
     }
@@ -55,7 +56,8 @@ internal static class FullscreenHeader
     #region Types
 
     /// <summary>Keeps release metadata at the right edge while allowing the view title to shrink.</summary>
-    private sealed class HeaderLine(string title, ConsoleRenderOptions renderOptions, bool showRepository) : IRenderable
+    private sealed class HeaderLine(string title, ConsoleRenderOptions renderOptions, bool showRepository,
+        Func<int, bool, string?>? rightStatus) : IRenderable
     {
 
         #region Methods
@@ -84,6 +86,20 @@ internal static class FullscreenHeader
             var brand = width >= 44 ? mark + "HelpMe" : "hm";
             var separator = unicode ? "  │  " : "  |  ";
             var leftWidth = new Segment(brand + separator).CellCount();
+            var titleWidth = TerminalText.Width(title);
+            var status = rightStatus?.Invoke(width - leftWidth - titleWidth - 2, unicode);
+            if (status is not null)
+            {
+                yield return new Segment(brand, Style.Parse("bold " + TerminalTheme.Accent));
+                yield return new Segment(separator, Style.Parse(TerminalTheme.Divider));
+                yield return new Segment(title, Style.Parse("bold " + TerminalTheme.Primary));
+                var statusWidth = TerminalText.Width(Markup.Remove(status));
+                yield return new Segment(new string(' ', width - leftWidth - titleWidth - statusWidth));
+                foreach (var segment in ((IRenderable)new Markup(status)).Render(options, statusWidth))
+                    yield return segment;
+                yield break;
+            }
+
             var room = width - leftWidth - metadataWidth - 2;
             if (room < 1)
             {

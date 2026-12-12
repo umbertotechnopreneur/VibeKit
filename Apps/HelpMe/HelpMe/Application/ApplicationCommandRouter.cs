@@ -40,7 +40,8 @@ internal sealed class ApplicationCommandRouter(
     InformationCommandHandler information,
     SetupCommandHandler setup,
     AppLicenseGuard license,
-    HelpMe.Views.IHelpView helpView) : IApplicationCommandRouter
+    HelpMe.Views.IHelpView helpView,
+    HelpMe.Views.IConsoleShellView shell) : IApplicationCommandRouter
 {
 
     #region Methods
@@ -48,7 +49,11 @@ internal sealed class ApplicationCommandRouter(
     /// <summary>Dispatches one command after common startup and first-run checks.</summary>
     public async Task<int> DispatchAsync(CommandLineOptions options, AppSettings settings, int promptCount, CancellationToken cancellationToken)
     {
-        if (!await license.CheckAsync(options.Command, cancellationToken).ConfigureAwait(false)) return 3;
+        if (!await license.CheckAsync(options.Command, cancellationToken).ConfigureAwait(false))
+        {
+            shell.RenderLicenseDenied(license.Current);
+            return 3;
+        }
 
         if (options.Command == AppCommand.Help && !license.AllowsCommands)
         {

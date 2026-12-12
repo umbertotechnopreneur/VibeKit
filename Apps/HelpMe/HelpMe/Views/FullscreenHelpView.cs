@@ -369,7 +369,7 @@ internal sealed class FullscreenHelpView(IAnsiConsole console, ILocalizationServ
         var actions = TerminalActionBar.Create(
         [
             new TerminalAction(TerminalTheme.IconPrefix(_options, "↩️", "x") + text.Text("Help.Browse.Close"),
-                TerminalTheme.Warning, closeSelected)
+                TerminalTheme.NegativeAction, closeSelected)
         ]);
         var footerKey = _focus switch
         {

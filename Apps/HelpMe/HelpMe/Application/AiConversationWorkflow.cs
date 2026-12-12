@@ -16,9 +16,6 @@
  *
  * VBWR E */
 
-using System.Text.Json;
-using System.Text.Encodings.Web;
-using System.Text.Unicode;
 using Microsoft.Extensions.Logging;
 using HelpMe.Models;
 using HelpMe.Services;
@@ -58,12 +55,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
     #region Fields
 
-    private const int RecentCommandLimit = 12;
-    private static readonly JsonSerializerOptions MemoryJsonOptions = new()
-    {
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
-    };
-    private readonly IConversationMemoryService _memoryService;
+    private readonly ConversationSessionService _sessions;
     private readonly IOpenAiService _openAi;
     private readonly IPromptCatalogService _prompts;
     private readonly IPricingService _pricing;
@@ -76,10 +68,9 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     private readonly ILocalizationService _text;
     private readonly PersistentMemoryService _persistentMemory;
     private readonly IMemoryView _memoryView;
-    private readonly IDatabaseService _database;
-    private readonly IAppGuideService _appGuide;
+    private readonly IProviderUsageStore _database;
+    private readonly ConversationTurnService _turns;
     private readonly ILogger<AiConversationWorkflow> _logger;
-    private readonly SkillCatalogService? _skills;
     private readonly SkillsAndMemoryStore? _skillsAndMemory;
     private readonly SkillsAndMemoryWorkflow? _skillsAndMemoryWorkflow;
     private readonly ReminderService? _reminders;
@@ -91,7 +82,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
     /// <summary>Connects query and chat sessions to the model, local data, and terminal output.</summary>
     public AiConversationWorkflow(
-        IConversationMemoryService memoryService,
+        ConversationSessionService sessions,
         IOpenAiService openAi,
         IPromptCatalogService prompts,
         IPricingService pricing,
@@ -104,16 +95,15 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         ILocalizationService text,
         PersistentMemoryService persistentMemory,
         IMemoryView memoryView,
-        IDatabaseService database,
-        IAppGuideService appGuide,
+        IProviderUsageStore database,
+        ConversationTurnService turns,
         ILogger<AiConversationWorkflow> logger,
-        SkillCatalogService? skills = null,
         SkillsAndMemoryStore? skillsAndMemory = null,
         SkillsAndMemoryWorkflow? skillsAndMemoryWorkflow = null,
         ReminderService? reminders = null,
         MemoryManagerWorkflow? memoryManagerWorkflow = null)
     {
-        _memoryService = memoryService ?? throw new ArgumentNullException(nameof(memoryService));
+        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _openAi = openAi ?? throw new ArgumentNullException(nameof(openAi));
         _prompts = prompts ?? throw new ArgumentNullException(nameof(prompts));
         _pricing = pricing ?? throw new ArgumentNullException(nameof(pricing));
@@ -127,9 +117,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         _persistentMemory = persistentMemory ?? throw new ArgumentNullException(nameof(persistentMemory));
         _memoryView = memoryView ?? throw new ArgumentNullException(nameof(memoryView));
         _database = database ?? throw new ArgumentNullException(nameof(database));
-        _appGuide = appGuide ?? throw new ArgumentNullException(nameof(appGuide));
+        _turns = turns ?? throw new ArgumentNullException(nameof(turns));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _skills = skills;
         _skillsAndMemory = skillsAndMemory;
         _skillsAndMemoryWorkflow = skillsAndMemoryWorkflow;
         _reminders = reminders;
@@ -168,14 +157,9 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             throw new ArgumentException("A direct-mode override requires direct execution.", nameof(directModeOverride));
         }
 
-        var memory = new ConversationState(_memoryService.Create(settings), promptId)
-        {
-            ExecutionMode = executionMode,
-            DirectModeOverride = directModeOverride,
-            ShowSessionSummaryDuringWork = settings.ShowSessionSummaryDuringWork
-        };
         await using var session = await AuditSessionScope.StartAsync(
             _audit, promptId, settings, new { invocation = promptId, executionMode }, AuditSessionOutcome.Failed, cancellationToken).ConfigureAwait(false);
+        var memory = _sessions.Create(session.Id, settings, promptId, executionMode, directModeOverride);
         try
         {
             if (executionMode == CommandExecutionMode.Direct && settings.CommandShell != CommandShell.Cmd)
@@ -228,13 +212,10 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     public async Task RunChatAsync(AppSettings settings, CancellationToken cancellationToken, bool practiceFirstCommand = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var memory = new ConversationState(_memoryService.Create(settings), "chat-system")
-        {
-            ExecutionMode = settings.DirectModeEnabled ? CommandExecutionMode.Direct : CommandExecutionMode.Confirm,
-            ShowSessionSummaryDuringWork = settings.ShowSessionSummaryDuringWork
-        };
         await using var session = await AuditSessionScope.StartAsync(
             _audit, "chat", settings, new { invocation = "chat" }, AuditSessionOutcome.Cancelled, cancellationToken).ConfigureAwait(false);
+        var memory = _sessions.Create(session.Id, settings, "chat-system",
+            settings.DirectModeEnabled ? CommandExecutionMode.Direct : CommandExecutionMode.Confirm);
         try
         {
             _chatView.RenderIntro();
@@ -288,7 +269,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     /// <summary>Runs user chat turns until exit while keeping every command path behind the authorization workflow.</summary>
     private async Task<AuditSessionOutcome> RunChatLoopAsync(
         string sessionId,
-        ConversationState memory,
+        ConversationSession memory,
         AppSettings settings,
         CancellationToken cancellationToken)
     {
@@ -307,30 +288,27 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                var promptStatus = await CreateSessionSnapshotAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
+                var promptStatus = await ReadPromptStatusAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
                 var draft = memory.PromptDraft;
                 memory.PromptDraft = null;
                 var input = _chatView.ReadMessage(settings.MaxMessageCharacters, settings.PreferredName, promptStatus, draft).Trim();
 
                 if (input.Equals("/suspend", StringComparison.OrdinalIgnoreCase))
                 {
-                    var results = await ReadCommandHistoryAsync(sessionId, memory, cancellationToken).ConfigureAwait(false);
-                    var checkpoint = new ChatCheckpoint(memory.Memory.Snapshot().Messages, memory.Goal, settings.CommandShell,
-                        settings.WorkingDirectory, results);
-                    await _audit.AppendSessionEventAsync(sessionId, "chat_suspended", checkpoint, cancellationToken).ConfigureAwait(false);
+                    await _sessions.SuspendAsync(memory, settings, cancellationToken).ConfigureAwait(false);
                     _shell.RenderSuccess(_text.Text("Chat.Suspended"));
                     return AuditSessionOutcome.Paused;
                 }
 
                 if (input.Equals("/resume", StringComparison.OrdinalIgnoreCase))
                 {
-                    settings = await ResumeChatAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
+                    settings = await ResumeChatAsync(memory, settings, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
                 if (input.Equals("/results", StringComparison.OrdinalIgnoreCase) || input.StartsWith("/results ", StringComparison.OrdinalIgnoreCase))
                 {
-                    var results = await ReadCommandHistoryAsync(sessionId, memory, cancellationToken).ConfigureAwait(false);
+                    var results = await _sessions.ReadResultsAsync(memory, cancellationToken).ConfigureAwait(false);
                     var selection = input[8..].Trim();
                     if (selection.Length == 0)
                         _chatView.RenderCommandHistory(results);
@@ -344,20 +322,17 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 if (input.Equals("/done", StringComparison.OrdinalIgnoreCase))
                 {
-                    _shell.RenderNotice(_text.Text(memory.Goal is null ? "Chat.GoalHelp" : "Chat.GoalDone"));
-                    memory.Goal = null;
+                    _shell.RenderNotice(_text.Text(ConversationSessionService.CompleteGoal(memory) ? "Chat.GoalDone" : "Chat.GoalHelp"));
                     continue;
                 }
 
                 if (input.Equals("/goal", StringComparison.OrdinalIgnoreCase) || input.StartsWith("/goal ", StringComparison.OrdinalIgnoreCase))
                 {
-                    var goal = TerminalText.Safe(input[5..]).Replace('\n', ' ').Trim();
-                    if (goal.Length > 320)
+                    if (!ConversationSessionService.TrySetGoal(memory, input[5..]))
                     {
-                        _shell.RenderWarning(_text.Text("Chat.InputTooLong", 320));
+                        _shell.RenderWarning(_text.Text("Chat.InputTooLong", ConversationSessionService.MaxGoalLength));
                         continue;
                     }
-                    if (goal.Length != 0) memory.Goal = goal;
                     if (memory.Goal is null) _shell.RenderNotice(_text.Text("Chat.GoalHelp"));
                     else _chatView.RenderGoal(memory.Goal);
                     continue;
@@ -390,7 +365,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     continue;
                 }
 
-                if (await HandleChatModeAsync(sessionId, input, memory, cancellationToken).ConfigureAwait(false)) continue;
+                if (await HandleChatModeAsync(input, memory, cancellationToken).ConfigureAwait(false)) continue;
 
                 if (TrySelectChatShell(input, settings, out var nextSettings))
                 {
@@ -401,12 +376,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 if (input.Equals("/clear", StringComparison.OrdinalIgnoreCase))
                 {
-                    memory.Memory.Clear();
-                    memory.LastFailure = null;
-                    memory.Goal = null;
-                    memory.Guide = AppGuideContext.Empty;
-                    memory.Envelope = new MemoryEnvelope(null, 0, 0);
-                    await _audit.AppendSessionEventAsync(sessionId, "memory_cleared", new { }, cancellationToken).ConfigureAwait(false);
+                    await _sessions.ClearAsync(memory, cancellationToken).ConfigureAwait(false);
                     _shell.RenderMuted(_text.Text("Chat.Cleared"));
                     continue;
                 }
@@ -438,7 +408,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 var commandSettings = settings;
                 var retry = input.Equals("/retry", StringComparison.OrdinalIgnoreCase);
-                if (retry && memory.LastFailure is null)
+                var retryCommand = retry ? ConversationSessionService.GetRetry(memory, settings) : null;
+                if (retry && retryCommand is null)
                 {
                     _shell.RenderNotice(_text.Text("Command.NoRetry"));
                     continue;
@@ -446,14 +417,14 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 if (TryParseRunCommand(input, out var command) || retry)
                 {
-                    if (retry && memory.LastFailure is { } failed)
+                    if (retryCommand is { } previous)
                     {
-                        commandSettings = settings with { CommandShell = failed.Shell, WorkingDirectory = failed.WorkingDirectory };
-                        _shell.RenderNotice(_text.Text("Command.RetryContext", CommandShellResolver.Describe(failed.Shell),
-                            TerminalText.Safe(failed.WorkingDirectory)));
+                        commandSettings = previous.Settings;
+                        _shell.RenderNotice(_text.Text("Command.RetryContext", CommandShellResolver.Describe(commandSettings.CommandShell),
+                            TerminalText.Safe(commandSettings.WorkingDirectory)));
                         try
                         {
-                            command = _chatView.EditCommand(failed.Command, Math.Max(settings.MaxMessageCharacters, failed.Command.Length));
+                            command = _chatView.EditCommand(previous.Command, Math.Max(settings.MaxMessageCharacters, previous.Command.Length));
                         }
                         catch (InteractiveFlowCanceledException) { continue; }
                         if (string.IsNullOrWhiteSpace(command)) continue;
@@ -505,55 +476,36 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         }
     }
 
-    /// <summary>Reads a bounded window of observed results from the current and resumed parts of a conversation.</summary>
-    private async Task<IReadOnlyList<CommandExecutionResult>> ReadCommandHistoryAsync(
-        string sessionId, ConversationState memory, CancellationToken cancellationToken)
+    /// <summary>Renders the result of restoring a checkpoint and returns the effective settings for the next prompt.</summary>
+    private async Task<AppSettings> ResumeChatAsync(ConversationSession memory, AppSettings settings, CancellationToken cancellationToken)
     {
-        var current = await _database.GetChatResultsAsync(sessionId, RecentCommandLimit, cancellationToken).ConfigureAwait(false);
-        return memory.RestoredResults.Concat(current).TakeLast(RecentCommandLimit).ToArray();
-    }
-
-    /// <summary>Restores an explicit checkpoint into a fresh chat using the current authorization policy.</summary>
-    private async Task<AppSettings> ResumeChatAsync(string sessionId, ConversationState memory, AppSettings settings,
-        CancellationToken cancellationToken)
-    {
-        if (memory.HasRestored || memory.Memory.Snapshot().Messages.Count > 0 || memory.Goal is not null
-            || (await _database.GetChatResultsAsync(sessionId, 1, cancellationToken).ConfigureAwait(false)).Count > 0)
+        var result = await _sessions.ResumeAsync(memory, settings, cancellationToken).ConfigureAwait(false);
+        switch (result.Status)
         {
-            _shell.RenderWarning(_text.Text("Chat.ResumeFresh"));
-            return settings;
+            case ConversationResumeStatus.SessionHasActivity:
+                _shell.RenderWarning(_text.Text("Chat.ResumeFresh"));
+                break;
+            case ConversationResumeStatus.CheckpointMissing:
+                _shell.RenderNotice(_text.Text("Chat.NoCheckpoint"));
+                break;
+            case ConversationResumeStatus.DirectoryUnavailable:
+                _shell.RenderWarning(_text.Text("Chat.DirectoryUnavailable", TerminalText.Safe(result.UnavailableDirectory!)));
+                break;
+            case ConversationResumeStatus.Restored:
+                _shell.RenderSuccess(_text.Text("Chat.Resumed", memory.RestoredResults.Count));
+                if (memory.Goal is { } goal) _chatView.RenderGoal(goal);
+                break;
+            default:
+                throw new InvalidOperationException("The conversation returned an unsupported resume status.");
         }
-
-        var checkpoint = await _database.GetLatestChatCheckpointAsync(cancellationToken).ConfigureAwait(false);
-        if (checkpoint is null)
-        {
-            _shell.RenderNotice(_text.Text("Chat.NoCheckpoint"));
-            return settings;
-        }
-
-        var restored = _memoryService.Create(settings);
-        foreach (var message in checkpoint.Messages)
-            restored.Add(message.Role, message.Content, message.IsToolOutput);
-
-        var directory = ChatWorkingDirectory.Resolve(checkpoint.WorkingDirectory, settings.WorkingDirectory, checkpoint.Shell);
-        if (directory is null)
-            _shell.RenderWarning(_text.Text("Chat.DirectoryUnavailable", TerminalText.Safe(checkpoint.WorkingDirectory)));
-
-        memory.Memory = restored;
-        memory.Goal = checkpoint.Goal;
-        memory.HasRestored = true;
-        memory.RestoredResults = checkpoint.Results;
-        memory.SessionShell = checkpoint.Shell;
-        _shell.RenderSuccess(_text.Text("Chat.Resumed", checkpoint.Results.Count));
-        if (memory.Goal is { } goal) _chatView.RenderGoal(goal);
-        return settings with { CommandShell = checkpoint.Shell, WorkingDirectory = directory ?? settings.WorkingDirectory };
+        return result.Settings;
     }
 
     /// <summary>Sends one turn and offers its actions while retaining completed-turn cost if a follow-up fails.</summary>
     private async Task SendAndOfferActionsAsync(
         string sessionId,
         string userText,
-        ConversationState memory,
+        ConversationSession memory,
         AppSettings settings,
         string promptId,
         CancellationToken cancellationToken,
@@ -561,7 +513,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         bool captureObservation = false)
     {
         var response = await SendTurnAsync(
-            sessionId, userText, memory, settings, promptId, cancellationToken, classifyDisplayIntent, captureObservation).ConfigureAwait(false);
+            userText, memory, settings, promptId, cancellationToken, classifyDisplayIntent, captureObservation).ConfigureAwait(false);
 
         await OfferSuggestedActionsAsync(
             sessionId, response, memory, settings, promptId, cancellationToken).ConfigureAwait(false);
@@ -571,7 +523,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     private async Task OfferSuggestedActionsAsync(
         string sessionId,
         AiResponse response,
-        ConversationState memory,
+        ConversationSession memory,
         AppSettings settings,
         string promptId,
         CancellationToken cancellationToken, bool afterCommandExecution = false)
@@ -661,9 +613,11 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
     }
 
     /// <summary>Runs typed commands, edited retries and model suggestions through one review and evidence turn.</summary>
-    private async Task<AiResponse?> RunCommandTurnAsync(string sessionId, string command, ConversationState memory,
+    private async Task<AiResponse?> RunCommandTurnAsync(string sessionId, string command, ConversationSession memory,
         AppSettings settings, string promptId, CancellationToken cancellationToken)
     {
+        // Advisory review can add provider usage even if the user declines execution.
+        _pendingPromptStatus.Remove(memory);
         var followUp = await _commandWorkflow.RunAsync(sessionId, command, settings, cancellationToken,
             memory.ExecutionMode).ConfigureAwait(false);
         if (followUp is null) return null;
@@ -673,7 +627,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
             memory.LastFailure = failed;
             if (_suggestionView.IsInteractive) _shell.RenderNotice(_text.Text("Command.RetryHint"));
         }
-        var response = await SendTurnAsync(sessionId, followUp.Text, memory, settings, promptId, cancellationToken,
+        var response = await SendTurnAsync(followUp.Text, memory, settings, promptId, cancellationToken,
             commandResult: followUp.Result).ConfigureAwait(false);
         return followUp.AwaitingTerminal ? null : response;
     }
@@ -699,7 +653,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         _chatView.RenderUser(prompt.ResolveText(_text.Language));
         var result = await _shell.RunWithStatusAsync(
             _text.Text("Status.Thinking"),
-            () => _openAi.TestConnectionAsync(settings, _text.Language, cancellationToken)).ConfigureAwait(false);
+            () => _openAi.TestConnectionAsync(settings, _text.Language, cancellationToken), compact: true).ConfigureAwait(false);
         _chatView.RenderAssistant(result.Response.Text, animate: true, cancellationToken, settings.AssistantName);
         _shell.RenderSuccess(_text.Text("Test.Success", result.Response.ElapsedMilliseconds));
         RenderTurnSnapshot(result.Response, settings, result.Response.EstimatedCostUsd ?? 0m, SessionSummaryTiming.WorkflowEnd);
@@ -711,9 +665,8 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
     /// <summary>Adds one bounded user turn, calls OpenAI, renders the parsed answer, and updates the session snapshot.</summary>
     private async Task<AiResponse> SendTurnAsync(
-        string sessionId,
         string userText,
-        ConversationState memory,
+        ConversationSession memory,
         AppSettings settings,
         string promptId,
         CancellationToken cancellationToken,
@@ -721,429 +674,13 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         bool captureObservation = false,
         CommandExecutionResult? commandResult = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(promptId);
-        var captureRevision = captureObservation && _skillsAndMemory is not null
-            ? await _skillsAndMemory.RevisionAsync(cancellationToken).ConfigureAwait(false) : null;
-
-        if (userText.Length > settings.MaxMessageCharacters)
-        {
-            throw new ConversationLimitException(_text.Text("Chat.InputTooLong", settings.MaxMessageCharacters));
-        }
-
-        var envelope = await PrepareMemoryAsync(
-            sessionId, memory, settings, promptId, userText, cancellationToken, pendingMessage: userText).ConfigureAwait(false);
-
-        if (envelope.Skills.Count > 0)
-        {
-            _shell.RenderActiveSkills(envelope.Skills);
-        }
-
-        foreach (var warning in envelope.SkillWarnings)
-        {
-            _shell.RenderWarning(warning);
-        }
-
-        var update = memory.Memory.Add("user", userText, commandResult is not null);
-        await AuditPruningAsync(sessionId, update.PrunedMessages, cancellationToken).ConfigureAwait(false);
-        var response = await _shell.RunWithStatusAsync(
-            _text.Text("Status.Thinking"),
-            () => SendWithDisplayIntentAsync(sessionId, memory, settings, promptId, envelope, userText,
-                classifyDisplayIntent, cancellationToken)).ConfigureAwait(false);
-        memory.LastResponse = response;
-        var assistantUpdate = memory.Memory.Add("assistant", response.Text);
-        if (commandResult is { State: CommandRunState.Failed })
-        {
-            var stream = string.IsNullOrWhiteSpace(commandResult.StandardError) ? "STDOUT" : "STDERR";
-            var captured = stream == "STDERR" ? commandResult.StandardError : commandResult.StandardOutput;
-            var lines = captured.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var observed = lines.FirstOrDefault(line => response.Text.Contains(line, StringComparison.Ordinal)) ?? lines.LastOrDefault();
-            if (observed is not null)
-                _shell.RenderNotice(_text.Text("Command.Evidence", stream, TerminalText.Safe(TerminalText.ClipMiddle(observed, 240))));
-        }
-        _chatView.RenderAssistant(response.Text, animate: true, cancellationToken, settings.AssistantName);
-        if (memory.Goal is { } goal && response.GoalEvidence is { Length: > 0 } excerpt
-            && commandResult is { ExitCode: 0, TimedOut: false, Cancelled: false, OutputTruncated: false }
-            && userText.Contains(excerpt, StringComparison.Ordinal)
-            && (commandResult.StandardOutput.Contains(excerpt, StringComparison.Ordinal)
-                || commandResult.StandardError.Contains(excerpt, StringComparison.Ordinal)))
-        {
-            _chatView.RenderGoal(goal, excerpt);
-        }
-
-        if (captureObservation && _skillsAndMemory is not null)
-        {
-            await _skillsAndMemory.CaptureAsync(sessionId, userText, cancellationToken, captureRevision).ConfigureAwait(false);
-        }
-
-        await AuditPruningAsync(sessionId, assistantUpdate.PrunedMessages, cancellationToken).ConfigureAwait(false);
-        await RenderActiveSnapshotAsync(sessionId, memory, settings, cancellationToken).ConfigureAwait(false);
-
-        return response;
-    }
-
-    /// <summary>Classifies direct user requests before answering so supported global preferences persist only after a successful turn.</summary>
-    /// <param name="sessionId">Session receiving the provider and preference audit records.</param>
-    /// <param name="memory">Current conversation context and session presentation state.</param>
-    /// <param name="settings">Preferences used for the request.</param>
-    /// <param name="promptId">Versioned conversational prompt to use.</param>
-    /// <param name="envelope">Selected memories and skills for this turn.</param>
-    /// <param name="userText">Direct user request, without recalled or generated content.</param>
-    /// <param name="classifyDisplayIntent">Whether this request may change display preferences.</param>
-    /// <param name="cancellationToken">Cancels provider and persistence operations.</param>
-    /// <exception cref="OpenAiRequestException">The provider or preference contract failed.</exception>
-    /// <exception cref="OperationCanceledException">The turn was cancelled.</exception>
-    private async Task<AiResponse> SendWithDisplayIntentAsync(
-        string sessionId,
-        ConversationState memory,
-        AppSettings settings,
-        string promptId,
-        MemoryEnvelope envelope,
-        string userText,
-        bool classifyDisplayIntent,
-        CancellationToken cancellationToken)
-    {
-        if (!classifyDisplayIntent)
-        {
-            return await SendWithGuideAsync(sessionId, memory, settings, promptId, envelope, userText,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        // Past chat and tool output don't get to change display preferences.
-        var classification = await _openAi.SendAsync("chat-display-intent", sessionId,
-            [new ChatMessage("user", userText)], settings with { ReasoningEffort = "low", OutputDetail = "compact" },
-            _text.Language, cancellationToken).ConfigureAwait(false);
-        memory.LastResponse = classification with { TurnCostUsd = classification.EstimatedCostUsd };
-        var intent = ChatDisplayIntentParser.Parse(classification.Text, classification.HttpStatusCode);
-        var response = classification with { TurnCostUsd = classification.EstimatedCostUsd };
-
-        if (intent.ContinueChat)
-        {
-            var answer = await SendWithGuideAsync(sessionId, memory, settings, promptId, envelope, userText,
-                cancellationToken).ConfigureAwait(false);
-            response = answer with
-            {
-                RequestCount = classification.RequestCount + answer.RequestCount,
-                TurnCostUsd = classification.EstimatedCostUsd.HasValue && answer.TurnCostUsd.HasValue
-                    ? classification.EstimatedCostUsd.Value + answer.TurnCostUsd.Value
-                    : null
-            };
-        }
-
-        // Save a display change only after the answer succeeds.
-        var confirmation = await ApplyDisplayIntentAsync(sessionId, memory, intent, cancellationToken).ConfigureAwait(false);
-
-        if (!intent.ContinueChat)
-        {
-            return response with { Text = confirmation };
-        }
-
-        if (confirmation.Length == 0)
-        {
-            return response;
-        }
-
-        return response with { Text = $"{confirmation}\n\n{response.Text}" };
-    }
-
-    /// <summary>Persists validated global preferences while retaining command-suggestion visibility for this chat only.</summary>
-    private async Task<string> ApplyDisplayIntentAsync(
-        string sessionId,
-        ConversationState memory,
-        ChatDisplayIntent intent,
-        CancellationToken cancellationToken)
-    {
-        if (!intent.HasChanges)
-        {
-            return string.Empty;
-        }
-
-        bool? defaultDirect = intent.Execution is { SaveAsDefault: true } saved ? saved.Mode == CommandExecutionMode.Direct : null;
-        if (intent.ShowSessionSummary.HasValue || defaultDirect.HasValue)
-            await _database.UpdateChatPreferencesAsync(intent.ShowSessionSummary, defaultDirect, cancellationToken).ConfigureAwait(false);
-
-        var confirmations = new List<string>();
-
-        if (intent.ShowSessionSummary is { } showSummary)
-        {
-            memory.ShowSessionSummaryDuringWork = showSummary;
-            confirmations.Add(_text.Text(showSummary ? "Chat.SessionSummaryShown" : "Chat.SessionSummaryHidden"));
-        }
-
-        if (intent.Execution is { } preference)
-        {
-            confirmations.Add(ApplyExecutionPreference(memory, preference));
-        }
-
-        if (intent.ShowCommandSuggestions is { } showCommands)
-        {
-            memory.ShowCommandSuggestions = showCommands;
-            confirmations.Add(_text.Text(showCommands ? "Chat.CommandSuggestionsShown" : "Chat.CommandSuggestionsHidden"));
-        }
-
-        await _audit.AppendSessionEventAsync(sessionId, "chat_display_changed", new
-        {
-            showSessionSummaryDuringWork = memory.ShowSessionSummaryDuringWork,
-            showCommandSuggestions = memory.ShowCommandSuggestions,
-            executionMode = memory.ExecutionMode.ToString(),
-            directModeOverride = memory.DirectModeOverride
-        }, cancellationToken).ConfigureAwait(false);
-        var icon = TerminalTheme.IconPrefix(_shell.Options, "✅", "+");
-
-        return string.Join("\n\n", confirmations.Select(confirmation => icon + confirmation));
-    }
-
-    /// <summary>Reflects the selected execution scope in the active session and its confirmation text.</summary>
-    private string ApplyExecutionPreference(ConversationState memory, ChatExecutionPreference preference)
-    {
-        var direct = preference.Mode == CommandExecutionMode.Direct;
-        if (preference.SaveAsDefault && memory.DirectModeOverride && !direct)
-            return _text.Text("Chat.ExecutionConfirmationSavedForLater");
-        if (!preference.SaveAsDefault) memory.DirectModeOverride = false;
-        memory.ExecutionMode = preference.Mode;
-        return preference.SaveAsDefault
-            ? _text.Text(direct ? "Chat.DirectExecutionEnabled" : "Chat.ExecutionConfirmationRequired")
-            : _text.Text("Chat.SessionMode", _text.Text(direct ? "Chat.ModeAuto" : "Chat.ModeAsk"));
-    }
-
-    /// <summary>Resolves at most one bounded guide request per turn and retains each completed call's cost immediately.</summary>
-    private async Task<AiResponse> SendWithGuideAsync(
-        string sessionId,
-        ConversationState memory,
-        AppSettings settings,
-        string promptId,
-        MemoryEnvelope envelope,
-        string userText,
-        CancellationToken cancellationToken)
-    {
-        var first = await _openAi.SendAsync(promptId, sessionId,
-            CombineMessages(envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
-            cancellationToken, memory.Guide).ConfigureAwait(false);
-        memory.LastResponse = first with { TurnCostUsd = first.EstimatedCostUsd };
-
-        if (first.GuideTopics.Count == 0)
-        {
-            return first with { TurnCostUsd = first.EstimatedCostUsd };
-        }
-
-        if (promptId is not ("chat-system" or "query-system")
-            || first.GuideTopics.All(topic => memory.Guide.Topics.Contains(topic, StringComparer.Ordinal)))
-        {
-            throw new OpenAiRequestException("The AI requested an unavailable or already supplied app guide.",
-                "invalid_app_guide_request", first.HttpStatusCode);
-        }
-
-        var combinedTopics = memory.Guide.Topics.Concat(first.GuideTopics).Distinct(StringComparer.Ordinal).ToArray();
-        var topics = combinedTopics.Length <= AppGuideService.MaxTopics ? combinedTopics : first.GuideTopics;
-        var previousGuide = memory.Guide;
-        var guide = await _appGuide.LoadAsync(topics, _text.Language, cancellationToken).ConfigureAwait(false);
-        memory.Guide = guide;
-        try
-        {
-            // Rebudget before sending the chapters, keeping the current question while dropping complete older turns.
-            envelope = await PrepareMemoryAsync(sessionId, memory, settings, promptId, userText,
-                cancellationToken, pendingMessage: userText).ConfigureAwait(false);
-        }
-        catch
-        {
-            memory.Guide = previousGuide;
-            throw;
-        }
-
-        await _audit.AppendSessionEventAsync(sessionId, "app_guide_loaded",
-            new { topics = guide.Topics, estimatedSystemTokens = guide.Tokens }, cancellationToken).ConfigureAwait(false);
-        var final = await _openAi.SendAsync(promptId, sessionId,
-            CombineMessages(envelope, memory.Memory.Snapshot().Messages, memory.Goal), settings, _text.Language,
-            cancellationToken, guide).ConfigureAwait(false);
-        var completed = final with
-        {
-            RequestCount = 2,
-            TurnCostUsd = first.EstimatedCostUsd.HasValue && final.EstimatedCostUsd.HasValue
-                ? first.EstimatedCostUsd.Value + final.EstimatedCostUsd.Value
-                : null
-        };
-        memory.LastResponse = completed;
-
-        if (final.GuideTopics.Count != 0)
-        {
-            throw new OpenAiRequestException("The AI requested another guide instead of completing its answer.",
-                "app_guide_round_limit", final.HttpStatusCode);
-        }
-
-        return completed;
-    }
-
-    /// <summary>Records context-pruning activity only when the active memory actually changed.</summary>
-    private async Task AuditPruningAsync(string sessionId, int prunedMessages, CancellationToken cancellationToken)
-    {
-        if (prunedMessages <= 0)
-        {
-            return;
-        }
-
-        _chatView.RenderMemoryPruned(prunedMessages);
-        await _audit.AppendSessionEventAsync(
-            sessionId,
-            "memory_pruned",
-            new { prunedMessages },
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Loads selected notes once into a bounded low-trust YAML envelope without adding them to conversation history.</summary>
-    private async Task<MemoryEnvelope> LoadMemoryEnvelopeAsync(string query, CancellationToken cancellationToken)
-    {
-        if (_skillsAndMemory is not null
-            && !(await _skillsAndMemory.SettingsAsync(cancellationToken).ConfigureAwait(false)).Enabled)
-        {
-            return new MemoryEnvelope(null, 0, 0);
-        }
-
-        var selection = await _persistentMemory.SelectAsync(query, cancellationToken).ConfigureAwait(false);
-        var notes = selection.Memories.ToList();
-        var template = notes.Count == 0 ? string.Empty
-            : (await _prompts.GetAsync("memory-context", cancellationToken).ConfigureAwait(false)).ResolveText(_text.Language);
-        var memoryText = string.Empty;
-
-        // Selection ranks the notes; discard the lowest-priority tail until the serialized envelope fits.
-        while (notes.Count > 0)
-        {
-            var payload = JsonSerializer.Serialize(notes.Select(note => note.Text), MemoryJsonOptions);
-            var message = new ChatMessage("user", template.Replace("{memories}", payload, StringComparison.Ordinal));
-            var tokens = ContextTokenEstimator.Messages([message]);
-
-            if (tokens <= 800)
-            {
-                memoryText = message.Content;
-                break;
-            }
-
-            notes.RemoveAt(notes.Count - 1);
-        }
-
-        var skillWarnings = new List<string>();
-        var selectedSkills = _skills is null ? [] : await _skills.SelectAsync(query, cancellationToken, skillWarnings).ConfigureAwait(false);
-        var combined = memoryText;
-
-        if (selectedSkills.Count > 0)
-        {
-            combined += "\n\n" + await _skills!.ContextAsync(selectedSkills, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (string.IsNullOrWhiteSpace(combined))
-        {
-            return new MemoryEnvelope(null, 0, 0) { SkillWarnings = skillWarnings };
-        }
-
-        var envelopeMessage = new ChatMessage("user", combined.Trim());
-        var envelopeTokens = ContextTokenEstimator.Messages([envelopeMessage]);
-
-        // The combined budget includes both recalled notes and skill instructions.
-        if (envelopeTokens > 3200)
-        {
-            throw new ConversationLimitException(_text.Text("Chat.ContextLimit"));
-        }
-
-        return new MemoryEnvelope(envelopeMessage, notes.Count, envelopeTokens) { Skills = selectedSkills, SkillWarnings = skillWarnings };
-    }
-
-    /// <summary>Reserves actual populated instructions and recalled notes before pruning the recent-turn window.</summary>
-    private async Task<MemoryEnvelope> PrepareMemoryAsync(
-        string sessionId,
-        ConversationState memory,
-        AppSettings settings,
-        string promptId,
-        string query,
-        CancellationToken cancellationToken,
-        string? pendingMessage = null)
-    {
-        var envelope = await LoadMemoryEnvelopeAsync(query, cancellationToken).ConfigureAwait(false);
-        var baseline = await _openAi.EstimateContextAsync(
-            promptId, CombineMessages(envelope, [], memory.Goal), settings, _text.Language, cancellationToken, memory.Guide).ConfigureAwait(false);
-        var pendingTokens = pendingMessage is null
-            ? 0
-            : ContextTokenEstimator.Messages([new ChatMessage("user", pendingMessage)]);
-
-        var requiredInputTokens = baseline.InputTokens + pendingTokens;
-
-        if (requiredInputTokens > baseline.InputBudgetTokens)
-        {
-            throw new ConversationLimitException(_text.Text("Input.ContextBudget",
-                requiredInputTokens, baseline.InputBudgetTokens, baseline.ReservedOutputTokens));
-        }
-
-        // Only the budget left after fixed instructions is available for recent conversation turns.
-        var conversationTokenBudget = baseline.InputBudgetTokens - baseline.InputTokens;
-        var update = memory.Memory.SetTokenBudget(conversationTokenBudget);
-        await AuditPruningAsync(sessionId, update.PrunedMessages, cancellationToken).ConfigureAwait(false);
-        memory.PromptId = promptId;
-        memory.Envelope = envelope;
-
-        return envelope;
-    }
-
-    /// <summary>Prepends recalled data exactly once while keeping the latest user message last for provider accounting.</summary>
-    private static IReadOnlyList<ChatMessage> CombineMessages(MemoryEnvelope envelope, IReadOnlyList<ChatMessage> messages, string? goal)
-    {
-        IReadOnlyList<ChatMessage> history = envelope.Message is null ? messages : [envelope.Message, .. messages];
-        return goal is null ? history : [new ChatMessage("user", "/goal " + goal) { IsActiveGoal = true }, .. history];
+        var request = new ConversationTurnRequest(userText, settings, promptId,
+            classifyDisplayIntent, captureObservation, commandResult);
+        var feedback = new TerminalConversationTurnFeedback(_chatView, _shell, _text, settings.AssistantName, memory.Goal, cancellationToken);
+        var result = await _turns.RunAsync(memory, request, cancellationToken, feedback).ConfigureAwait(false);
+        await RenderActiveSnapshotAsync(memory.Id, memory, settings, cancellationToken).ConfigureAwait(false);
+        return result.Response with { Text = result.Text };
     }
 
     #endregion
-
-    #region Types
-
-    /// <summary>Tracks the memory and selected prompt for one active conversation.</summary>
-    private sealed class ConversationState(ConversationMemory memory, string promptId)
-    {
-
-        #region Properties
-
-        public ConversationMemory Memory { get; set; } = memory;
-
-        public IReadOnlyList<CommandExecutionResult> RestoredResults { get; set; } = [];
-
-        public bool HasRestored { get; set; }
-
-        public string? Goal { get; set; }
-
-        public FailedCommand? LastFailure { get; set; }
-
-        public string? PromptDraft { get; set; }
-
-        public CommandShell? SessionShell { get; set; }
-
-        public CommandExecutionMode ExecutionMode { get; set; }
-
-        public bool DirectModeOverride { get; set; }
-
-        public AiResponse? LastResponse { get; set; }
-
-        public string PromptId { get; set; } = promptId;
-
-        public AppGuideContext Guide { get; set; } = AppGuideContext.Empty;
-
-        public MemoryEnvelope Envelope { get; set; } = new(null, 0, 0);
-
-        public bool ShowSessionSummaryDuringWork { get; set; }
-
-        public bool ShowCommandSuggestions { get; set; } = true;
-
-        #endregion
-
-    }
-
-    /// <summary>Carries bounded recalled notes and selected skills outside conversation history.</summary>
-    private sealed record MemoryEnvelope(ChatMessage? Message, int Count, long Tokens)
-    {
-
-        #region Properties
-
-        public IReadOnlyList<SkillDefinition> Skills { get; init; } = [];
-        public IReadOnlyList<string> SkillWarnings { get; init; } = [];
-
-        #endregion
-
-    }
-
-    #endregion
-
 }

@@ -17,13 +17,14 @@
  * VBWR E */
 
 
+using HelpMe.Services;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
 namespace HelpMe.Views;
 
 /// <summary>Identifies the semantic emphasis of one terminal menu choice.</summary>
-internal enum TerminalMenuTone { Primary, Positive, Muted, Caution }
+internal enum TerminalMenuTone { Primary, Positive, Negative, Muted, Caution }
 
 /// <summary>Provides a typed value and safe, consistently styled menu text.</summary>
 internal sealed record TerminalMenuChoice<T>(T Value, string Label, string? Detail = null,
@@ -180,10 +181,65 @@ internal static class TerminalChoiceMenu
     internal static string Color(TerminalMenuTone tone) => tone switch
     {
         TerminalMenuTone.Positive => TerminalTheme.Success,
+        TerminalMenuTone.Negative => TerminalTheme.Error,
         TerminalMenuTone.Muted => TerminalTheme.Muted,
         TerminalMenuTone.Caution => TerminalTheme.Warning,
         _ => TerminalTheme.Primary
     };
+
+    /// <summary>Localizes the two consent actions and keeps the configured default first.</summary>
+    internal static TerminalMenuChoice<bool>[] YesNo(ILocalizationService text, bool initial = false)
+    {
+        var yes = new TerminalMenuChoice<bool>(true, text.Text("Common.Yes"), Tone: TerminalMenuTone.Positive);
+        var no = new TerminalMenuChoice<bool>(false, text.Text("Common.No"), Tone: TerminalMenuTone.Negative);
+        return initial ? [yes, no] : [no, yes];
+    }
+
+    /// <summary>Shows the same horizontal action row when an overlay is unavailable.</summary>
+    internal static async Task<TerminalMenuChoice<T>> SelectActionAsync<T>(IAnsiConsole console, ILocalizationService text,
+        IReadOnlyList<TerminalMenuChoice<T>> choices, CancellationToken ct, string? title = null, bool numbered = false,
+        int trailingActions = 0)
+    {
+        Validate(choices);
+        if (!string.IsNullOrWhiteSpace(title)) console.MarkupLine(Title(title));
+
+        var selected = 0;
+        var listCount = trailingActions == 0 ? 0 : choices.Count - trailingActions;
+        var buttons = choices.Skip(listCount).ToArray();
+        while (true)
+        {
+            var visible = Math.Min(listCount, Math.Clamp(console.Profile.Height - 5, 1, 10));
+            var first = Math.Clamp(selected - visible / 2, 0, listCount - visible);
+            for (var index = first; index < first + visible; index++)
+            {
+                var focused = index == selected;
+                var style = focused ? FocusStyle() : Style.Parse(Color(choices[index].Tone));
+                var label = TerminalText.Clip((focused ? "> " : "  ") + choices[index].Label, console.Profile.Width);
+                console.WriteLine(label, style);
+            }
+
+            console.Write(TerminalActionBar.Create(buttons, selected - listCount, numbered));
+            console.WriteLine();
+            var hint = text.Text("Terminal.ChoiceKeys", selected + 1, choices.Count);
+            if (selected >= listCount) hint = hint.Replace("↑/↓", "←/→", StringComparison.Ordinal);
+            console.Write(new FullscreenLine(hint, Style.Parse(TerminalTheme.Muted)));
+            console.WriteLine();
+            while (true)
+            {
+                var key = await console.Input.ReadKeyAsync(true, ct).ConfigureAwait(false)
+                    ?? throw new InteractiveFlowCanceledException();
+                if (key.Key == ConsoleKey.Escape) throw new InteractiveFlowCanceledException();
+                if (key is { Key: ConsoleKey.Enter, Modifiers: 0 }) return choices[selected];
+                if (numbered && key.Modifiers == 0 && key.KeyChar is >= '0' and <= '9' && key.KeyChar - '0' < choices.Count)
+                    return choices[key.KeyChar - '0'];
+
+                var next = TerminalActionBar.MoveFocus(key, selected, choices.Count, listCount);
+                if (next == selected) continue;
+                selected = next;
+                break;
+            }
+        }
+    }
 
     #endregion
 }

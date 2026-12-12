@@ -213,8 +213,9 @@ public sealed class FirstRunWorkflowTests
         var catalog = new SkillCatalogService(fixture.Paths, store, text, RegressionFixture.CreatePackagedPrompts());
         var shell = TestProxy.Create<IConsoleShellView>((method, _) =>
             throw new InvalidOperationException("Unexpected shell action: " + method.Name));
-        return new(new SettingsService(fixture.Database), secrets, openAi,
-            new SettingsFeatureOverviewService(store, catalog, localization: text), view, text,
+        var features = new SettingsFeatureOverviewService(store, catalog, localization: text);
+        var settings = new SetupSettingsService(fixture.Database, features, secrets, NullLogger<SetupSettingsService>.Instance);
+        return new(settings, secrets, openAi, features, view, text,
             desktop ?? TestProxy.Create<IDesktopLauncherService>((method, _) => method.Name == "get_IsAvailable"
                 ? false : throw new InvalidOperationException("Desktop writes are forbidden in this test.")),
             logger ?? NullLogger<FirstRunWorkflow>.Instance,

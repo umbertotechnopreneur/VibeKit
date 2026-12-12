@@ -24,7 +24,7 @@ namespace HelpMe.Application;
 
 /// <summary>Opens the command reference and coordinates local memory navigation without AI services.</summary>
 public sealed class HelpWorkflow(IHelpView view, IConsoleShellView shell, CommandGuideWorkflow guide,
-    MemoryManagerWorkflow? memories = null, IDatabaseService? database = null)
+    MemoryManagerWorkflow? memories = null, IDatabaseLifecycle? database = null)
 {
 
     #region Methods

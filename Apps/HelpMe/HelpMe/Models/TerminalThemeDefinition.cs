@@ -33,7 +33,11 @@ public sealed record TerminalThemeColors(
     string Warning,
     string Error,
     string SelectionBackground,
-    string SelectionForeground);
+    string SelectionForeground)
+{
+    internal const string NegativeActionBackground = "#792640";
+    internal const string NegativeActionForeground = "#FFF4F7";
+}
 
 /// <summary>Describes one versioned terminal theme with a stable persisted identifier.</summary>
 public sealed record TerminalThemeDefinition(int Version, string Id, string Name, TerminalThemeColors Colors)

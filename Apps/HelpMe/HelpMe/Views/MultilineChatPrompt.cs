@@ -38,6 +38,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     private (int Width, int Height) _paintedSize;
     private bool _isHomeRequest;
     private string _label = string.Empty;
+    private IReadOnlyList<string> _hints = [];
     private ShellRuntimeStatus? _status;
     private IDisposable? _dock;
 
@@ -82,14 +83,11 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         _status = status;
         var session = TerminalSession.For(console);
 
+        if (_isHomeRequest) TerminalTurnHeader.End(console);
         session.LastStatus = status;
         using var state = new TerminalStateScope(console, text, TerminalActivityState.Ready);
-        var hint = initialCommand is not null ? Markup.Escape(text.Text("Command.EditKeys")) : text.Text(
-            showHint ? "Chat.MultilineHint" : "Chat.InputShortHint",
-            KeyPrefix("Enter"), KeyPrefix("Newline"), KeyPrefix("Arrows"), KeyPrefix("Escape"));
-
-        console.MarkupLine($"  [{TerminalTheme.Muted}]{hint}[/]");
-        _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
+        _hints = EditHints(showHint, initialCommand is not null);
+        _dock = Dock();
         console.Cursor.Hide();
 
         try
@@ -99,7 +97,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             while (true)
             {
                 Paint(buffer, error, maximumCharacters);
-                var input = reader.Read();
+                var input = reader.ReadWithResize(console, () => Paint(buffer, error, maximumCharacters), paintedSize: _paintedSize);
 
                 error = null;
 
@@ -115,7 +113,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                         _dock?.Dispose();
                         TerminalHistoryView.Show(console, text, key, reader);
                         console.Cursor.Hide();
-                        _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
+                        _dock = Dock();
                         continue;
                     }
 
@@ -134,6 +132,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                         if (initialCommand is not null) return buffer.Text;
                         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
                         ConversationText.Write(console, new Text(TerminalText.VisibleControls(buffer.Text), Style.Parse(TerminalTheme.Primary)));
+                        TerminalTurnHeader.End(console);
                         if (!_isHomeRequest) session.History.Add(TerminalTurnKind.User, text.Text("Terminal.Role.User"),
                             new Text(TerminalText.Safe(buffer.Text), Style.Parse(TerminalTheme.Primary)), buffer.Text.Length);
 
@@ -152,8 +151,10 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             EraseDraft();
             _dock?.Dispose();
             _dock = null;
+            TerminalTurnHeader.End(console);
             console.Cursor.Show();
             _label = string.Empty;
+            _hints = [];
             _status = null;
         }
     }
@@ -166,7 +167,43 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     private string KeyPrefix(string key) =>
         $"[bold {TerminalTheme.Info}]{Markup.Escape(text.Text("Chat.Key." + key))}[/] ";
 
-    /// <summary>Redraws only owned input rows; resizing starts a fresh area without touching earlier scrollback.</summary>
+    /// <summary>Orders edit shortcuts from the full explanation to the single submit key.</summary>
+    private IReadOnlyList<string> EditHints(bool showHint, bool editingCommand)
+    {
+        object[] keys = [KeyPrefix("Enter"), KeyPrefix("Newline"), KeyPrefix("Arrows"), KeyPrefix("Escape")];
+        var shortHint = editingCommand ? Markup.Escape(text.Text("Command.EditKeys")) : text.Text("Chat.InputShortHint", keys);
+        var hintParts = shortHint.Split(" · ", StringSplitOptions.TrimEntries);
+        var hints = new List<string>();
+        if (showHint && !editingCommand) hints.Add(text.Text("Chat.MultilineHint", keys));
+        hints.Add(shortHint);
+        if (hintParts.Length > 2) hints.Add(hintParts[0] + " · " + hintParts[^1]);
+        hints.Add(hintParts[0]);
+        hints.Add(KeyPrefix("Enter").TrimEnd());
+        return hints;
+    }
+
+    /// <summary>Shares one row between left navigation, centered edit hints and right-aligned shell status.</summary>
+    private string ControlsLine(TerminalPromptBar bar, int width)
+    {
+        var hint = _hints.FirstOrDefault(candidate => TerminalText.Width(Markup.Remove(candidate)) <= width);
+        if (hint is null) return string.Empty;
+
+        var hintWidth = TerminalText.Width(Markup.Remove(hint));
+        var center = (width - hintWidth) / 2;
+        var navigation = NavigationHint(center - 2);
+        var navigationWidth = navigation is null ? 0 : TerminalText.Width(Markup.Remove(navigation));
+        var row = navigation + new string(' ', center - navigationWidth) + $"[{TerminalTheme.Muted}]{hint}[/]";
+        var rightWidth = width - center - hintWidth;
+        var right = hint == _hints[0] ? bar.ShellStatus(rightWidth - 2, console.Profile.Capabilities.Unicode) : null;
+        return right is null ? row : row + new string(' ', rightWidth - TerminalText.Width(Markup.Remove(right))) + right;
+    }
+
+    /// <summary>Positions standalone prompts while keeping an open turn contiguous with its input.</summary>
+    private IDisposable? Dock() => TerminalSession.For(console).TurnBorder is null
+        ? TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows())
+        : null;
+
+    /// <summary>Redraws only owned input rows and fits the same draft to the resized viewport.</summary>
     /// <param name="buffer">The editable draft and its caret.</param>
     /// <param name="error">An optional input error.</param>
     /// <param name="maximumCharacters">The draft's character limit.</param>
@@ -176,34 +213,39 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
         if (_paintedRows.Count > 0 && _paintedSize != size)
         {
-            console.WriteLine();
-            _paintedRows = [];
-            _dock?.Dispose();
-            _dock = TerminalPromptDock.PlaceTemporarily(console, reservedRows: ReservedRows());
+            EraseDraft();
         }
 
         var session = TerminalSession.For(console);
-        var width = Math.Max(1, size.Width - 1 - session.ChatIndent);
+        var indent = PromptIndent(session);
+        var width = Math.Max(1, size.Width - 1 - indent);
         if (_paintedRows.Count == 0)
         {
             var bar = new TerminalPromptBar(text, _status,
                 showBorders: size.Height >= 8, showStatus: size.Height >= 4, session: session);
-            var header = bar.Header(width).ToList();
-            if (NavigationHint(width) is { } navigation) header.Add(navigation);
-            _header = header;
-            _footer = bar.Footer(width, console.Profile.Capabilities.Unicode);
+            _header = bar.Header(width);
+            var controls = ControlsLine(bar, width);
+            _footer = controls.Length == 0 ? [] : [controls];
+            if (bar.GoalLine(width) is { } goal) _footer = [.. _footer, goal];
         }
 
         var lines = buffer.Text.Split('\n');
         var nearLimit = (long)buffer.Text.Length * 5 >= (long)maximumCharacters * 4;
-        var showStatus = size.Height > 1 && (lines.Length > 1 || nearLimit || error is not null);
-        var inputRows = Math.Min(lines.Length,
-            Math.Clamp(size.Height - _header.Count - _footer.Count - (showStatus ? 1 : 0) - 1, 1, 6));
+        var visibleRows = Math.Max(1, size.Height - 1);
+        var showStatus = visibleRows > 1 && (lines.Length > 1 || nearLimit || error is not null);
+        var bottom = session.TurnBorder?.Bottom(console);
+        var available = visibleRows - 1 - (showStatus ? 1 : 0);
+        var footerRows = Math.Min(_footer.Count, available);
+        available -= footerRows;
+        if (available == 0) bottom = null;
+        if (bottom is not null) available--;
+        var headerRows = Math.Min(_header.Count, available);
+        var inputRows = Math.Min(lines.Length, Math.Min(6, available - headerRows + 1));
         var current = buffer.Text.AsSpan(0, buffer.Cursor).Count('\n');
         var lineStart = buffer.Cursor == 0 ? 0 : buffer.Text.LastIndexOf('\n', buffer.Cursor - 1) + 1;
         var first = Math.Clamp(current - inputRows / 2, 0, Math.Max(0, lines.Length - inputRows));
         var rows = new List<string>(_header.Count + inputRows + _footer.Count + 1);
-        rows.AddRange(_header);
+        rows.AddRange(_header.Take(headerRows));
 
         for (var offset = 0; offset < inputRows; offset++)
         {
@@ -218,6 +260,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             rows.Add(width > prefixWidth ? markup : FormatLine(line, null, width));
         }
 
+        rows.AddRange(_footer.Take(footerRows));
         if (showStatus)
         {
             var status = error ?? (nearLimit
@@ -228,8 +271,10 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             rows.Add($"[{statusColor}]{Markup.Escape(Clip(status, width))}[/]");
         }
 
-        rows.AddRange(_footer);
-        UpdateRows(rows, new string(' ', session.ChatIndent));
+        var gutter = session.TurnBorder?.Gutter(indent, console.Profile.Capabilities.Unicode) ?? new string(' ', indent);
+        for (var index = 0; index < rows.Count; index++) rows[index] = gutter + rows[index];
+        if (bottom is not null) rows.Add(bottom);
+        UpdateRows(rows);
         _paintedRows = rows;
         _paintedSize = size;
     }
@@ -238,34 +283,40 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     private int ReservedRows()
     {
         var height = console.Profile.Height;
-        var bar = new TerminalPromptBar(text, _status, height >= 8, height >= 4,
-            TerminalSession.For(console));
-        var width = Math.Max(1, console.Profile.Width - 1 - TerminalSession.For(console).ChatIndent);
+        var session = TerminalSession.For(console);
+        var bar = new TerminalPromptBar(text, _status, height >= 8, height >= 4, session);
+        var width = Math.Max(1, console.Profile.Width - 1 - PromptIndent(session));
 
-        return bar.Header(width).Count + bar.Footer(width, console.Profile.Capabilities.Unicode).Count + 1 + (NavigationHint(width) is null ? 0 : 1);
+        return bar.Header(width).Count + 1
+            + (ControlsLine(bar, width).Length == 0 ? 0 : 1)
+            + (bar.GoalLine(width) is null ? 0 : 1);
     }
+
+    /// <summary>Keeps the caret and footer inside the available width, including at narrow sizes.</summary>
+    private int PromptIndent(TerminalSession session) =>
+        Math.Min(session.TurnBorder is null ? session.ChatIndent : 2, Math.Max(0, console.Profile.Width - 2));
 
     /// <summary>Shows the retained turn position and discovery keys only when the viewer is usable.</summary>
     private string? NavigationHint(int width)
     {
         var history = TerminalSession.For(console).History;
 
-        if (_isHomeRequest || history.Turns.Count == 0 || !FullscreenViewport.CanUse(console)) return null;
+        if (width <= 0 || _isHomeRequest || history.Turns.Count == 0 || !FullscreenViewport.CanUse(console)) return null;
 
         var index = history.SelectedIndex ?? history.Turns.Count - 1;
-        var label = text.Text("Terminal.TurnPosition", history.Turns[index].Number, history.Turns[^1].Number)
-            + " · " + text.Text("Terminal.NavigationKeys");
-
-        return $"[{TerminalTheme.Muted}]{Markup.Escape(TerminalText.Clip(label, width))}[/]";
+        var position = text.Text("Terminal.TurnPosition", history.Turns[index].Number, history.Turns[^1].Number);
+        var label = position + " · " + text.Text("Terminal.NavigationKeys");
+        if (TerminalText.Width(label) > width) label = position;
+        return TerminalText.Width(label) > width ? null : $"[{TerminalTheme.Muted}]{Markup.Escape(label)}[/]";
     }
 
     /// <summary>Replaces only changed rows at stable geometry and restores the cursor below the prompt.</summary>
-    private void UpdateRows(IReadOnlyList<string> rows, string indent)
+    private void UpdateRows(IReadOnlyList<string> rows)
     {
         if (_paintedRows.Count != rows.Count)
         {
             EraseDraft();
-            foreach (var row in rows) console.MarkupLine(indent + row);
+            foreach (var row in rows) console.MarkupLine(row);
             return;
         }
 
@@ -279,7 +330,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                 writer.CursorUp(distance);
                 writer.Write("\r");
             });
-            console.Markup(indent + rows[row]);
+            console.Markup(rows[row]);
             console.WriteAnsi(writer =>
             {
                 writer.EraseInLine(0);
@@ -292,36 +343,8 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
     /// <summary>Removes the editing viewport before printing the accepted text into normal terminal history.</summary>
     private void EraseDraft()
     {
-        var count = _paintedRows.Count;
-        if (count == 0) return;
+        TerminalPromptDock.EraseTransientRows(console, _paintedRows.Select(row => TerminalText.Width(Markup.Remove(row))));
         _paintedRows = [];
-        if (_paintedSize != (console.Profile.Width, console.Profile.Height))
-        {
-            console.WriteLine();
-
-            return;
-        }
-
-        console.WriteAnsi(writer =>
-        {
-            writer.CursorUp(count);
-            writer.Write("\r");
-
-            for (var row = 0; row < count; row++)
-            {
-                writer.EraseInLine(2);
-
-                if (row + 1 < count)
-                {
-                    writer.CursorDown(1);
-                }
-            }
-
-            if (count > 1)
-            {
-                writer.CursorUp(count - 1);
-            }
-        });
     }
 
     /// <summary>Clips a logical line around its caret without splitting Unicode characters or writing terminal controls.</summary>

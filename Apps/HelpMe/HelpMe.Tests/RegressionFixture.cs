@@ -62,7 +62,8 @@ internal sealed class RegressionFixture : IDisposable
             Path.Combine(_directory, "test.log"), Path.Combine(AppContext.BaseDirectory, "prompt"));
 
         Database = new SqliteDatabaseService(Paths, NullLogger<SqliteDatabaseService>.Instance,
-            new PromptInjectionProtectionService(), new SensitiveDataRedactor());
+            new PromptInjectionProtectionService(), new SensitiveDataRedactor(),
+            new SkillsAndMemoryStore(Paths, new SensitiveDataRedactor(), new LocalizationService()));
         Audit = new ActivityAuditService(Database, new SensitiveDataRedactor());
 
         Secrets = TestProxy.Create<IEnvironmentSecretService>((method, _) => method.Name switch
@@ -83,14 +84,15 @@ internal sealed class RegressionFixture : IDisposable
             Path.Combine(AppContext.BaseDirectory, "prompt")), NullLogger<YamlPromptCatalogService>.Instance);
 
     /// <summary>Constructs the actual provider service with local HTTP responses and deterministic runtime facts.</summary>
-    internal OpenAiService CreateOpenAi(HttpClient http, ILogger<OpenAiService>? logger = null, IDatabaseService? database = null,
+    internal OpenAiService CreateOpenAi(HttpClient http, ILogger<OpenAiService>? logger = null,
+        IProviderUsageStore? usage = null, IPricingStore? prices = null,
         string promptId = "query-system", ArtifactLimits? limits = null) => new(
         http, Secrets,
         TestProxy.Create<IPromptCatalogService>((_, args) => Task.FromResult(new PromptDefinition(
             args[0] is "chat-display-intent" ? "chat-display-intent" : promptId, 1, "Synthetic regression prompt", [],
             new Dictionary<string, string> { ["en"] = "Answer the user's question." }, new Dictionary<string, string>()))),
         TestProxy.Create<IRuntimeContextService>((_, _) => new RuntimeContext("test", "PowerShell 7 (pwsh)", "PowerShell 7", true, "~")),
-        database ?? Database, new AiCostCalculator(), Audit, new SensitiveDataRedactor(), new PromptInjectionProtectionService(),
+        prices ?? Database, usage ?? Database, new AiCostCalculator(), Audit, new SensitiveDataRedactor(), new PromptInjectionProtectionService(),
         logger ?? NullLogger<OpenAiService>.Instance, limits);
 
     /// <summary>Executes fixture-only SQL with bound values and returns its scalar result.</summary>
@@ -128,7 +130,8 @@ internal sealed class RegressionFixture : IDisposable
         string text,
         IReadOnlyList<SuggestedCommand> commands,
         long inputTokens = 20,
-        string model = "gpt-5.6-terra") =>
+        string model = "gpt-5.6-terra",
+        bool includeGuideTopics = false) =>
         JsonSerializer.Serialize(new
         {
             id = "synthetic-response",
@@ -144,17 +147,25 @@ internal sealed class RegressionFixture : IDisposable
                         new
                         {
                             type = "output_text",
-                            text = JsonSerializer.Serialize(new
-                            {
-                                answer_markdown = text,
-                                commands = commands.Select(command => new { label = command.Label, command = command.Command })
-                            })
+                            text = JsonSerializer.Serialize(ChatResponseFields(text, commands, includeGuideTopics))
                         }
                     }
                 }
             },
             usage = new { input_tokens = inputTokens, output_tokens = 1, total_tokens = inputTokens + 1 }
         });
+
+    /// <summary>Includes the guide field when exercising the current chat response contract.</summary>
+    private static Dictionary<string, object> ChatResponseFields(string text, IReadOnlyList<SuggestedCommand> commands, bool includeGuideTopics)
+    {
+        var fields = new Dictionary<string, object>
+        {
+            ["answer_markdown"] = text,
+            ["commands"] = commands.Select(command => new { label = command.Label, command = command.Command })
+        };
+        if (includeGuideTopics) fields["guide_topics"] = Array.Empty<string>();
+        return fields;
+    }
 
     /// <summary>Identifies the display classifier by its structured response properties in an outgoing provider payload.</summary>
     internal static bool IsDisplayIntentRequest(string body)

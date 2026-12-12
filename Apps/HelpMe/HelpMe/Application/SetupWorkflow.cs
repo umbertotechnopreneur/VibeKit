@@ -24,7 +24,7 @@ namespace HelpMe.Application;
 
 /// <summary>Coordinates settings forms, explicit credential updates, and setup activity records.</summary>
 public sealed class SetupWorkflow(
-    ISettingsService settings,
+    SetupSettingsService settings,
     IEnvironmentSecretService secrets,
     IAiConversationWorkflow conversationWorkflow,
     ApplicationActivityRecorder activity,
@@ -38,14 +38,6 @@ public sealed class SetupWorkflow(
 {
 
     #region Methods
-
-    /// <summary>Opens the shared settings screen with appearance selected.</summary>
-    public Task<int> RunThemeAsync(AppSettings current, CancellationToken cancellationToken) =>
-        RunAsync(current, cancellationToken, SettingsSection.Theme);
-
-    /// <summary>Opens the shared settings screen with AI preferences selected.</summary>
-    public Task<int> RunAiSettingsAsync(AppSettings current, CancellationToken cancellationToken) =>
-        RunAsync(current, cancellationToken, SettingsSection.Ai);
 
     /// <summary>Collects all settings from the requested section, saves the submitted draft, and optionally tests OpenAI.</summary>
     public async Task<int> RunAsync(
@@ -69,10 +61,9 @@ public sealed class SetupWorkflow(
                 secrets.IsConfigured(current.AdminKeyVariable))
             {
                 InitialSection = initialSection,
-                Costs = pricing is null ? null : await pricing.GetOverviewAsync(cancellationToken).ConfigureAwait(false),
+                LoadCosts = pricing is null ? null : () => pricing.GetOverviewAsync(cancellationToken).GetAwaiter().GetResult(),
                 OpenMemories = () => OpenMemories(cancellationToken),
-                SavedMemories = memories is null ? [] : await memories.ListAsync(cancellationToken).ConfigureAwait(false),
-                RefreshSavedMemories = memories is null ? null
+                LoadSavedMemories = memories is null ? null
                     : () => memories.ListAsync(cancellationToken).GetAwaiter().GetResult(),
                 FeatureOverview = featureOverview is null ? null : await featureOverview.ReadAsync(cancellationToken).ConfigureAwait(false),
                 ContextBudgetOverridden = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HELPME_CONTEXT_TOKENS")),
@@ -91,8 +82,8 @@ public sealed class SetupWorkflow(
             }
 
             var selectedTheme = themes?.Resolve(submission.Settings.Theme);
-            var secretGuidance = new List<string>();
-            await SaveSubmissionAsync(submission, secretGuidance, cancellationToken).ConfigureAwait(false);
+            var result = await settings.SaveAsync(submission.Settings, cancellationToken, submission.Features,
+                submission.ApiKey, submission.AdminKey).ConfigureAwait(false);
             shell.ApplyNerdFontPreference(submission.Settings.UseNerdFontIcons);
 
             if (selectedTheme is not null)
@@ -105,15 +96,23 @@ public sealed class SetupWorkflow(
                 text.SetLanguage(submission.Settings.Language);
             }
 
-            shell.RenderSuccess(text.Text("Setup.Saved"));
-            foreach (var guidance in secretGuidance)
+            foreach (var guidance in result.CredentialGuidance)
             {
                 shell.RenderMuted(guidance);
+            }
+            var credentialsSaved = result.FailedCredentials.Count == 0;
+            if (credentialsSaved)
+            {
+                shell.RenderSuccess(text.Text("Setup.Saved"));
+            }
+            else
+            {
+                shell.RenderWarning(text.Text("Settings.CredentialsNotSaved", string.Join(", ", result.FailedCredentials)));
             }
 
             await activity.TryRecordAsync(
                 "setup",
-                "completed",
+                credentialsSaved ? "completed" : "credential_save_failed",
                 null,
                 new
                 {
@@ -127,6 +126,11 @@ public sealed class SetupWorkflow(
                     submission.Settings.MaxContextPercent,
                     FeaturePreferencesChanged = submission.Features is not null
                 }).ConfigureAwait(false);
+
+            if (!credentialsSaved)
+            {
+                return 1;
+            }
 
             if (submission.TestConnection)
             {
@@ -148,54 +152,6 @@ public sealed class SetupWorkflow(
     #endregion
 
     #region Implementation
-
-    /// <summary>Persists feature consent before other settings and reports any later partial-save failure.</summary>
-    private async Task SaveSubmissionAsync(SetupSubmission submission, List<string> secretGuidance, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var featuresSaved = false;
-        try
-        {
-            if (submission.Features is not null)
-            {
-                var features = featureOverview ?? throw new InvalidOperationException("Feature settings must be configured.");
-                var originalLanguage = text.Language;
-                try
-                {
-                    // Admission must budget the translated instructions that the saved language will actually use.
-                    text.SetLanguage(submission.Settings.Language);
-                    await features.SaveAsync(submission.Features, cancellationToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    text.SetLanguage(originalLanguage);
-                }
-
-                featuresSaved = true;
-            }
-
-            if (submission.ApiKey is not null)
-            {
-                secretGuidance.Add(secrets.StoreForCurrentUser(submission.Settings.ApiKeyVariable, submission.ApiKey).Guidance);
-            }
-
-            if (submission.AdminKey is not null)
-            {
-                secretGuidance.Add(secrets.StoreForCurrentUser(submission.Settings.AdminKeyVariable, submission.AdminKey).Guidance);
-            }
-
-            await settings.SaveAsync(submission.Settings, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (featuresSaved)
-            {
-                shell.RenderWarning(text.Text("Settings.FeaturesPartiallySaved"));
-            }
-
-            throw;
-        }
-    }
 
     /// <summary>Handles the memory navigation event while the passive settings draft remains open.</summary>
     private void OpenMemories(CancellationToken cancellationToken)

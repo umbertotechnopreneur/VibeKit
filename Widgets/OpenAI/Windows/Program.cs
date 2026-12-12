@@ -15,7 +15,7 @@ public static class Program
         Diagnostics.UseRecorder((kind, bytes) =>
         {
             LogEventLevel level = kind.EndsWith(".failed", StringComparison.Ordinal) ||
-                kind.EndsWith(".failure", StringComparison.Ordinal) || kind == "ui.unhandled"
+                kind.EndsWith(".failure", StringComparison.Ordinal) || kind is "ui.unhandled" or "ui.crash" or "guard.memory-limit"
                 ? LogEventLevel.Warning : LogEventLevel.Information;
             logger.Write(level, "Event {Kind} Bytes={Bytes}", kind, bytes);
         }, VibeWareDiagnostics.GetLogDirectory(AppId));
@@ -47,7 +47,7 @@ public static class Program
         catch (Exception ex)
         {
             Diagnostics.Record("startup.failed", ex.GetType().Name + ": " + ex.Message);
-            WindowsMemoryGuard.ShowNotice("OpenAI Usage could not start with memory protection.\nDetails are in the local diagnostic logs.");
+            WindowsMemoryGuard.ShowStartupFailure();
             return 1;
         }
     }

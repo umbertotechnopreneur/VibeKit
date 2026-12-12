@@ -5,4 +5,8 @@
     <Nullable>enable</Nullable>
     <RuntimeIdentifiers>win-x64;win-arm64;linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Shared/WindowsShutdownNotice.cs" Link="WindowsShutdownNotice.cs" />
+    <InternalsVisibleTo Include="OpenAIUsage.Tests" />
+  </ItemGroup>
 </Project>

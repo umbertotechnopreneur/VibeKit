@@ -4,10 +4,10 @@
 
 # Widget packaging
 
-## Virtual machines, test runs, and bulk reads
+## Virtual machines, verification, and bulk reads
 
 - Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
-- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Follow the [VibeKit verification rules](../AGENTS.md#virtual-machines-verification-and-bulk-reads). Run checks and tests only when Umberto explicitly requests them. Only compare installed files with build output if he specifically asks for that comparison.
 - Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
 
 - Build distributions from the current widget source.

@@ -24,6 +24,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../Shared/ProcessMemoryWatchdog.cs" Link="ProcessMemoryWatchdog.cs" />
+    <Compile Include="../../../Shared/WindowsShutdownNotice.cs" Link="WindowsShutdownNotice.cs" />
     <ProjectReference Include="../../Shared/Windows/Nostalgia.WinUI.csproj" />
     <ProjectReference Include="../../WaterRipple/WaterRipple.csproj" />
     <ProjectReference Include="../../Vignette/Windows/Vignette.csproj" />

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using VibeWare.MemoryProtection;
 
 namespace OpenAIUsage;
 
@@ -11,6 +12,8 @@ namespace OpenAIUsage;
 public static class WindowsMemoryGuard
 {
     public const ulong LimitBytes = 1_000_000_000;
+    private const string AppName = "OpenAI Usage";
+    private const int StowedException = unchecked((int)0xC000027B);
     private const uint KillOnClose = 0x2000;
     private const int ExtendedLimits = 9;
     public static bool IsOverLimit(ulong bytes) => bytes > LimitBytes;
@@ -74,21 +77,36 @@ public static class WindowsMemoryGuard
                 if (!IsOverLimit(peak)) continue;
                 Diagnostics.RecordMemoryLimit((long)peak, JobMemorySnapshot.Capture(job, pid));
                 if (!TerminateJobObject(job, 137)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                ShowNotice("OpenAI Usage exceeded its 1 GB memory limit.\nThe widget and its child processes have been stopped.\nDetails are in the local diagnostic logs.");
+                ShowNotice(WindowsShutdownNotice.MemoryLimit(AppName, (long)LimitBytes));
                 return 137;
             }
-            return 0; // Closing the job also terminates leftover children from this widget only.
+            // Release any remaining children before waiting for the user to dismiss a notice.
+            job.Dispose();
+            if (parent.ExitCode == StowedException)
+            {
+                Diagnostics.Record("ui.crash", "The widget exited with a Windows Runtime exception.");
+                ShowNotice(WindowsShutdownNotice.Italian
+                    ? "OpenAI Usage si è chiusa per un errore di Windows Runtime."
+                    : "A Windows Runtime error caused OpenAI Usage to close.");
+            }
+            return 0;
         }
         catch (Exception ex)
         {
             Diagnostics.Record("guard.failure", ex.GetType().Name + ": " + ex.Message);
-            if (protectedParent) ShowNotice("Memory protection stopped working.\nOpenAI Usage and its child processes have been closed.\nSee the local diagnostic logs.");
+            if (protectedParent) ShowNotice(WindowsShutdownNotice.Italian
+                ? "La protezione della memoria ha smesso di funzionare. Per sicurezza, OpenAI Usage è stata chiusa."
+                : "Memory protection stopped working. OpenAI Usage was closed as a precaution.");
             // The guarded job's handle closes during unwinding, stopping its members on failure.
             return 1;
         }
     }
 
-    public static void ShowNotice(string message) => MessageBox(IntPtr.Zero, message, "OpenAI Usage", 0x30 | 0x10000);
+    public static void ShowStartupFailure() => ShowNotice(WindowsShutdownNotice.Italian
+        ? "Impossibile avviare OpenAI Usage. Trovi i dettagli nei log locali."
+        : "OpenAI Usage could not start. See the local diagnostic logs for details.");
+
+    private static void ShowNotice(string reason) => WindowsShutdownNotice.Show(AppName, reason);
     [StructLayout(LayoutKind.Sequential)] private struct BasicLimits { public long ProcessTime, JobTime; public uint Flags; public UIntPtr MinWorkingSet, MaxWorkingSet; public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass, SchedulingClass; }
     [StructLayout(LayoutKind.Sequential)] private struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
     [StructLayout(LayoutKind.Sequential)] private struct JobLimits { public BasicLimits Basic; public IoCounters Io; public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed; }
@@ -99,5 +117,4 @@ public static class WindowsMemoryGuard
     [DllImport("kernel32.dll", SetLastError=true)] private static extern bool TerminateJobObject(SafeFileHandle job, uint code);
     [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint pid);
     [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int MessageBox(IntPtr window, string message, string title, uint type);
 }

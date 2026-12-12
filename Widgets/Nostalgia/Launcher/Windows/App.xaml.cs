@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Tools.Widgets;
+using VibeWare.MemoryProtection;
 
 namespace VibeWare.Nostalgia;
 
@@ -25,6 +26,9 @@ public sealed partial class App : Application
     [STAThread]
     private static void Main(string[] args)
     {
+        // The notice must not acquire the launcher mutex, restore effects or start WinUI.
+        if (MemoryLimitNotice.TryShow(args)) return;
+
         if (args.Contains(WindowsSignIn.RemoveArgument))
         {
             SignIn.Remove();
@@ -47,13 +51,16 @@ public sealed partial class App : Application
         using var logger = VibeWareDiagnostics.CreateLogger("Nostalgia");
         Serilog.Log.Logger = logger;
         DispatcherQueue? dispatcher = null;
-        // Preserve the combined memory budget of the two capture studios.
-        using var watchdog = new VibeWare.MemoryProtection.ProcessMemoryWatchdog(
-            "Nostalgia", VibeWareDiagnostics.GetLogDirectory("Nostalgia"), 2_000_000_000,
-            () => Volatile.Read(ref dispatcher)?.TryEnqueue(() =>
+        using var watchdog = new ProcessMemoryWatchdog(
+            "Nostalgia", VibeWareDiagnostics.GetLogDirectory("Nostalgia"), MemoryLimitNotice.LimitBytes,
+            () =>
             {
-                if ((Current as App)?.window is { } launcher) _ = launcher.QuitAsync();
-            }), showWindowsNotice: true);
+                MemoryLimitNotice.Start();
+                Volatile.Read(ref dispatcher)?.TryEnqueue(() =>
+                {
+                    if ((Current as App)?.window is { } launcher) _ = launcher.QuitAsync();
+                });
+            });
         try
         {
             SetCurrentProcessExplicitAppUserModelID("biz.umbertogiacobbi.Nostalgia");

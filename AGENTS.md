@@ -4,10 +4,12 @@
 
 # VibeKit agent guidance
 
-## Virtual machines, test runs, and bulk reads
+## Virtual machines, verification, and bulk reads
 
 - Before starting, opening, connecting to, or using any virtual machine on Umberto Giacobbi's computer, tell him which VM and why, ask for permission, and wait for his explicit approval. This includes Windows Sandbox.
-- Tell Umberto before starting any test or test suite, including tests triggered by scripts or CI. Say what will run and where. Follow any additional approval requirements in this repository.
+- Across VibeKit, run checks, tests, smoke tests, benchmarks and other validation only when Umberto explicitly requests them. Limit them to the requested scope. Editing, building, packaging, installing, committing or pushing does not authorize extra checks. Do not routinely ask whether to run them.
+- Before running requested tests, tell Umberto what will run and where, including tests triggered by scripts or CI. Leave required branch protections in place. If delivery requires unrequested checks, explain the requirement and wait for his decision.
+- For installations, report the installer result. Only compare installed files with build output, including file lists, sizes or hashes, when Umberto explicitly requests that comparison.
 - Tell Umberto before reading ten or more files in a task. Count files across all reads and batches. If the scope grows during the task, notify him before reading the tenth file.
 
 - Keep each application self-contained. Read its own `AGENTS.md` before changing it; project guidance may add more specific requirements.
@@ -18,7 +20,7 @@
 - Keep repository content in English and use the owner's preferred language in conversation. Follow applicable project licensing and attribution.
 - macOS is not a supported platform for VibeKit applications: the owner has no Mac for development or testing. Do not add macOS build, test, release, or support claims; welcome contributors who want to maintain that platform.
 - Build native applications using appropriate platform UI and integrations. Write maintainable, efficient code that respects memory, CPU, GPU, energy, and storage.
-- Measure performance and investigate bottlenecks with checks suited to the project and hardware. Where warranted, use resource limits and proactive safeguards, including temporary suspension and recovery after sustained stability; keep thresholds and monitoring proportionate to the task.
+- When asked to measure performance or investigate bottlenecks, choose checks suited to the project and hardware. Where warranted, use resource limits and proactive safeguards, including temporary suspension and recovery after sustained stability. Keep thresholds and monitoring proportionate to the task.
 - Give users control of automatic behavior. Respect manual and emergency stops, explain protective actions, and provide useful status or notifications. Never automatically resume after an error when recovery cannot be established as safe.
 - Imported projects retain their existing histories and instructions. Their original CI workflows are reference material until explicitly adapted to the monorepo.
 

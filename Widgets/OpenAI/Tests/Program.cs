@@ -1,6 +1,7 @@
 using OpenAIUsage;
 using System.Globalization;
 using System.Text.Json;
+using VibeWare.MemoryProtection;
 
 int passed = 0;
 void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); Console.WriteLine("PASS: " + name); passed++; }
@@ -8,6 +9,31 @@ void Near(double? actual, double expected, string name) => Check(actual.HasValue
 Check(!WindowsMemoryGuard.IsOverLimit(999_999_999) && !WindowsMemoryGuard.IsOverLimit(1_000_000_000), "Memory guard accepts up to exactly one decimal GB");
 Check(WindowsMemoryGuard.IsOverLimit(1_000_000_001), "Memory guard trips above one decimal GB");
 Check(WindowsMemoryGuard.Run(["--memory-guard", "invalid"]) == 2, "Invalid watchdog invocation cannot target another process");
+var originalUiCulture = CultureInfo.CurrentUICulture;
+try
+{
+    foreach (var (language, restart, apology) in new[]
+    {
+        ("it-IT", "Riavvia", "Ci scusiamo per l’inconveniente."),
+        ("en-US", "Please restart", "We apologize for the inconvenience.")
+    })
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        foreach (var (app, limit, expected) in new[]
+        {
+            ("OpenAI Usage", (long)WindowsMemoryGuard.LimitBytes, "1 GB"),
+            ("Nostalgia", 2_000_000_000L, "2 GB")
+        })
+        {
+            var reason = WindowsShutdownNotice.MemoryLimit(app, limit);
+            var message = WindowsShutdownNotice.Message(app, reason);
+            Check(reason.Contains(expected) && message.StartsWith(reason) &&
+                  message.Contains($"{restart} {app}") && message.EndsWith(apology),
+                $"{app} memory notice explains the limit, restart and apology in {language}");
+        }
+    }
+}
+finally { CultureInfo.CurrentUICulture = originalUiCulture; }
 Check(CodexExecutable.Resolve("/explicit/custom/codex") == "/explicit/custom/codex", "Explicit Codex path is preserved");
 Check(Analytics.Compact(1000) == "1 K", "Token kilo uses decimal thousands");
 Check(Analytics.Compact(1_000_000) == "1 M", "Token mega suffix");

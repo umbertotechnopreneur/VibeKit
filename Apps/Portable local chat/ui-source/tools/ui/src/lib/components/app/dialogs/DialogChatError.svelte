@@ -1,0 +1,95 @@
+<script lang="ts">
+	import { AlertTriangle, TimerOff } from '@lucide/svelte';
+	import * as AlertDialog from '$lib/components/ui/alert-dialog';
+	import { ErrorDialogType } from '$lib/enums';
+
+	interface Props {
+		open: boolean;
+		type: ErrorDialogType;
+		message: string;
+		contextInfo?: { n_prompt_tokens: number; n_ctx: number };
+		onOpenChange?: (open: boolean) => void;
+	}
+
+	let { contextInfo, message, onOpenChange, open = $bindable(), type }: Props = $props();
+
+	const isTimeout = $derived(type === ErrorDialogType.TIMEOUT);
+	const isContextOverflow = $derived(
+		!isTimeout &&
+			((!!contextInfo?.n_ctx && contextInfo.n_prompt_tokens > contextInfo.n_ctx) ||
+				/\b(?:exceeds|exceeded|too (?:long|large))\b.*\bcontext\b|\bcontext\b.*\b(?:exceeds|exceeded|too (?:long|large)|full|overflow)\b/i.test(message))
+	);
+	const title = $derived(isTimeout ? 'TCP Timeout' : isContextOverflow ? 'Conversation is too large' : 'Server Error');
+	const description = $derived(
+		isTimeout
+			? 'The request did not receive a response from the server before timing out.'
+			: isContextOverflow
+				? 'The messages and images in this request exceed the space available to the model.'
+			: 'The server responded with an error message. Review the details below.'
+	);
+	const iconClass = $derived(isTimeout ? 'text-destructive' : 'text-amber-500');
+	const badgeClass = $derived(
+		isTimeout
+			? 'border-destructive/40 bg-destructive/10 text-destructive'
+			: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+	);
+
+	function handleOpenChange(newOpen: boolean) {
+		open = newOpen;
+		onOpenChange?.(newOpen);
+	}
+</script>
+
+<AlertDialog.Root onOpenChange={handleOpenChange} {open}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title class="flex items-center gap-2">
+				{#if isTimeout}
+					<TimerOff class={`h-5 w-5 ${iconClass}`} />
+				{:else}
+					<AlertTriangle class={`h-5 w-5 ${iconClass}`} />
+				{/if}
+
+				{title}
+			</AlertDialog.Title>
+
+			<AlertDialog.Description>
+				{description}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+
+		{#if isContextOverflow}
+			<div class="space-y-2 text-sm">
+				<p>Start a new chat and attach the image again.</p>
+				<p>To keep more conversation history, open LLM.cmd and increase Context tokens under Engine settings. For example, try 16,384 tokens if the computer has enough memory. Restart the server to apply the setting.</p>
+				<p class="text-muted-foreground">Closing this message leaves the existing conversation available.</p>
+			</div>
+		{/if}
+
+		<div class={`rounded-lg border px-4 py-3 text-sm ${badgeClass}`}>
+			<p class="font-medium">{message}</p>
+
+			{#if contextInfo}
+				<div class="mt-2 space-y-1 text-xs opacity-80">
+					<p>
+						<span class="font-medium">Prompt tokens:</span>
+
+						{contextInfo.n_prompt_tokens.toLocaleString()}
+					</p>
+
+					{#if contextInfo.n_ctx}
+						<p>
+							<span class="font-medium">Context size:</span>
+
+							{contextInfo.n_ctx.toLocaleString()}
+						</p>
+					{/if}
+				</div>
+			{/if}
+		</div>
+
+		<AlertDialog.Footer>
+			<AlertDialog.Action onclick={() => handleOpenChange(false)}>Close</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

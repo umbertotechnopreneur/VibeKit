@@ -1,0 +1,56 @@
+Third-party notices
+
+llama.cpp: MIT license, see llama.cpp-LICENSE.txt.
+https://github.com/ggml-org/llama.cpp/tree/b11669
+
+LLVM OpenMP: original LICENSE-LLVM-OpenMP is preserved in runtime/.
+
+NVIDIA CUDA 12.4 runtime libraries: distributed by the official llama.cpp release.
+NVIDIA CUDA Toolkit End User License Agreement:
+https://docs.nvidia.com/cuda/archive/12.4.0/eula/index.html
+
+Microsoft Visual C++ runtime: app-local redistributable files from Microsoft Visual Studio.
+Official app-local deployment documentation:
+https://learn.microsoft.com/en-us/cpp/windows/walkthrough-deploying-a-visual-cpp-application-to-an-application-local-folder
+These third-party components retain their respective original licenses.
+
+Optional image background repair
+
+LaMa inpainting model (big-lama), Apache License 2.0
+Copyright [2021] Samsung Research
+The license and copyright notice are in LaMa-LICENSE.txt.
+Original project and license
+https://github.com/advimman/lama/tree/786f5936b27fb3dacd2b1ad799e4de968ea697e7
+ONNX conversion by Carve
+https://github.com/Carve-Photos/lama
+https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444
+Setup saves the unmodified lama_fp32.onnx file as repair/lama.onnx.
+
+ONNX Runtime Web 1.24.3, MIT License
+Copyright (c) Microsoft Corporation
+The license is in onnxruntime-web-LICENSE.txt. Microsoft's upstream notices for
+the runtime are in onnxruntime-web-ThirdPartyNotices.txt.
+https://github.com/microsoft/onnxruntime/tree/v1.24.3
+https://www.npmjs.com/package/onnxruntime-web/v/1.24.3
+Setup uses ort.wasm.bundle.min.mjs (saved as repair/ort.js) and
+repair/ort-wasm-simd-threaded.wasm from that package.
+
+Optional local OCR
+
+PaddleOCR, PP-OCRv5 mobile detector and Latin mobile recognizer
+Copyright PaddlePaddle Authors. Apache License, Version 2.0.
+https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE
+https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/tree/e6f4fa85f00e168c862bc462aebca69eef9b3d3d
+https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/tree/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f
+The models are stored as det.onnx and rec.onnx. The recognition dictionary
+is converted from inference.yml to JSON and includes a space for CTC decoding.
+The same ONNX Runtime Web notices above apply to the OCR runtime files.
+The Apache 2.0 license text is included in LaMa-LICENSE.txt.
+
+Optional creative editing
+
+stable-diffusion.cpp, MIT, runtime/creative/LICENSE-sd.txt
+FLUX.2 Klein 4B and VAE, Apache 2.0, runtime/creative/models/LICENSE-Klein.txt
+Qwen3 4B encoder, Apache 2.0, runtime/creative/models/LICENSE-Qwen3.txt
+These notices accompany the optional installation. CUDA runtime terms
+https://docs.nvidia.com/cuda/eula/index.html

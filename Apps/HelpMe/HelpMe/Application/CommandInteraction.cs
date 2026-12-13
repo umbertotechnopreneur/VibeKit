@@ -6,7 +6,23 @@ using HelpMe.Models;
 namespace HelpMe.Application;
 
 /// <summary>Identifies the action selected for the currently displayed command review.</summary>
-public enum CommandReviewAction { Cancel, Execute, Edit, Explain, Terminal }
+public enum CommandReviewAction { Cancel, Execute, Edit, Explain, Terminal, RequestManual, InsertDraft, Back }
+
+/// <summary>Describes the decisions available for a reviewed command in interactive chat.</summary>
+public sealed record ChatCommandReview(bool AutomaticBlocked, bool CanInsertDraft, bool ConfirmOnce, CommandPage? Page);
+
+/// <summary>Identifies the displayed suggestion without granting approval to any other item.</summary>
+public sealed record CommandPage(string Label, int Index, int Count);
+
+/// <summary>Limits one-shot confirmation and draft insertion to a single chat command.</summary>
+public sealed record ChatCommandRequest(Action<string>? StageDraft, bool ConfirmOnce = false, CommandPage? Page = null)
+{
+    public bool ReturnToPicker { get; internal set; }
+    public CommandFailureAction Recovery { get; internal set; } = CommandFailureAction.Analyze;
+}
+
+/// <summary>Describes the local choice after a failed command. Retries still need fresh authorization.</summary>
+public enum CommandFailureAction { Analyze, Dismiss, Retry, Edit, Draft }
 
 /// <summary>Returns a decision made by an interactive client for the current review.</summary>
 public readonly record struct CommandReviewDecision(CommandReviewAction Action, string? EditedCommand = null)
@@ -16,7 +32,7 @@ public readonly record struct CommandReviewDecision(CommandReviewAction Action, 
 }
 
 /// <summary>Describes why command interaction could not continue.</summary>
-public enum CommandInteractionNotice { Cancelled, DirectBlocked, DirectReviewRequired, SummaryUnavailable }
+public enum CommandInteractionNotice { Cancelled, DirectBlocked, DirectReviewRequired, SummaryUnavailable, InvalidInput }
 
 /// <summary>Provides presentation and input for command review without granting execution authority.</summary>
 public interface ICommandInteraction
@@ -28,7 +44,8 @@ public interface ICommandInteraction
     void RenderPreview(string command, CommandRiskAssessment assessment);
 
     /// <summary>Obtains a decision for the current review using confirmation or the cancellable direct countdown.</summary>
-    Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null);
+    Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken,
+        int? editLimit = null, ChatCommandReview? chat = null);
 
     /// <summary>Presents the explanation and returns whether the user chose to resume review.</summary>
     Task<bool> ShowExplanationAsync(CommandRiskAssessment assessment, CancellationToken cancellationToken);
@@ -44,6 +61,9 @@ public interface ICommandInteraction
 
     /// <summary>Closes presentation for the current interaction. Repeated calls have no effect.</summary>
     void EndInteraction();
+
+    /// <summary>Offers local actions for a failed command before submitting its evidence for analysis.</summary>
+    CommandFailureAction ReviewFailure(CommandExecutionResult result, bool canStage, CancellationToken cancellationToken);
 
     /// <summary>Presents the bounded local command result.</summary>
     void RenderExecutionResult(CommandExecutionResult result);

@@ -338,6 +338,10 @@ internal sealed class TerminalInputReader
                 {
                     _literalPaste = false;
 
+                    // Windows Terminal can mix literal pasted text with a Win32 Enter down/up pair.
+                    // Decode only that exact pair inside the paste, never a standalone key or shortcut.
+                    if (_win32Encoding && !tooLong)
+                        text.Replace("\u001b[13;28;13;1;0;1_\u001b[13;28;13;0;0;1_", "\n");
                     return tooLong
                         ? new TerminalInputEvent(PasteTooLong: true)
                         : new TerminalInputEvent(Paste: text.ToString());

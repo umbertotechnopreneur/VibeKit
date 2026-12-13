@@ -142,9 +142,9 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.DoesNotContain("event:command_output", fixture.Audit.Calls);
     }
 
-    /// <summary>Keeps the dialog open during execution, then restores both local streams to chat before the next prompt.</summary>
+    /// <summary>Keeps the inline command open through local rendering and releases it before returning.</summary>
     [Fact]
-    public async Task RunAsync_ExecutesInExistingPopup_ClosesBeforeRenderingLocalOutput()
+    public async Task RunAsync_RendersLocalOutput_ThenClosesInlineCommand()
     {
         const string command = "Read-ExampleInput";
         var result = new CommandExecutionResult(command, 0, "reply received", "diagnostic", false, false, 25)
@@ -152,13 +152,14 @@ public sealed class AuthorizedCommandWorkflowTests
             OutputWasStreamed = true
         };
         var fixture = new WorkflowFixture(true, result);
-        fixture.CommandView.IsPopupOpen = true;
+        fixture.CommandView.IsInlineOpen = true;
         fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.Execute) { LiveInput = true });
 
-        Assert.Null(await fixture.Workflow.RunAsync("popup-input", command, AppSettings.Default, default));
+        Assert.Null(await fixture.Workflow.RunAsync("inline-input", command, AppSettings.Default, default));
 
-        Assert.True(fixture.CommandView.PopupOpenAtExecution);
-        Assert.False(fixture.CommandView.PopupOpenAtResult);
+        Assert.True(fixture.CommandView.InlineOpenAtExecution);
+        Assert.True(fixture.CommandView.InlineOpenAtResult);
+        Assert.False(fixture.CommandView.IsInlineOpen);
         var rendered = Assert.IsType<CommandExecutionResult>(fixture.CommandView.RenderedResult);
         Assert.False(rendered.OutputWasStreamed);
         Assert.Equal(result.StandardOutput, rendered.StandardOutput);
@@ -329,6 +330,59 @@ public sealed class AuthorizedCommandWorkflowTests
         Assert.Equal(1, fixture.Execution.CallCount);
     }
 
+    /// <summary>Rejects execution returned straight from the automatic block without a separate manual review.</summary>
+    [Fact]
+    public async Task BlockedChat_NeverUsesAutomaticApproval()
+    {
+        var fixture = new WorkflowFixture(true);
+        fixture.RiskAssessment.AssessCommand = _ => new(95, CommandRiskLevel.Critical, "Review", true, null);
+        var result = await fixture.Workflow.RunAsync("blocked", "Get-Date", AppSettings.Default, default,
+            CommandExecutionMode.Direct, new ChatCommandRequest(null));
+        Assert.Null(result);
+        Assert.Equal(0, fixture.Execution.CallCount);
+    }
+
+    /// <summary>Only a second explicit decision in Confirm mode may approve the reviewed text.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlockedChat_ManualAppliesToOneCommand(bool confirm)
+    {
+        var fixture = new WorkflowFixture(false);
+        fixture.RiskAssessment.AssessCommand = _ => new(95, CommandRiskLevel.Critical, "Review", true, null);
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.RequestManual));
+        fixture.CommandView.Decisions.Enqueue(new(confirm ? CommandReviewAction.Execute : CommandReviewAction.Cancel));
+        await fixture.Workflow.RunAsync("manual", "Get-Date", AppSettings.Default, default,
+            CommandExecutionMode.Direct, new ChatCommandRequest(null));
+        Assert.Equal([CommandExecutionMode.Direct, CommandExecutionMode.Confirm], fixture.CommandView.AuthorizationModes);
+        Assert.Equal(confirm ? 1 : 0, fixture.Execution.CallCount);
+        Assert.Single(fixture.RiskAssessment.Commands);
+    }
+
+    /// <summary>A draft is handed to the chat without running it or using the clipboard.</summary>
+    [Fact]
+    public async Task BlockedChat_StageDraftPreservesText()
+    {
+        var fixture = new WorkflowFixture(false);
+        string? draft = null;
+        fixture.CommandView.Decisions.Enqueue(new(CommandReviewAction.InsertDraft));
+        await fixture.Workflow.RunAsync("draft", "Get-Date", AppSettings.Default, default,
+            CommandExecutionMode.Direct, new ChatCommandRequest(value => draft = value));
+        Assert.Equal("Get-Date", draft);
+        Assert.Equal(0, fixture.Execution.CallCount);
+    }
+
+    /// <summary>Do not pass terminal records into review, persistence or a child shell.</summary>
+    [Fact]
+    public async Task ControlRecord_StopsBeforeAssessment()
+    {
+        var fixture = new WorkflowFixture(true);
+        var result = await fixture.Workflow.RunAsync("paste", "Get-Date\u001b[13;28;13;1;0;1_", AppSettings.Default, default);
+        Assert.Null(result);
+        Assert.Empty(fixture.RiskAssessment.Commands);
+        Assert.Equal(0, fixture.Execution.CallCount);
+    }
+
     /// <summary>A direct countdown for the first command cannot approve a higher-risk revision.</summary>
     [Fact]
     public async Task RunAsync_DirectRevisionBlocked_NeverRunsEitherCommand()
@@ -347,7 +401,7 @@ public sealed class AuthorizedCommandWorkflowTests
 
     /// <summary>Requires a manual decision for a revised chat command even when the first preview used a countdown.</summary>
     [Fact]
-    public async Task RunAsync_DirectPopupRevision_RequiresManualConfirmation()
+    public async Task RunAsync_DirectInlineRevision_RequiresManualConfirmation()
     {
         var fixture = new WorkflowFixture(authorized: true);
         fixture.RiskAssessment.AssessCommand = _ => new(10, CommandRiskLevel.Low, "Read", true, null);
@@ -770,9 +824,9 @@ public sealed class AuthorizedCommandWorkflowTests
         public string? PreviewedCommand { get; private set; }
 
         public CommandExecutionResult? RenderedResult { get; private set; }
-        public bool IsPopupOpen { get; set; }
-        public bool PopupOpenAtExecution { get; private set; }
-        public bool PopupOpenAtResult { get; private set; }
+        public bool IsInlineOpen { get; set; }
+        public bool InlineOpenAtExecution { get; private set; }
+        public bool InlineOpenAtResult { get; private set; }
 
         #endregion
 
@@ -796,12 +850,12 @@ public sealed class AuthorizedCommandWorkflowTests
         /// <param name="silenceNoticeInterval">The requested status-notice interval.</param>
         public ICommandOutputSession BeginExecution(TimeSpan silenceNoticeInterval, System.Threading.Channels.ChannelWriter<string>? input = null)
         {
-            PopupOpenAtExecution = IsPopupOpen;
-            return new FakeOutputSession(input is not null, !IsPopupOpen);
+            InlineOpenAtExecution = IsInlineOpen;
+            return new FakeOutputSession(input is not null, !IsInlineOpen);
         }
 
-        /// <summary>Records restoration of the chat after the popup closes.</summary>
-        public void EndInteraction() => IsPopupOpen = false;
+        /// <summary>Records restoration of the chat after the inline command closes.</summary>
+        public void EndInteraction() => IsInlineOpen = false;
 
         /// <summary>Runs the supplied assessment without a terminal or animation.</summary>
         public Task WaitForReviewAsync(string command, Func<CancellationToken, Task> assess, CancellationToken cancellationToken) =>
@@ -818,7 +872,8 @@ public sealed class AuthorizedCommandWorkflowTests
         public void RenderPreview(string command, CommandRiskAssessment assessment) => PreviewedCommand = command;
 
         /// <summary>Returns the configured authorization decision without terminal input.</summary>
-        public Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken, int? editLimit = null)
+        public Task<CommandReviewDecision> AuthorizeAsync(CommandExecutionMode executionMode, CancellationToken cancellationToken,
+            int? editLimit = null, ChatCommandReview? chat = null)
         {
             AuthorizationModes.Add(executionMode);
             if (_cancelAuthorization)
@@ -829,10 +884,14 @@ public sealed class AuthorizedCommandWorkflowTests
             return Task.FromResult(Decisions.TryDequeue(out var decision) ? decision : new CommandReviewDecision(_authorized ? CommandReviewAction.Execute : CommandReviewAction.Cancel));
         }
 
+        /// <summary>Requests analysis for failures without an interactive terminal.</summary>
+        public CommandFailureAction ReviewFailure(CommandExecutionResult result, bool canStage, CancellationToken cancellationToken) =>
+            CommandFailureAction.Analyze;
+
         /// <summary>Records rendering of the fixed execution result.</summary>
         public void RenderExecutionResult(CommandExecutionResult result)
         {
-            PopupOpenAtResult = IsPopupOpen;
+            InlineOpenAtResult = IsInlineOpen;
             RenderCount++;
             RenderedResult = result;
         }

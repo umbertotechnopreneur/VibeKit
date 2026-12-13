@@ -203,7 +203,7 @@ public sealed partial class CommandRiskAssessmentService : ICommandRiskAssessmen
     private static partial Regex DateFormatQuery();
 
     /// <summary>Matches operations that can erase broad state, reboot the machine, or discard repository work.</summary>
-    [GeneratedRegex(@"(?ix)(\bformat(?:\.com)?\b|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bremove-item\b[^\r\n]*(?:-recurse|-force)|\bgit\s+(?:reset\s+--hard|clean\s+-[^\s]*f)|\b(?:stop|restart)-computer\b|\bshutdown(?:\.exe)?\b)")]
+    [GeneratedRegex(@"(?ix)(\bformat(?:\.com)?\b(?!-(?:table|list|wide|custom|hex)\b)|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bremove-item\b[^\r\n]*(?:-recurse|-force)|\bgit\s+(?:reset\s+--hard|clean\s+-[^\s]*f)|\b(?:stop|restart)-computer\b|\bshutdown(?:\.exe)?\b)")]
     private static partial Regex CriticalPattern();
 
     private const string RmCommand = """(?:^|[\s/|;&('"'])rm['"]?(?=\s|$|[|;&)])""";

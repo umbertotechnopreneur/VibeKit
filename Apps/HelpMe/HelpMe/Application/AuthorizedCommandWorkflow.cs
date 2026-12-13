@@ -41,7 +41,8 @@ public interface IAuthorizedCommandWorkflow
         string command,
         AppSettings settings,
         CancellationToken cancellationToken,
-        CommandExecutionMode executionMode = CommandExecutionMode.Confirm);
+        CommandExecutionMode executionMode = CommandExecutionMode.Confirm,
+        ChatCommandRequest? chat = null);
 
     #endregion
 
@@ -94,10 +95,11 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         string command,
         AppSettings settings,
         CancellationToken cancellationToken,
-        CommandExecutionMode executionMode = CommandExecutionMode.Confirm)
+        CommandExecutionMode executionMode = CommandExecutionMode.Confirm,
+        ChatCommandRequest? chat = null)
     {
         var prompt = await _prompts.GetAsync("command-result", cancellationToken).ConfigureAwait(false);
-        var result = await ReviewAndRunAsync(sessionId, command, settings, cancellationToken, executionMode, allowEdit: true).ConfigureAwait(false);
+        var result = await ReviewAndRunAsync(sessionId, command, settings, cancellationToken, executionMode, allowEdit: true, chat).ConfigureAwait(false);
 
         return result is null ? null : CreateFollowUp(result.Evidence, settings, prompt.ResolveText(_text.Language)) with
         {
@@ -118,7 +120,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
     /// <summary>Executes only the final approved preview. File, plan and validation callers bind their exact commands.</summary>
     private async Task<ReviewedResult?> ReviewAndRunAsync(
         string sessionId, string command, AppSettings settings, CancellationToken cancellationToken,
-        CommandExecutionMode executionMode, bool allowEdit)
+        CommandExecutionMode executionMode, bool allowEdit, ChatCommandRequest? chat = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(command);
@@ -135,7 +137,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         bool suppliedInput;
         try
         {
-            approved = await ReviewCommandAsync(sessionId, command, settings, executionMode, allowEdit, cancellationToken).ConfigureAwait(false);
+            approved = await ReviewCommandAsync(sessionId, command, settings, executionMode, allowEdit, chat, cancellationToken).ConfigureAwait(false);
             if (approved is null) return null;
             if (allowEdit && InteractiveCommand.NeedsTerminal(approved.Text))
             {
@@ -155,6 +157,8 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 suppliedInput = approved.StandardInput is not null && output.InputWasSent;
                 retainsStreamedOutput = output.RetainsStreamedOutput;
             }
+            if (chat is not null && !suppliedInput && result.State == CommandRunState.Failed && !InteractiveCommand.RequestedTerminal(result))
+                chat.Recovery = _interaction.ReviewFailure(result, chat.StageDraft is not null, cancellationToken);
             _interaction.RenderExecutionResult(retainsStreamedOutput ? result : result with { OutputWasStreamed = false });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -211,9 +215,11 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
 
     /// <summary>Reviews every revision from scratch and issues approval only for the currently displayed text.</summary>
     private async Task<ApprovedCommand?> ReviewCommandAsync(string sessionId, string command, AppSettings settings,
-        CommandExecutionMode executionMode, bool allowEdit, CancellationToken cancellationToken)
+        CommandExecutionMode executionMode, bool allowEdit, ChatCommandRequest? chat, CancellationToken cancellationToken)
     {
         var authorizationMode = executionMode;
+        var manual = chat?.ConfirmOnce == true;
+        if (manual) authorizationMode = CommandExecutionMode.Confirm;
         CommandRiskAssessment? explained = null;
 
         async Task<CommandRiskAssessment> AssessAsync(bool useAi)
@@ -235,6 +241,11 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (CommandInput.HasUnsafeControls(command))
+            {
+                await _interaction.ShowNoticeAsync(CommandInteractionNotice.InvalidInput, cancellationToken).ConfigureAwait(false);
+                return null;
+            }
             settings = settings with { CommandShell = CommandShellResolver.Require(settings.CommandShell, _text.Language) };
             CommandRiskAssessment assessment;
             try
@@ -260,21 +271,45 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 cancellationToken).ConfigureAwait(false);
             _interaction.RenderPreview(command, assessment);
 
-            if (executionMode == CommandExecutionMode.Direct && !assessment.CanRunDirect)
+            var automaticBlocked = executionMode == CommandExecutionMode.Direct && !assessment.CanRunDirect;
+            var blocked = automaticBlocked && !manual;
+            if (blocked)
             {
-                await _interaction.ShowNoticeAsync(assessment.UsedAi ? CommandInteractionNotice.DirectBlocked
-                    : CommandInteractionNotice.DirectReviewRequired, cancellationToken).ConfigureAwait(false);
+                if (chat is null)
+                    await _interaction.ShowNoticeAsync(assessment.UsedAi ? CommandInteractionNotice.DirectBlocked
+                        : CommandInteractionNotice.DirectReviewRequired, cancellationToken).ConfigureAwait(false);
+
                 await _audit.RecordAsync("command_authorization", "blocked", sessionId,
                     new { command, assessment.Shell, assessment.Score, assessment.Level, executionMode }, cancellationToken).ConfigureAwait(false);
-
-                return null;
+                if (chat is null) return null;
             }
 
             var limit = allowEdit ? Math.Max(command.Length, settings.MaxMessageCharacters) : (int?)null;
             CommandReviewDecision decision;
             try
             {
-                decision = await _interaction.AuthorizeAsync(authorizationMode, cancellationToken, limit).ConfigureAwait(false);
+                var review = chat is null ? null : new ChatCommandReview(automaticBlocked, chat.StageDraft is not null, manual, chat.Page);
+                decision = await _interaction.AuthorizeAsync(authorizationMode, cancellationToken, limit, review).ConfigureAwait(false);
+                if (decision.Action == CommandReviewAction.Back && chat?.Page is not null)
+                {
+                    chat.ReturnToPicker = true;
+                    return null;
+                }
+                if (decision.Action == CommandReviewAction.InsertDraft && chat?.StageDraft is { } stage)
+                {
+                    _interaction.EndInteraction();
+                    stage(command);
+                    return null;
+                }
+                if (decision.Action == CommandReviewAction.RequestManual && chat is not null && !manual)
+                {
+                    // A blocked review can only open a new, explicit one-shot confirmation.
+                    manual = true;
+                    authorizationMode = CommandExecutionMode.Confirm;
+                    explained = assessment;
+                    continue;
+                }
+                if (blocked && decision.Action == CommandReviewAction.Execute) return null;
                 if (decision.Action == CommandReviewAction.Explain)
                 {
                     explained ??= assessment.UsedAi ? assessment : await AssessAsync(useAi: true).ConfigureAwait(false);
@@ -308,13 +343,14 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                     throw new InvalidOperationException("Invalid command revision.");
                 await _audit.RecordAsync("command_authorization", "revised", sessionId,
                     new { assessment.Shell, assessment.Score, executionMode }, cancellationToken).ConfigureAwait(false);
-                if (decision.ConfirmRevision) authorizationMode = CommandExecutionMode.Confirm;
+                if (decision.ConfirmRevision || chat is not null) authorizationMode = CommandExecutionMode.Confirm;
+                if (chat is not null) manual = true;
                 explained = null;
                 command = edited;
                 continue;
             }
 
-            if (decision.Action != CommandReviewAction.Execute)
+            if (blocked || decision.Action != CommandReviewAction.Execute)
             {
                 await _audit.RecordAsync(
                     "command_authorization",
@@ -331,7 +367,7 @@ public sealed class AuthorizedCommandWorkflow : IAuthorizedCommandWorkflow
                 "command_authorization",
                 "approved",
                 sessionId,
-                new { command, assessment.Shell, assessment.Score, executionMode },
+                new { command, assessment.Shell, assessment.Score, executionMode = authorizationMode, manual },
                 cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return ApprovedCommand.Create(command, assessment, decision.LiveInput);

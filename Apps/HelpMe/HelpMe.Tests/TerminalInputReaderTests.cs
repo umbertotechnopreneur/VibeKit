@@ -235,6 +235,17 @@ public sealed class TerminalInputReaderTests
         Assert.Equal(ConsoleKey.Enter, reader.Read().Key?.Key);
     }
 
+    /// <summary>Mixed Windows Terminal input converts an Enter pair to a newline, never to submit.</summary>
+    [Fact]
+    public void Read_Win32MixedPaste_PreservesLineBreakAndWaitsForEnter()
+    {
+        var reader = new TerminalInputReader(new ScriptedConsoleInput(Keys(
+            "\u001b[200~Get-Date |\u001b[13;28;13;1;0;1_\u001b[13;28;13;0;0;1_Format-Table\u001b[201~\r")),
+            200, win32Encoding: true);
+        Assert.Equal("Get-Date |\nFormat-Table", reader.Read().Paste);
+        Assert.Equal(ConsoleKey.Enter, reader.Read().Key?.Key);
+    }
+
     /// <summary>Verifies a raw paste cannot turn text resembling Windows key records into keyboard actions.</summary>
     [Fact]
     public void Read_Win32ModeRawPaste_PreservesLiteralKeySyntax()

@@ -220,18 +220,11 @@ public sealed class ChatView : IChatView
         _console.WriteLine();
     }
 
-    /// <summary>Edits a retry draft and shows both revisions locally before a new review.</summary>
+    /// <summary>Edits a command in its original turn without printing two copies in scrollback.</summary>
     public string EditCommand(string command, int limit)
     {
-        var edited = new MultilineChatPrompt(_console, _text).ReadCommand(command, limit);
-        if (!string.IsNullOrWhiteSpace(edited) && !string.Equals(edited, command, StringComparison.Ordinal))
-        {
-            _console.Write(new Text("− " + TerminalText.VisibleControls(command), Style.Parse(TerminalTheme.Muted)));
-            _console.WriteLine();
-            _console.Write(new Text("+ " + TerminalText.VisibleControls(edited), Style.Parse(TerminalTheme.Primary)));
-            _console.WriteLine();
-        }
-        return edited;
+        using var view = new InlineCommandView(_console, _text);
+        return new InlineCommandEditor(_console, _text, view).Edit(command, limit, CancellationToken.None) ?? string.Empty;
     }
 
     /// <summary>Reads one bounded message while showing the full editing guide only on the first prompt.</summary>

@@ -49,6 +49,7 @@ internal static class ConversationText
         int chunkSize = 1, CancellationToken cancellationToken = default)
     {
         var (width, indent) = Column(console);
+        if (TerminalSession.For(console).TurnBorder?.Parent is not null) width = Math.Max(1, width - indent);
         var options = new RenderOptions(console.Profile.Capabilities, new Size(console.Profile.Width, console.Profile.Height));
         var segments = content.Render(options, width);
         var gutter = TerminalSession.For(console).TurnBorder?.Gutter(indent, options.Unicode) ?? new string(' ', indent);

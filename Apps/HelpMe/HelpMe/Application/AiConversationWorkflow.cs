@@ -167,6 +167,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                 _shell.RenderNotice(_text.Text("Direct.Active"));
             }
 
+            if (promptId == "query-system" && _suggestionView.IsInteractive) _chatView.RenderIntro();
             if (renderQuery)
             {
                 _chatView.RenderMemoryHint();
@@ -185,7 +186,6 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
             if (promptId == "query-system" && _suggestionView.IsInteractive)
             {
-                _chatView.RenderIntro();
                 session.Outcome = await RunChatLoopAsync(session.Id, memory, settings, cancellationToken).ConfigureAwait(false);
             }
             else
@@ -538,6 +538,7 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
         var activeResponse = response;
         var directCommands = afterCommandExecution ? 1 : 0;
+        var selectedIndex = 0;
 
         while (true)
         {
@@ -565,12 +566,23 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
 
                 return;
             }
-            var copyOnly = settings.CommandShell == CommandShell.Cmd;
+            var interpreter = CommandShellResolver.ForGeneration(settings.CommandShell, _text.Language);
+            var copyOnly = interpreter == CommandShell.Cmd;
+            var canStage = promptId is "chat-system" or "query-system";
             var canSelectDirectly = !copyOnly && suggestions.Count == 1 && memory.ExecutionMode == CommandExecutionMode.Direct
                 && (directCommands == 0 || memory.Goal is not null);
+            /// <summary>Assesses each preview locally. Only the selected command goes through full review.</summary>
+            CommandRiskAssessment LocalPreview(SuggestedCommand suggestion)
+            {
+                var assessment = copyOnly
+                    ? new CommandRiskAssessment(0, CommandRiskLevel.Unknown, "", false, null) { Shell = interpreter }
+                    : CommandRiskAssessmentService.AssessLocally(suggestion.Command, _text.Language, interpreter);
+                return assessment with { WorkingDirectory = settings.WorkingDirectory };
+            }
             var selection = canSelectDirectly
                 ? new CommandSuggestionDecision(CommandSuggestionAction.SelectCommand, suggestions[0])
-                : _suggestionView.Select(suggestions, copyOnly, canInsertDraft: promptId is "chat-system" or "query-system");
+                : _suggestionView.Select(suggestions, suggestions.Select(LocalPreview).ToArray(), copyOnly, canStage,
+                    selectedIndex, cancellationToken);
 
             switch (selection.Action)
             {
@@ -586,24 +598,32 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
                     await _audit.AppendSessionEventAsync(sessionId, "command_suggestion_copied",
                         new { copied.Label, shell = settings.CommandShell }, cancellationToken).ConfigureAwait(false);
                     return;
-                case CommandSuggestionAction.InsertDraft when selection.SuggestedCommand is not null:
+                case CommandSuggestionAction.InsertDraft when canStage && !copyOnly && selection.SuggestedCommand is not null:
                     var staged = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
-                    var draft = "/run " + staged.Command;
-                    if (draft.Length > settings.MaxMessageCharacters)
-                        _shell.RenderWarning(_text.Text("Chat.InputTooLong", settings.MaxMessageCharacters));
-                    else
-                        memory.PromptDraft = draft;
+                    StageCommand(memory, settings, staged.Command);
                     return;
-                case CommandSuggestionAction.SelectCommand when selection.SuggestedCommand is not null:
+                case CommandSuggestionAction.SelectCommand or CommandSuggestionAction.Edit when !copyOnly && selection.SuggestedCommand is not null:
                     var command = ResolveSuggestedCommand(suggestions, selection.SuggestedCommand);
+                    selectedIndex = suggestions.ToList().IndexOf(command);
+                    var candidate = command.Command;
+                    if (selection.Action == CommandSuggestionAction.Edit)
+                    {
+                        candidate = _chatView.EditCommand(candidate, Math.Max(settings.MaxMessageCharacters, candidate.Length));
+                        if (string.IsNullOrWhiteSpace(candidate)) continue;
+                    }
                     await _audit.AppendSessionEventAsync(
                         sessionId,
                         "command_suggestion_selected",
                         new { command.Label },
                         cancellationToken).ConfigureAwait(false);
-                    var next = await RunCommandTurnAsync(sessionId, command.Command, memory, settings, promptId, cancellationToken).ConfigureAwait(false);
+                    var request = new ChatCommandRequest(canStage ? value => StageCommand(memory, settings, value) : null,
+                        ConfirmOnce: !canSelectDirectly,
+                        Page: canSelectDirectly ? null : new CommandPage(command.Label, selectedIndex, suggestions.Count));
+                    var next = await RunCommandTurnAsync(sessionId, candidate, memory, settings, promptId, cancellationToken, request).ConfigureAwait(false);
+                    if (request.ReturnToPicker) continue;
                     if (next is null) return;
                     activeResponse = next;
+                    selectedIndex = 0;
                     directCommands++;
                     continue;
                 default:
@@ -612,20 +632,49 @@ public sealed partial class AiConversationWorkflow : IAiConversationWorkflow
         }
     }
 
+    /// <summary>Stages the exact command in the next editable prompt without going through the clipboard.</summary>
+    private void StageCommand(ConversationSession memory, AppSettings settings, string command)
+    {
+        var draft = "/run " + command;
+        if (CommandInput.HasUnsafeControls(command)) _shell.RenderWarning(_text.Text("Command.BadPaste"));
+        else if (draft.Length > settings.MaxMessageCharacters)
+            _shell.RenderWarning(_text.Text("Chat.InputTooLong", settings.MaxMessageCharacters));
+        else memory.PromptDraft = draft;
+    }
+
     /// <summary>Runs typed commands, edited retries and model suggestions through one review and evidence turn.</summary>
     private async Task<AiResponse?> RunCommandTurnAsync(string sessionId, string command, ConversationSession memory,
-        AppSettings settings, string promptId, CancellationToken cancellationToken)
+        AppSettings settings, string promptId, CancellationToken cancellationToken, ChatCommandRequest? request = null)
     {
         // Advisory review can add provider usage even if the user declines execution.
         _pendingPromptStatus.Remove(memory);
-        var followUp = await _commandWorkflow.RunAsync(sessionId, command, settings, cancellationToken,
-            memory.ExecutionMode).ConfigureAwait(false);
-        if (followUp is null) return null;
-
-        if (followUp.Failure is { } failed)
+        request ??= new ChatCommandRequest(value => StageCommand(memory, settings, value));
+        CommandFollowUp? followUp;
+        while (true)
         {
+            followUp = await _commandWorkflow.RunAsync(sessionId, command, settings, cancellationToken,
+                memory.ExecutionMode, request).ConfigureAwait(false);
+            if (followUp is null) return null;
+            if (followUp.Failure is not { } failed) break;
             memory.LastFailure = failed;
-            if (_suggestionView.IsInteractive) _shell.RenderNotice(_text.Text("Command.RetryHint"));
+            if (followUp.AwaitingTerminal || request.Recovery == CommandFailureAction.Analyze) break;
+            if (request.Recovery == CommandFailureAction.Dismiss) return null;
+            if (request.Recovery == CommandFailureAction.Draft)
+            {
+                request.StageDraft?.Invoke(failed.Command);
+                return null;
+            }
+            var retry = ConversationSessionService.GetRetry(memory, settings);
+            if (retry is null) return null;
+            command = retry.Command;
+            settings = retry.Settings;
+            if (request.Recovery == CommandFailureAction.Edit)
+            {
+                try { command = _chatView.EditCommand(command, Math.Max(settings.MaxMessageCharacters, command.Length)); }
+                catch (InteractiveFlowCanceledException) { return null; }
+                if (string.IsNullOrWhiteSpace(command)) return null;
+            }
+            request = new ChatCommandRequest(request.StageDraft, ConfirmOnce: true);
         }
         var response = await SendTurnAsync(followUp.Text, memory, settings, promptId, cancellationToken,
             commandResult: followUp.Result).ConfigureAwait(false);

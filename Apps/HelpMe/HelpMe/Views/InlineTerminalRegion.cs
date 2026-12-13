@@ -49,6 +49,14 @@ internal sealed class InlineTerminalRegion(IAnsiConsole console)
         if (next.Length != 0 && size != Size) return;
 
         var resize = size != _size;
+        if (resize && _painted.Length > 0 && OperatingSystem.IsWindows() && console.Profile.Out.IsTerminal
+            && !Console.IsOutputRedirected && Console.BufferHeight > size.Height)
+        {
+            // After reflow conhost can leave the cursor above its virtual viewport. Re-anchor before VT erases snap down.
+            try { Console.SetCursorPosition(0, Console.CursorTop); }
+            catch (ArgumentOutOfRangeException) when (size != Size) { return; }
+            if (size != Size) return;
+        }
         var oldCount = resize ? _painted.Sum(row => Math.Max(1,
             (row.Sum(cell => cell.CellCount()) + size.Width - 1) / Math.Max(1, size.Width))) : _painted.Length;
         // Remember the extent hidden by a vertical shrink until those terminal rows are reachable again.

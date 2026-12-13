@@ -89,6 +89,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
         _hints = EditHints(showHint, initialCommand is not null);
         _dock = Dock();
         console.Cursor.Hide();
+        var keepUserTurn = false;
 
         try
         {
@@ -101,7 +102,9 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
 
                 error = null;
 
-                if (input.PasteTooLong || input.Paste is { } pasted && !buffer.Insert(pasted))
+                if (input.Paste is { } pasteText && HelpMe.Models.CommandInput.HasUnsafeControls(pasteText))
+                    error = text.Text("Command.BadPaste");
+                else if (input.PasteTooLong || input.Paste is { } pasted && !buffer.Insert(pasted))
                 {
                     error = text.Text("Chat.InputTooLong", maximumCharacters);
                 }
@@ -140,9 +143,13 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
                         _dock?.Dispose();
                         if (initialCommand is not null) return buffer.Text;
                         session.LastCommand = null;
+                        keepUserTurn = !_isHomeRequest && (buffer.Text.Equals("/run", StringComparison.OrdinalIgnoreCase)
+                            || buffer.Text.StartsWith("/run ", StringComparison.OrdinalIgnoreCase)
+                            || buffer.Text.Equals("/retry", StringComparison.OrdinalIgnoreCase));
                         TerminalTurnHeader.Write(console, text, TerminalTurnKind.User);
-                        ConversationText.Write(console, new Text(TerminalText.VisibleControls(buffer.Text), Style.Parse(TerminalTheme.Primary)));
-                        TerminalTurnHeader.End(console);
+                        var message = keepUserTurn && buffer.Text.StartsWith("/run ", StringComparison.OrdinalIgnoreCase) ? "/run" : buffer.Text;
+                        ConversationText.Write(console, new Text(TerminalText.VisibleControls(message), Style.Parse(TerminalTheme.Primary)));
+                        if (!keepUserTurn) TerminalTurnHeader.End(console);
                         if (!_isHomeRequest) session.History.Add(TerminalTurnKind.User, text.Text("Terminal.Role.User"),
                             new Text(TerminalText.Safe(buffer.Text), Style.Parse(TerminalTheme.Primary)), buffer.Text.Length);
 
@@ -161,7 +168,7 @@ internal sealed class MultilineChatPrompt(IAnsiConsole console, ILocalizationSer
             EraseDraft();
             _dock?.Dispose();
             _dock = null;
-            TerminalTurnHeader.End(console);
+            if (!keepUserTurn) TerminalTurnHeader.End(console);
             console.Cursor.Show();
             _label = string.Empty;
             _hints = [];

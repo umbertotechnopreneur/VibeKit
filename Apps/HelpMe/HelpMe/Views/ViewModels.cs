@@ -179,8 +179,8 @@ public enum CommandSuggestionAction
 {
     DoNotExecute,
     SelectCommand,
+    Edit,
     Copy,
-    CopyAndExit,
     InsertDraft
 }
 

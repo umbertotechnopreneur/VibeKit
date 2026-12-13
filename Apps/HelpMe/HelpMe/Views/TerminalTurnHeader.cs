@@ -41,19 +41,26 @@ internal static class TerminalTurnHeader
     internal static void Write(IAnsiConsole console, ILocalizationService text, TerminalTurnKind kind,
         string? title = null, string? speaker = null, bool separate = true)
     {
-        End(console);
+        var session = TerminalSession.For(console);
+        var parent = kind == TerminalTurnKind.Tool && session.HasPromptDock ? session.TurnBorder : null;
+        if (parent is null) End(console);
         var color = Color(kind);
         var heading = string.IsNullOrWhiteSpace(speaker) ? text.Text("Terminal.Role." + kind)
             : TerminalText.Safe(speaker).Replace('\n', ' ');
         var (width, indent) = ConversationText.Column(console);
 
-        if (separate) console.WriteLine();
+        if (separate) ConversationText.Blank(console);
 
         if (kind is TerminalTurnKind.User or TerminalTurnKind.Assistant or TerminalTurnKind.Tool)
         {
             if (indent == 2 && width >= 4)
             {
-                var border = new TerminalTurnBorder(heading, color);
+                var border = new TerminalTurnBorder(heading, color, parent);
+                if (parent is not null)
+                {
+                    console.Markup(parent.Gutter(indent, console.Profile.Capabilities.Unicode));
+                    width = Math.Max(1, width - indent);
+                }
                 TerminalSession.For(console).TurnBorder = border;
                 console.Markup(border.Prefix(console.Profile.Capabilities.Unicode ? "╭─" : "+-"));
                 indent = 0;
@@ -75,14 +82,14 @@ internal static class TerminalTurnHeader
         var session = TerminalSession.For(console);
         if (session.TurnBorder is not { } border) return;
 
-        session.TurnBorder = null;
+        session.TurnBorder = border.Parent;
         if (border.Bottom(console) is { } bottom) console.MarkupLine(bottom);
     }
 
     /// <summary>Keeps the speaker and command roles recognizable in both the transcript and its backdrop.</summary>
     internal static string Color(TerminalTurnKind kind) => kind switch
     {
-        TerminalTurnKind.Assistant => TerminalTheme.Accent,
+        TerminalTurnKind.Assistant => TerminalTheme.Success,
         TerminalTurnKind.Tool => TerminalTheme.Info,
         _ => TerminalTheme.Primary
     };
@@ -91,14 +98,14 @@ internal static class TerminalTurnHeader
 }
 
 /// <summary>Draws the open section edge with the current speaker's color.</summary>
-internal sealed record TerminalTurnBorder(string Heading, string Color)
+internal sealed record TerminalTurnBorder(string Heading, string Color, TerminalTurnBorder? Parent = null)
 {
     /// <summary>Styles a literal edge without accepting markup.</summary>
     internal string Prefix(string edge) => $"[{Color}]{Markup.Escape(edge)}[/]";
 
     /// <summary>Fits the edge into the two cells normally used as left padding.</summary>
     internal string Gutter(int indent, bool unicode) =>
-        indent >= 2 ? Prefix(unicode ? "│ " : "| ") : new string(' ', indent);
+        indent >= 2 ? (Parent?.Gutter(indent, unicode) ?? "") + Prefix(unicode ? "│ " : "| ") : new string(' ', indent);
 
     /// <summary>Ends the rail with a rounded corner and a fade half as long as the title rule.</summary>
     internal string? Bottom(IAnsiConsole console)
@@ -107,7 +114,7 @@ internal sealed record TerminalTurnBorder(string Heading, string Color)
         if (indent < 2) return null;
 
         var unicode = console.Profile.Capabilities.Unicode;
-        var titleRuleWidth = Math.Max(0, width - TerminalText.Width(Heading + " "));
-        return Prefix(unicode ? "╰" : "+") + ThemeSeparator.Markup(titleRuleWidth / 2, Color, unicode);
+        var titleRuleWidth = Math.Max(0, width - (Parent is null ? 0 : indent) - TerminalText.Width(Heading + " "));
+        return (Parent?.Gutter(indent, unicode) ?? "") + Prefix(unicode ? "╰" : "+") + ThemeSeparator.Markup(titleRuleWidth / 2, Color, unicode);
     }
 }

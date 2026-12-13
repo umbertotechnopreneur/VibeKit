@@ -17,6 +17,7 @@
  * VBWR E */
 
 using System.Text.RegularExpressions;
+using HelpMe.Application;
 using HelpMe.Models;
 using HelpMe.Services;
 using HelpMe.Views;
@@ -28,6 +29,62 @@ namespace HelpMe.Tests;
 /// <summary>Exercises the command waterfall without a real shell, terminal, or session database.</summary>
 public sealed class InlineCommandViewTests
 {
+    /// <summary>Formatting display data must not suppress actual disk operations in the same pipeline.</summary>
+    [Theory]
+    [InlineData("Get-ChildItem -Force | Format-Table -AutoSize", false)]
+    [InlineData("Get-ChildItem | Format-List", false)]
+    [InlineData("Get-Date | Format-Table; format X:", true)]
+    [InlineData("Format-Volume X:", true)]
+    [InlineData("format.com X:", true)]
+    public void DisplayFormatting_IsNotDiskFormatting(string command, bool critical)
+    {
+        var result = CommandRiskAssessmentService.AssessLocally(command, "en", CommandShell.PowerShell);
+        Assert.Equal(critical, result.Level == CommandRiskLevel.Critical);
+    }
+
+    /// <summary>Keep the selected page and all keyboard actions on their own rows across terminal widths.</summary>
+    [Theory]
+    [InlineData("it", true)]
+    [InlineData("en", false)]
+    [InlineData("fr", true)]
+    [InlineData("de", false)]
+    [InlineData("es", true)]
+    [InlineData("vi", false)]
+    public void Picker_KeepsSelectionAndFitsActions(string language, bool unicode)
+    {
+        var (console, _, text) = Create(language, unicode);
+        var session = TerminalSession.For(console);
+        session.Options = new(true, !unicode);
+        session.TurnBorder = new("Iris", TerminalTheme.Success);
+        using var view = new InlineCommandView(console, text);
+        var menu = new InlineCommandMenu(console, text, view);
+        foreach (var width in new[] { 130, 57, 29, 96 })
+        {
+            console.Profile.Width = width;
+            var options = new RenderOptions(console.Profile.Capabilities, new Size(view.Width, 30));
+            var keys = InlineTerminalRegion.Lines(menu.Keys(view.Width, false, true), options, view.Width);
+            var row = string.Concat(Assert.Single(keys).Select(segment => segment.Text));
+            Assert.Contains("Esc", row);
+            Assert.Contains("P", row);
+            Assert.Contains("X", row);
+            var pager = menu.Header(new CommandPage("File [green] 界", 1, 3), Example(text));
+            var lines = InlineTerminalRegion.Lines(pager, options, view.Width).ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.Contains(text.Text("Command.Position", 2, 3), string.Concat(lines[0].Select(s => s.Text)));
+        }
+    }
+
+    /// <summary>Never change spaces, markup-like text or shell punctuation when highlighting.</summary>
+    [Fact]
+    public void Highlight_PreservesLiteralText()
+    {
+        var (console, _, _) = Create("en", true);
+        const string source = "Get-ChildItem  'a [red]' | Format-Table $_.Name";
+        var options = new RenderOptions(console.Profile.Capabilities, new Size(100, 30));
+        var rows = InlineTerminalRegion.Lines(CommandCode.Render(source), options, 100);
+        Assert.Equal(source, string.Concat(Assert.Single(rows).Select(segment => segment.Text)));
+    }
+
     /// <summary>A narrow viewport and its recovery do not switch screens or clear terminal history.</summary>
     [Theory]
     [InlineData("it", true)]

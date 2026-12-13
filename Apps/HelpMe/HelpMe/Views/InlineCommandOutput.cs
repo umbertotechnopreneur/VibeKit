@@ -142,7 +142,8 @@ internal sealed class InlineCommandOutput(IAnsiConsole console, ILocalizationSer
         }
 
         view.Paint(text.Text("Command.InProgress"), new Rows(rows), footer, view.Activity(elapsed),
-            followTail: _older == 0, pinned: presentation.Summary(width));
+            followTail: _older == 0, pinned: view.Height >= 15
+                ? new Rows(presentation.Context(width), presentation.Summary(width)) : presentation.Summary(width));
     }
 
     /// <summary>Prioritizes interruption and complete shortcuts, then adds labels as cells become available.</summary>
@@ -184,11 +185,11 @@ internal sealed class InlineCommandOutput(IAnsiConsole console, ILocalizationSer
     }
 
     /// <summary>Shows earlier output directly in the same editable region, keeping main scrollback unchanged.</summary>
-    internal IRenderable Inspect(int width, bool review)
+    internal IRenderable Inspect(int width, bool review, bool failed = false)
     {
         var rows = new List<IRenderable> { presentation.Summary(width) };
         if (review) rows.Add(presentation.Review(width, SuppliedInput));
-        else rows.AddRange(_lines.Select(update => StreamRow(update, _failed)));
+        else rows.AddRange(_lines.Select(update => StreamRow(update, failed || _failed)));
         return new Rows(rows);
     }
 

@@ -300,6 +300,47 @@ public sealed class AiConversationWorkflowTests
         Assert.Contains(new LocalizationService().Text("Command.NoRetry"), notices);
     }
 
+    /// <summary>Retrying a failure keeps the original interpreter, requires approval and avoids an automatic AI turn.</summary>
+    [Theory]
+    [InlineData(CommandFailureAction.Retry, "Get-Location")]
+    [InlineData(CommandFailureAction.Edit, "Get-Date")]
+    [InlineData(CommandFailureAction.Dismiss, null)]
+    [InlineData(CommandFailureAction.Draft, null)]
+    public async Task OfflineScenario_InlineRecovery_RequiresFreshApproval(CommandFailureAction action, string? expected)
+    {
+        using var fixture = new RegressionFixture();
+        await fixture.Database.InitializeAsync(default);
+        using var handler = new RecordingConversationHandler(_ => throw new InvalidOperationException("Unexpected AI request."));
+        using var http = new HttpClient(handler);
+        var inputs = new Queue<string>(["/run Get-Location", "/exit"]);
+        var directory = Environment.CurrentDirectory;
+        var attempts = 0;
+        var workflow = CreateScriptedWorkflow(fixture, fixture.CreateOpenAi(http, promptId: "chat-system"), inputs.Dequeue, [],
+            continueQuery: true, editCommand: _ => "Get-Date",
+            authorizedCommands: TestProxy.Create<IAuthorizedCommandWorkflow>((_, args) =>
+            {
+                var request = Assert.IsType<ChatCommandRequest>(args[5]);
+                var settings = Assert.IsType<AppSettings>(args[2]);
+                Assert.Equal(CommandShell.PowerShell, settings.CommandShell);
+                Assert.Equal(directory, settings.WorkingDirectory);
+                if (++attempts > 1)
+                {
+                    Assert.True(request.ConfirmOnce);
+                    Assert.Equal(expected, args[1]);
+                    return Task.FromResult<CommandFollowUp?>(null);
+                }
+                request.Recovery = action;
+                var result = new CommandExecutionResult("Get-Location", 3, "", "failure", false, false, 1);
+                return Task.FromResult<CommandFollowUp?>(new CommandFollowUp("failure", result)
+                {
+                    Failure = new FailedCommand("Get-Location", CommandShell.PowerShell, directory)
+                });
+            }));
+        await workflow.RunChatAsync(AppSettings.Default with { CommandShell = CommandShell.PowerShell, WorkingDirectory = directory }, default);
+        Assert.Equal(expected is null ? 1 : 2, attempts);
+        Assert.Empty(handler.ConversationRequestBodies);
+    }
+
     /// <summary>Resumes redacted context and past command results without calling the executor again.</summary>
     [Fact]
     public async Task OfflineScenario_SuspendResume_RestoresObservedResults()

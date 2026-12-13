@@ -37,7 +37,8 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
     private bool _readingPage;
     private int _maxOffset;
 
-    internal int Width => ConversationText.Column(console).Width;
+    private int ParentWidth => !atPrompt && _session.TurnBorder is not null ? 2 : 0;
+    internal int Width => Math.Max(1, ConversationText.Column(console).Width - ParentWidth);
     internal int Height => Math.Max(1, console.Profile.Height - 1);
     internal bool Usable => Width >= 24 && Height >= 7;
     internal bool Expanded => _expanded;
@@ -46,14 +47,12 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
     internal IRenderable Activity(TimeSpan elapsed) => _clock.Append(new Paragraph(), elapsed,
         console.Profile.Capabilities.Unicode, !_session.Options.NoAnimation);
 
-    /// <summary>Closes the previous section once, before this command owns its first terminal line.</summary>
+    /// <summary>Preserves the speaker's rail while the command owns the next rows.</summary>
     private void Start()
     {
         if (_started) return;
         if (!atPrompt)
         {
-            TerminalTurnHeader.End(console);
-            console.WriteLine();
             console.Cursor.Hide();
         }
         _started = true;
@@ -153,7 +152,8 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
 
     /// <summary>Shows a paged inline review with manual confirmation defaulting to cancel.</summary>
     internal T Choose<T>(string title, Func<bool, IRenderable> content, IReadOnlyList<TerminalMenuChoice<T>> choices,
-        T cancelled, CancellationToken cancellationToken, bool allowDisclosure = false)
+        T cancelled, CancellationToken cancellationToken, bool allowDisclosure = false,
+        string? question = null, Func<IRenderable>? pinned = null)
     {
         using var paste = new TerminalPasteScope(console);
         var reader = new TerminalInputReader(console.Input, 1024, win32Encoding: OperatingSystem.IsWindows() && paste.Enabled);
@@ -163,11 +163,21 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
         void Refresh()
         {
             var footer = new List<IRenderable>();
+            if (question is not null) footer.Add(new Text(question, Style.Parse(TerminalTheme.Primary)));
             if (choices.Count > 1)
                 footer.Add(TerminalActionBar.Create(choices, selected));
             else
                 footer.Add(new Text(text.Text("Command.ReviewBack", choices[0].Label), Style.Parse(TerminalTheme.Muted)));
-            Paint(title, content(_expanded), footer);
+            if (question is not null && Height >= 10)
+            {
+                var hint = text.Text("Command.ManualKeys");
+                if (!console.Profile.Capabilities.Unicode) hint = hint.Replace("←/→", "</>", StringComparison.Ordinal);
+                var disclosure = "? " + text.Text(_expanded ? "Common.Back" : "Command.Details");
+                if (TerminalText.Width(hint + " · " + disclosure) <= Width) hint += " · " + disclosure;
+                else if (TerminalText.Width(hint) > Width) hint = disclosure + " · Esc";
+                if (TerminalText.Width(hint) <= Width) footer.Add(new Text(hint, Style.Parse(TerminalTheme.Muted)));
+            }
+            Paint(title, content(_expanded), footer, pinned: pinned?.Invoke());
         }
 
         try
@@ -208,10 +218,12 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
     }
 
     /// <summary>Suspends auto-execution while reading details or paging a long preview.</summary>
-    internal async Task<CommandDecision> CountDownAsync(Func<bool, IRenderable> content, bool allowEdit, CancellationToken cancellationToken)
+    internal async Task<CommandDecision> CountDownAsync(Func<bool, IRenderable> content, bool allowEdit, CancellationToken cancellationToken,
+        bool canStage, Func<IRenderable> context)
     {
         Reset();
         var countdown = new CommandCountdownView(console, text);
+        var menu = new InlineCommandMenu(console, text, this);
         (int Seconds, int Width, int Height, int Offset, bool Expanded, bool Scrollable)? previous = null;
 
         bool Refresh(TimeSpan remaining)
@@ -223,7 +235,8 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
             {
                 var status = _expanded || _scrollable ? text.Text("Command.ReviewPaused") : text.Text("Direct.Countdown", seconds);
                 Paint(text.Text("Command.Preview"), content(_expanded),
-                    [countdown.InlineKeys(allowEdit, _expanded, Width)], new Text(status, Style.Parse(TerminalTheme.Warning)));
+                    [menu.Keys(Width, false, canStage, countdown: true, edit: allowEdit)], new Text(status, Style.Parse(TerminalTheme.Warning)),
+                    pinned: context());
                 previous = current;
             }
             return Usable && _region.Current;
@@ -232,7 +245,7 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
         try
         {
             return await countdown.WaitForDecisionAsync(cancellationToken, allowEdit, Refresh, Navigate,
-                () => _expanded || _scrollable || !_region.Current).ConfigureAwait(false);
+                () => _expanded || _scrollable || !_region.Current, canStage: canStage).ConfigureAwait(false);
         }
         catch (InteractiveFlowCanceledException) { return CommandDecision.Cancel; }
     }
@@ -243,7 +256,7 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
     {
         Start();
         var size = _region.Size;
-        var width = Math.Max(1, Math.Min(ConversationText.MaximumWidth, size.Width - 1) - 2);
+        var width = Math.Max(1, Math.Min(ConversationText.MaximumWidth, size.Width - 1) - 2 - ParentWidth);
         var height = Math.Max(1, size.Height - 1);
         var options = new RenderOptions(console.Profile.Capabilities, new Size(width, height)) { Height = height };
         if (width < 24 || height < 7)
@@ -268,6 +281,8 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
         heading.AddRange(((IRenderable)new ThemeSeparator(title, color, ruleWidth, true)).Render(options, ruleWidth));
         heading.AddRange(end);
         var frame = new List<Segment[]> { heading.ToArray() };
+        var bottom = ParentWidth > 0 && height >= 10 ? _session.TurnBorder?.Bottom(console) : null;
+        if (bottom is not null) height--;
         var actions = footer.SelectMany(row => InlineTerminalRegion.Lines(row, options, width))
             .TakeLast(Math.Max(1, height - 5)).ToArray();
         var lines = InlineTerminalRegion.Lines(body, options, width).ToArray();
@@ -300,6 +315,12 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
         var fade = Math.Max(0, ruleWidth - TerminalText.Width(title + " ")) / 2;
         frame.Add([new Segment(options.Unicode ? "╰" : "+", edge),
             .. ((IRenderable)new ThemeSeparator(null, color, fade, true)).Render(options, fade)]);
+        if (ParentWidth > 0 && _session.TurnBorder is { } parent)
+        {
+            var outer = new Segment(options.Unicode ? "│ " : "| ", Style.Parse(parent.Color));
+            for (var i = 0; i < frame.Count; i++) frame[i] = [outer, .. frame[i]];
+            if (bottom is not null) frame.Add([.. ((IRenderable)new Markup(bottom)).Render(options, width)]);
+        }
         _region.Paint(frame, size);
     }
 }

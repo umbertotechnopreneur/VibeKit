@@ -19,7 +19,7 @@
 
 using HelpMe.Services;
 using Spectre.Console;
-using Spectre.Console.Rendering;
+
 using CommandDecision = HelpMe.Views.CommandAuthorizationView.CommandDecision;
 
 namespace HelpMe.Views;
@@ -86,7 +86,7 @@ internal sealed class CommandCountdownView(
 
     /// <summary>Counts only time for which the complete preview is visible and the user is not reading the review.</summary>
     internal async Task<CommandDecision> WaitForDecisionAsync(CancellationToken cancellationToken, bool allowEdit,
-        Func<TimeSpan, bool> paint, Func<ConsoleKeyInfo, bool>? navigate = null, Func<bool>? paused = null)
+        Func<TimeSpan, bool> paint, Func<ConsoleKeyInfo, bool>? navigate = null, Func<bool>? paused = null, bool canStage = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var visible = paint(Duration);
@@ -109,7 +109,15 @@ internal sealed class CommandCountdownView(
                     continue;
                 }
 
-                var decision = InterpretKey(key, allowEdit);
+                var decision = navigate is not null && key is { Modifiers: 0 } pressed
+                    ? pressed.Key switch
+                    {
+                        ConsoleKey.C => CommandDecision.Copy,
+                        ConsoleKey.X => CommandDecision.CopyAndExit,
+                        ConsoleKey.P when canStage => CommandDecision.Draft,
+                        _ => InterpretKey(key, allowEdit)
+                    }
+                    : InterpretKey(key, allowEdit);
                 if (decision.HasValue)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -133,56 +141,6 @@ internal sealed class CommandCountdownView(
 
             await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Fits complete, labeled shortcuts on one row, prioritizing execution, cancellation and review.</summary>
-    internal IRenderable InlineKeys(bool allowEdit, bool reviewing, int width)
-    {
-        const string separator = " · ";
-        var escape = text.Text("Chat.Key.Escape");
-        var cancel = text.Text("Common.Cancel");
-        var actions = new List<(string Hint, string Color)>
-        {
-            ($"{text.Text("Chat.Key.Enter")} {text.Text("Command.Execute")}", TerminalTheme.Success),
-            ($"{escape} {cancel}", TerminalTheme.NegativeAction)
-        };
-        var cells = TerminalText.Width(JoinHints());
-
-        bool AddIfFits(string hint, string color, int index)
-        {
-            var needed = TerminalText.Width(separator + hint);
-            if (cells + needed > width) return false;
-            actions.Insert(index, (hint, color));
-            cells += needed;
-            return true;
-        }
-
-        string JoinHints() => string.Join(separator, actions.Select(action => action.Hint));
-
-        if (cells + 4 > width)
-        {
-            actions[0] = (text.Text("Chat.Key.Enter"), TerminalTheme.Success);
-            actions[1] = (escape, TerminalTheme.NegativeAction);
-            cells = TerminalText.Width(JoinHints());
-        }
-        if (!AddIfFits("? " + text.Text(reviewing ? "Common.Back" : "Command.Review"), TerminalTheme.Accent, actions.Count))
-            AddIfFits("?", TerminalTheme.Accent, actions.Count);
-        var index = 2;
-        if (AddIfFits("C " + text.Text("Command.ShortCopyAndExit"), TerminalTheme.Info, index))
-            index++;
-        if (allowEdit)
-        {
-            if (AddIfFits("E " + text.Text("Direct.ShortEdit"), TerminalTheme.AccentSecondary, index))
-                index++;
-            AddIfFits("T " + text.Text("Direct.ShortTerminal"), TerminalTheme.Info, index);
-        }
-
-        var alias = "/" + text.Text("Direct.ShortCancelAlias");
-        if (cells + TerminalText.Width(alias) <= width && actions[1].Hint != escape)
-            actions[1] = ($"{escape}{alias} {cancel}", TerminalTheme.NegativeAction);
-
-        return new TerminalShortcutHint(JoinHints(), TerminalSession.For(console).Options,
-            [], actions.Select(action => action.Color).ToArray(), width);
     }
 
     /// <summary>Recognizes immediate execution and both cancellation shortcuts, treating end of input as cancellation.</summary>

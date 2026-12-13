@@ -128,6 +128,32 @@ internal static partial class UiTextCatalog
         entries.Add("Command.Review", new("Review", "Revisione", "Révision", "Prüfung", "Revisión", "Đánh giá"));
         entries.Add("Command.ReviewPaused", new("Paused", "In pausa", "En pause", "Pausiert", "En pausa", "Tạm dừng"));
         entries.Add("Command.InlineTitle", new("Command", "Comando", "Commande", "Befehl", "Comando", "Lệnh"));
+        entries.Add("Command.Picker", new("Commands", "Comandi", "Commandes", "Befehle", "Comandos", "Lệnh"));
+        entries.Add("Command.Position", new("{0} of {1}", "{0} di {1}", "{0} sur {1}", "{0} von {1}", "{0} de {1}", "{0} trên {1}"));
+        entries.Add("Command.Manual", new("Run manually", "Avvio manuale", "Lancer manuellement", "Manuell starten", "Ejecución manual", "Chạy thủ công"));
+        entries.Add("Command.Once", new("Run this command just once?", "Vuoi eseguirlo solo questa volta?",
+            "Exécuter cette commande une seule fois ?", "Diesen Befehl einmal ausführen ?", "¿Lo ejecuto solo esta vez?", "Chạy lệnh này một lần?"));
+        entries.Add("Command.ManualYes", new("Yes, run", "Sì, esegui", "Oui, exécuter", "Ja, ausführen", "Sí, ejecutar", "Có, chạy"));
+        entries.Add("Command.ManualNo", new("No, cancel", "No, annulla", "Non, annuler", "Nein, abbrechen", "No, cancelar", "Không, hủy"));
+        entries.Add("Command.ManualKeys", new("←/→ Choose · Enter Confirm · Esc Back", "←/→ Scegli · Invio Conferma · Esc Indietro",
+            "←/→ Choisir · Entrée Confirmer · Échap Retour", "←/→ Auswählen · Eingabe Bestätigen · Esc Zurück",
+            "←/→ Elegir · Intro Confirmar · Esc Volver", "←/→ Chọn · Enter Xác nhận · Esc Quay lại"));
+        entries.Add("Command.AutoStopped", new("Automatic run stopped", "Avvio automatico fermato", "Exécution automatique bloquée",
+            "Automatischer Start gestoppt", "Inicio automático detenido", "Đã chặn chạy tự động"));
+        entries.Add("Command.NoReview", new("No AI review. Automatic run stopped.", "Manca la revisione AI. Avvio automatico fermato.",
+            "Sans avis IA, lancement automatique bloqué.", "Keine KI-Prüfung. Automatischer Start gestoppt.",
+            "Sin revisión de IA. Inicio automático detenido.", "Thiếu đánh giá AI. Đã chặn chạy tự động."));
+        entries.Add("Command.Draft", new("To prompt", "Nel prompt", "Dans l’invite", "Zur Eingabe", "Al prompt", "Đưa vào ô nhập"));
+        entries.Add("Command.Skip", new("Skip", "Salta", "Passer", "Überspringen", "Omitir", "Bỏ qua"));
+        entries.Add("Command.Details", new("Details", "Dettagli", "Détails", "Details", "Detalles", "Chi tiết"));
+        entries.Add("Command.BadPaste", new("Unexpected control characters. Paste plain text.",
+            "Ho trovato caratteri di controllo. Incolla il testo semplice.", "Caractères de contrôle détectés. Collez du texte brut.",
+            "Steuerzeichen erkannt. Füge reinen Text ein.", "Hay caracteres de control. Pega texto sin formato.",
+            "Phát hiện ký tự điều khiển. Hãy dán văn bản thuần."));
+        entries.Add("Command.EmptySuccess", new("Completed without output.", "Completato senza output.", "Terminé sans sortie.",
+            "Ohne Ausgabe abgeschlossen.", "Completado sin salida.", "Hoàn tất mà không có đầu ra."));
+        entries.Add("Command.TryAgain", new("Retry", "Riprova", "Réessayer", "Erneut", "Reintentar", "Thử lại"));
+        entries.Add("Command.Analyze", new("Ask AI", "Chiedi all’AI", "Demander à l’IA", "KI fragen", "Preguntar a la IA", "Hỏi AI"));
         entries.Add("Command.InputLocal", new(
             "If you reply, output stays local.", "Se rispondi, l’output resta sul dispositivo.",
             "Si vous répondez, la sortie reste locale.", "Bei einer Antwort bleibt die Ausgabe lokal.",
@@ -225,9 +251,7 @@ internal static partial class UiTextCatalog
             German: "Befehl in die Zwischenablage kopieren und beenden",
             Spanish: "Copiar el comando al portapapeles y salir",
             Vietnamese: "Sao chép lệnh vào bảng nhớ tạm và thoát"));
-        entries.Add("Command.InsertDraft", new(
-            "Put in the prompt without running", "Metti nel prompt senza eseguire", "Placer dans l’invite sans exécuter",
-            "Ohne Ausführung in die Eingabe übernehmen", "Poner en el prompt sin ejecutar", "Đưa vào ô nhập mà không chạy"));
+
         entries.Add("Command.ShortCopy", new(
             English: "Copy",
             Italian: "Copia",
@@ -242,19 +266,7 @@ internal static partial class UiTextCatalog
             German: "Kopieren und beenden",
             Spanish: "Copiar y salir",
             Vietnamese: "Sao chép và thoát"));
-        entries.Add("Command.CopyMenu", new(
-            English: "Copy…", Italian: "Copia…", French: "Copier…",
-            German: "Kopieren…", Spanish: "Copiar…", Vietnamese: "Sao chép…"));
-        entries.Add("Command.CopyMenuTitle", new(
-            English: "Choose a command to copy to the clipboard and exit",
-            Italian: "Scegli il comando da copiare negli appunti e chiudi",
-            French: "Choisissez la commande à copier dans le presse-papiers et quittez",
-            German: "Befehl zum Kopieren in die Zwischenablage und Beenden wählen",
-            Spanish: "Elige el comando que copiar al portapapeles y salir",
-            Vietnamese: "Chọn lệnh để sao chép vào bảng nhớ tạm và thoát"));
-        entries.Add("Command.CopyMenuBack", new(
-            English: "Back", Italian: "Indietro", French: "Retour",
-            German: "Zurück", Spanish: "Volver", Vietnamese: "Quay lại"));
+
         entries.Add("Command.Copied", new(
             English: "Command copied. Nothing was executed.",
             Italian: "Comando copiato. Non è stato eseguito nulla.",

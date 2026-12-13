@@ -41,7 +41,8 @@ internal static class CommandCopyView
     {
         var copied = !string.IsNullOrWhiteSpace(command) && clipboard.TryCopy(command);
 
-        console.MarkupLine($"  [{(copied ? TerminalTheme.Success : TerminalTheme.Warning)}]{Markup.Escape(text.Text(copied ? "Command.Copied" : "Command.CopyFailed"))}[/]");
+        ConversationText.Write(console, new Text(text.Text(copied ? "Command.Copied" : "Command.CopyFailed"),
+            Style.Parse(copied ? TerminalTheme.Success : TerminalTheme.Warning)));
 
         if (copied && exitAfterCopy)
         {

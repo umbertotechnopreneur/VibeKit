@@ -47,14 +47,23 @@ internal sealed class InlineCommandEditor(IAnsiConsole console, ILocalizationSer
                 if (!view.Usable) continue;
 
                 error = null;
-                if (input.PasteTooLong || input.Paste is { } value && !buffer.Insert(value))
+                if (input.Paste is { } pasteText && HelpMe.Models.CommandInput.HasUnsafeControls(pasteText))
+                    error = text.Text("Command.BadPaste");
+                else if (input.PasteTooLong || input.Paste is { } value && !buffer.Insert(value))
                 {
                     error = text.Text("Chat.InputTooLong", limit);
                 }
                 else if (input.Key is { } key)
                 {
                     if (key is { Key: ConsoleKey.Enter, Modifiers: 0 })
+                    {
+                        if (HelpMe.Models.CommandInput.HasUnsafeControls(buffer.Text))
+                        {
+                            error = text.Text("Command.BadPaste");
+                            continue;
+                        }
                         return string.IsNullOrWhiteSpace(buffer.Text) ? null : buffer.Text;
+                    }
                     if (key is { Key: ConsoleKey.U, Modifiers: ConsoleModifiers.Control })
                         buffer = new ChatInputBuffer(limit);
                     else if (!buffer.Edit(key))

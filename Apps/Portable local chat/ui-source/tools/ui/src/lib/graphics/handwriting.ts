@@ -140,14 +140,15 @@ export async function appendHandwriting(
 				? 'Puoi indicarmi un testo breve in caratteri latini, senza simboli speciali?'
 				: 'Could you provide a short passage in Latin letters without special symbols?'
 		};
-	const tune: Tune = { size: 1, weight: 1, slant: 0, seed: 0 };
+	const [seed] = crypto.getRandomValues(new Uint32Array(1));
+	const tune: Tune = { size: 1, weight: 1, slant: 0, seed };
 	let best: { canvas: HTMLCanvasElement; confirmed: boolean; cost: number } | undefined;
 	let trial: ReturnType<typeof writeParagraph>;
 	try {
 		const limit = loadQuality().loops;
 		for (let attempt = 0; attempt < limit; attempt++) {
 			signal.throwIfAborted();
-			tune.seed = attempt;
+			tune.seed = seed + attempt * 431;
 			status(
 				(it
 					? 'Scrivo e rileggo il paragrafo, passaggio '

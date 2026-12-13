@@ -1,9 +1,10 @@
+import { measureHandVariation, variationField, type SampleBand } from './hand-variation';
 import { glyph, type Point } from './pen-paths';
 import type { Rect } from './precision';
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 const median = (a: number[]) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
-type Band = { rule: number; left: number; right: number; baseline: number; height: number };
+type Band = SampleBand & { rule: number };
 
 // Locate the printed ruling independently of the handwriting. A long
 // horizontal intensity dip is a ruling. Short dark strokes belong to ink.
@@ -134,6 +135,7 @@ export function readNotebook(source: HTMLCanvasElement, it: boolean) {
 		slant,
 		height: xHeight / scale,
 		stroke: stroke / scale,
+		variation: measureHandVariation(ink, w, bands, xHeight, stroke),
 		pitch: pitch / scale
 	};
 }
@@ -198,7 +200,8 @@ export function writeParagraph(
 	ctx.drawImage(source, 0, 0);
 	const mask = document.createElement('canvas');
 	const pen = mask.getContext('2d', { willReadFrequently: true })!;
-	const rng = random(987313 + adjust.seed * 431);
+	const rng = random(adjust.seed);
+	const texture = random(adjust.seed ^ 0x4ef23bd1);
 	try {
 		for (const [n, line] of wraps.entries()) {
 			signal.throwIfAborted();
@@ -211,27 +214,48 @@ export function writeParagraph(
 			pen.scale(factor, factor);
 			pen.lineCap = 'round';
 			pen.lineJoin = 'round';
-			const phase = rng() * 3.1;
-			const dy = (x: number) =>
-				sy * (1.22 * Math.sin(x / (125 * sx) + phase) + 0.58 * Math.sin(x / (48 * sx) + phase * 2));
+			const drift = variationField(rng, source.width, book.height * 5.2);
+			const pressureDrift = variationField(rng, source.width, book.height * 2.8);
+			const slantDrift = variationField(rng, source.width, book.height * 3.7);
+			const fade = variationField(texture, source.width, Math.max(2, book.stroke * 1.8));
+			const lineOffset = book.height * 0.037 * rng();
 			const start = book.left + rng() * sy * 3.6;
 			let x = start;
-			const kx = sx * Math.min(1, (book.right - start - 0.55 * book.height) / (length(line) * sx));
-			let previous: Point | undefined;
-			let rhythm = rng();
-			for (const ch of line) {
+			let wordRhythm = rng();
+			const shapes = Array.from(line, (ch) => {
 				if (ch === ' ') {
-					x += kx * (23 + rng() * 3.5);
-					previous = undefined;
-					rhythm = rng();
-					continue;
+					wordRhythm = rng();
+					return { letter: undefined, width: 23 + rng() * 6, stretch: 1, rhythm: wordRhythm };
 				}
 				const letter = glyph(ch)!;
-				const tilt = slope + 0.059 * rng() + 0.038 * rhythm;
-				const vy = sy * (1 + 0.067 * rng() + 0.03 * rhythm);
-				const vx = kx * (1 + 0.052 * rng());
-				const base = baseline - origin + dy(x) + rng() * sy * 0.84;
-				const thickness = book.stroke * adjust.weight * (1 + 0.09 * rng());
+				const stretch = 1 + 0.088 * rng() + 0.052 * wordRhythm;
+				return { letter, width: letter.width * stretch, stretch, rhythm: wordRhythm };
+			});
+			const lineWidth = shapes.reduce((sum, shape) => sum + shape.width, 0);
+			const kx = Math.min(sx, (book.right - start - 0.55 * book.height) / lineWidth);
+			let previous: Point | undefined;
+			for (const { letter, width, stretch, rhythm } of shapes) {
+				if (!letter) {
+					x += kx * width;
+					previous = undefined;
+					continue;
+				}
+				const tilt = slope + 0.07 * slantDrift(x) + 0.055 * rng();
+				const vy = sy * (1 + book.variation.height * (0.72 * rng() + 0.44 * rhythm));
+				const vx = kx * stretch;
+				const base =
+					baseline -
+					origin +
+					lineOffset +
+					book.height * book.variation.drift * drift(x) +
+					sy * (1.3 * rng() + 0.65 * rhythm);
+				// Vary the curvature of the ascenders and descenders as well as
+				// their size. Leave the exit near the baseline for the ligature.
+				const bend = 0.003 * rng();
+				const thickness =
+					book.stroke *
+					adjust.weight *
+					(1 + book.variation.pressure * (0.72 * pressureDrift(x) + 0.54 * rng()));
 				for (const [p, path] of letter.paths.entries()) {
 					let prev = p === 0 && letter.lower ? previous : undefined;
 					let pressure = 0.89;
@@ -248,7 +272,7 @@ export function writeParagraph(
 					for (let j = begin; j < path.length; j++) {
 						const [u, v] = path[j];
 						const end: Point = [
-							x + vx * u + vy * v * tilt + sy * rng() * 0.26,
+							x + vx * u + vy * v * (tilt + bend * v) + sy * rng() * 0.23,
 							base - v * vy + sy * rng() * 0.23
 						];
 						if (prev) {
@@ -267,7 +291,7 @@ export function writeParagraph(
 					}
 					if (p === 0) previous = letter.lower ? prev : undefined;
 				}
-				x += letter.width * vx;
+				x += width * kx;
 			}
 			if (x > source.width - book.height * 0.5) {
 				out.width = out.height = 0;
@@ -300,8 +324,11 @@ export function writeParagraph(
 					out.width = out.height = 0;
 					return;
 				}
-				opacity = clamp(opacity * (1.05 + 0.09 * rng()), 0, 1);
-				const grain = rng() * 10 + (pixels[p + 1] - 225) * 0.23;
+				// Sparse thinning of the ink simulates a dry ballpoint without
+				// fully erasing strokes or adding marks around the writing.
+				const dry = Math.max(0, fade((idx % w) + Math.floor(idx / w) * 0.34) - 0.72);
+				opacity = clamp(opacity * (1.05 + 0.09 * texture() - 0.72 * dry), 0, 1);
+				const grain = texture() * 10 + (pixels[p + 1] - 225) * 0.23;
 				for (let c = 0; c < 3; c++)
 					pixels[p + c] += opacity * (book.rgb[c] + grain - pixels[p + c]);
 			}

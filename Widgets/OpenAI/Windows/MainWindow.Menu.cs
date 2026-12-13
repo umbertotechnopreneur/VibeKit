@@ -10,6 +10,7 @@ public sealed partial class MainWindow
 {
     private const double MenuButtonWidth = 34;
     private readonly SolidColorBrush menuAccent = new();
+    private readonly SolidColorBrush historyInk = new(), sourcesInk = new();
     private readonly List<(FontIcon Icon, uint Light, uint Dark)> menuIcons = [];
     private readonly Flyout widgetMenu = new() { ShouldConstrainToRootBounds = false };
     private readonly StackPanel commands = new() { Spacing = 2, Width = 228 };
@@ -38,6 +39,8 @@ public sealed partial class MainWindow
         widgetMenu.Content = commands;
 
         commands.Children.Add(MenuCommand("Settings", MenuIcon("\uE713", 0x2167A5, 0x8CCCFF), () => _ = ShowSettingsAsync()));
+        commands.Children.Add(MenuCommand("Token history", TokenHistoryWindow.CreatePulse(historyInk), ShowTokenHistory));
+        commands.Children.Add(MenuCommand("Token sources", SourcesIcon(), ShowCounterDetails));
         commands.Children.Add(MenuCommand(ModelCostsTitle, MenuIcon("\uE9D9", 0x9A5104, 0xFFBB67), ShowModelCosts));
         menuWarning.Foreground = WarningText;
         menuWarning.Margin = new(38, 0, 8, 4);
@@ -122,9 +125,24 @@ public sealed partial class MainWindow
     private void ApplyMenuTheme(bool dark)
     {
         menuAccent.Color = systemSettings.GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Accent);
+        historyInk.Color = Rgb(dark ? 0x4ACFCDu : 0x006D78u);
+        sourcesInk.Color = Rgb(dark ? 0x7CE897u : 0x176937u);
         foreach (var (icon, light, darkColor) in menuIcons)
             icon.Foreground = new SolidColorBrush(Rgb(dark ? darkColor : light));
     }
+
+    private Border SourcesIcon() => new()
+    {
+        Width = 17, Height = 15, CornerRadius = new(2), BorderThickness = new(1.3), BorderBrush = sourcesInk,
+        Child = new Grid
+        {
+            Children =
+            {
+                new Border { BorderBrush = sourcesInk, BorderThickness = new(0, 1, 0, 1), Height = 5, VerticalAlignment = VerticalAlignment.Center },
+                new Border { Background = sourcesInk, Width = 1, Margin = new(5, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }
+            }
+        }
+    };
 
     private Grid MenuSwitch(string label, string id, FontIcon icon, Action<bool> change, out ToggleSwitch toggle)
     {
@@ -152,7 +170,7 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private Button MenuCommand(string label, FontIcon icon, Action action)
+    private Button MenuCommand(string label, UIElement icon, Action action)
     {
         var button = Button(MenuRow(icon, Text(label, 14), null), label);
         ToolTipService.SetToolTip(button, null);
@@ -167,7 +185,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    private static Grid MenuRow(FontIcon icon, TextBlock label, FrameworkElement? trailing)
+    private static Grid MenuRow(UIElement icon, TextBlock label, FrameworkElement? trailing)
     {
         var row = new Grid { ColumnSpacing = 10, MinHeight = 36 };
         row.ColumnDefinitions.Add(new() { Width = new(20) });

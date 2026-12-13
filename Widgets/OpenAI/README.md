@@ -18,9 +18,22 @@ The widget shows the selected allowance remaining, **Remaining Credits**, **Esti
 
 The shared generated icon is used by the executable, window/header, About, Start/app-menu entries and packages. Metrics use monospace typography. Text gradients use the system accent and adjust their lightness to the system theme: native WinUI gradient brushes on Windows and native Pango/Cairo snapshots on GTK. Toolbar controls show only their icons at rest.
 
-The right-hand toolbar contains the pin and window commands, with the two branding icons centered below. The photo-based signal at left blends three alpha layers from green to amber between 100% and 50% remaining, then from amber to red. It flickers briefly about every five minutes when animations are enabled. The app icon opens the [OpenAI Usage project page](https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/OpenAI), and the VibeWare logo opens the [VibeWare manifesto](https://umbertogiacobbi.biz/vibeware/manifesto).
+On Windows, the top-right toolbar has shortcuts for token history and sources, followed by field reordering and the widget menu. Reordering appears when at least two fields are visible. The menu also offers both token windows.
 
 Both interfaces are native. No HTML, JavaScript UI, WebView or WebGPU renderer is used. Windows App SDK brings three WebView2 binaries transitively; they are present in the package but are not instantiated by this app. Their disk presence is distinct from a browser runtime running in memory.
+
+## Token history on Windows
+
+| Toolbar icon | Independent window | What it shows |
+| --- | --- | --- |
+| Teal pulse | **Token history** | A paper strip with one sample per completed 10 minutes. Choose 1, 6 or 24 hours and include or exclude cached input. Move the pen to inspect an interval, its time and exact count. |
+| Green table | **Token sources** | Six counters, their source fields or calculations, and their values. The period and peak follow the chart settings. |
+
+Open either window directly. Select its icon again to bring it to the front. Both windows share one local reader, which refreshes after each ten-minute boundary while either window is open.
+
+The reader uses `token_count` events from saved and archived Codex sessions under `CODEX_HOME` (by default `%USERPROFILE%\.codex`). A fresh widget installation can show up to 24 hours of existing activity on this PC. Missing intervals appear as gaps. The reader makes no additional requests to OpenAI and cannot recover ChatGPT conversations or sessions stored only on other devices.
+
+**All counts are indicative.** A local profile can contain activity from more than one account. For account usage, follow the [official OpenAI usage link](https://chatgpt.com/codex/settings/usage) in the windows.
 
 ## Built with care
 
@@ -36,13 +49,15 @@ A separate watchdog starts before the widget begins account polling. The limit i
 - Errors, connection-state changes and guard events are logged locally under the state directory's `logs` folder. JSONL logs rotate at 512 KiB and keep one backup; a small `watchdog.json` heartbeat records the monitored memory and limit. Raw account payloads, credentials and conversation contents are not logged.
 - The Codex executable is resolved from process/user PATH and standard installation links, including WinGet. A stale Explorer PATH no longer prevents a locally installed Codex CLI from being found.
 
-Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). The account reader retains its history and analytics internally; the UI presents only the compact summary.
+Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000).
 
 ## Tray and compact widget
 
+- In the Windows model cost display, one or two illuminated Nixie digits occasionally dim for a fraction of a second. This happens at most three times per minute. Turning off Windows animations also turns off this effect.
+
 - The close button asks whether to exit, minimize to the notification area or cancel. Polling and memory protection continue while hidden.
 - Left-click the tray icon to reopen. Right-click offers Open, About, Settings, the owner's website, the VibeWare manifesto and Exit. Website actions open the browser only when explicitly clicked.
-- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. On Windows, drag any part of the floating widget except its menu button, including labels and counters. The menu offers compact mode, auto size for a floating widget, and an expandable dock section for the top, bottom, left or right screen edge. Tiles are centered when space is available; a docked window has square corners at the screen edge and rounded corners toward the desktop. The widget remembers its display, floating position, dock edge and compact mode. If the saved display is unavailable, it uses the primary display; a floating widget starts near its upper-left corner. On GTK, the compositor move gesture excludes buttons. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. **Remaining Credits Percentage** divides the current balance by the positive **Credit alert threshold** in Settings and caps the meter at 100%. It displays a dash if the threshold or balance is unavailable.
+- Drag either side edge to resize the widget down to 300 logical pixels. Tiles wrap and the height follows the number of rows. On Windows, drag the floating widget by its labels or counters. The toolbar and model controls stay clickable. The menu offers compact mode, auto size for a floating widget, and an expandable dock section for the top, bottom, left or right screen edge. Tiles are centered when space is available; a docked window has square corners at the screen edge and rounded corners toward the desktop. The widget remembers its display, floating position, dock edge and compact mode. If the saved display is unavailable, it uses the primary display; a floating widget starts near its upper-left corner. On GTK, the compositor move gesture excludes buttons. Preferences lets you reorder modules with the grip and toggle their visibility. Allowance bars track the percentage remaining. **Remaining Credits Percentage** divides the current balance by the positive **Credit alert threshold** in Settings and caps the meter at 100%. It displays a dash if the threshold or balance is unavailable.
 - Windows uses a native Shell notification icon and menu; no Windows Forms or browser UI is added. Toolbar glyphs retain theme-aware foregrounds even when pressed/selected. The taskbar/shortcut use an explicit app identity.
 - Ubuntu uses the native StatusNotifierItem/DBusMenu protocol. The desktop must provide a compatible tray host (as supplied by Ubuntu's indicator integration). If absent, the app leaves its window accessible and disables the hide-to-tray option. No desktop extension is installed automatically. Native GNOME tray execution is not verified in this environment.
 
@@ -53,7 +68,7 @@ Token quantities use decimal prefixes **K, M, G, T, P, E** (powers of 1,000). Th
 >
 > Want to maintain a Mac version? [Start here](https://github.com/umbertotechnopreneur/VibeKit/issues/new?title=%5BOpenAI%20Usage%5D%20) with ideas for a native widget, tray controls and reliable shutdown. Use synthetic data in reports; keep account details private.
 
-## Install OpenAI Usage 0.4.35
+## Install the published OpenAI Usage 0.4.35 release
 
 Download the package for your platform from the [OpenAI Usage 0.4.35 release](https://github.com/umbertotechnopreneur/VibeKit/releases/tag/openai-usage%2Fv0.4.35).
 
@@ -80,7 +95,7 @@ The widget starts a private stdio `codex app-server`, initializes it and issues 
 | Allowance and reset | `account/rateLimits/read`; windows are identified by actual duration, not primary/secondary position. Weekly Codex is preferred; a previously configured window remains honored. |
 | Credit balance | Returned balance, unlimited state or unavailable. Credits are distinct from earned full-reset vouchers. |
 | Earned reset vouchers | `account/rateLimits/read` returns the available count and may include expiry dates. The **Available resets** field displays the count, with expiry details in its tooltip. |
-| Token chart, daily average and previous week | `account/usage/read` daily buckets; available remotely without waiting for local collection. Missing dates are unavailable, not zero. |
+| Account totals, daily average and previous week | `account/usage/read` daily buckets, separate from the local ten-minute chart. Missing dates are unavailable. |
 | Plan | `account/read`, retained by the shared backend. |
 | Quota history | Local percentage observations, isolated by hashed account identity, window and plan. The account API does not provide historical daily quota percentages. |
 | Autonomy | Remaining percentage points divided by observed daily percentage-point consumption. Tokens are never assumed equivalent to quota percentage. |
@@ -89,7 +104,7 @@ Account data refreshes every 60 seconds; the countdown updates every second. Req
 
 Forecasts use complete local calendar days within the preceding seven days when available. Otherwise, at least one hour of valid observations within those seven days can provide a partial estimate, labeled as such in its tooltip. Gaps over three minutes, reset crossings, decreases in used percentage and plan changes are excluded. Closing the widget or sleeping the computer leaves unobserved periods; there is no background service or historical quota backfill. Zero observed consumption has no finite exhaustion estimate, and an upcoming reset can occur before the estimated exhaustion time.
 
-Token buckets expose dates without a documented timezone. Labels are preserved rather than rebucketed; current local and UTC dates are conservatively excluded. The backend carries the ending date and this limitation. Service-reported tokens are not a universal remaining-token budget.
+Account token buckets expose dates without a documented timezone. The backend preserves the date labels, excludes the current local and UTC dates and reports the ending date. Token counts alone cannot tell you how much quota remains.
 
 ## Windows
 

@@ -37,6 +37,13 @@ internal static class WidgetAbout
         if (details is not null)
             content.Children.Add(details);
 
+        content.Children.Add(CreateManifestoLink(initiative));
+        content.Children.Add(CreateLinks(sourceUrl, dark, followTheme));
+        return content;
+    }
+
+    internal static HyperlinkButton CreateManifestoLink(Image initiative)
+    {
         var badge = new HyperlinkButton
         {
             Content = initiative, NavigateUri = new Uri(Manifesto),
@@ -45,19 +52,22 @@ internal static class WidgetAbout
         };
         AutomationProperties.SetName(badge, "VibeWare manifesto");
         ToolTipService.SetToolTip(badge, "VibeWare manifesto");
-        content.Children.Add(badge);
+        return badge;
+    }
 
+    internal static Grid CreateLinks(string sourceUrl, bool dark = false, bool followTheme = false,
+        FontFamily? fontFamily = null, string websiteLabel = "UmbertoGiacobbi.biz")
+    {
         var links = new Grid { ColumnSpacing = 8, RowSpacing = 4 };
-        links.Children.Add(Link("UmbertoGiacobbi.biz", Website, "\uE774", dark, followTheme));
-        var source = Link("Source", sourceUrl, "\uE943", dark, followTheme);
+        links.Children.Add(Link(websiteLabel, Website, "\uE774", dark, followTheme, fontFamily));
+        var source = Link("Source", sourceUrl, "\uE943", dark, followTheme, fontFamily);
         ToolTipService.SetToolTip(source, "View this utility in the VibeKit repository.");
         links.Children.Add(source);
-        links.Children.Add(Link("Terms", Terms, "\uE8A5", dark, followTheme));
-        links.Children.Add(Link("Privacy", Privacy, "\uE72E", dark, followTheme));
+        links.Children.Add(Link("Terms", Terms, "\uE8A5", dark, followTheme, fontFamily));
+        links.Children.Add(Link("Privacy", Privacy, "\uE72E", dark, followTheme, fontFamily));
         ArrangeLinks(links, 1);
         links.SizeChanged += (_, e) => ArrangeLinks(links, e.NewSize.Width >= 550 ? 4 : e.NewSize.Width >= 350 ? 2 : 1);
-        content.Children.Add(links);
-        return content;
+        return links;
     }
 
     private static SolidColorBrush Brush(byte red, byte green, byte blue) =>
@@ -75,7 +85,7 @@ internal static class WidgetAbout
         return label;
     }
 
-    private static HyperlinkButton Link(string text, string url, string glyph, bool dark, bool followTheme)
+    private static HyperlinkButton Link(string text, string url, string glyph, bool dark, bool followTheme, FontFamily? fontFamily)
     {
         var foreground = dark ? Brush(158, 183, 204) : Brush(58, 106, 150);
         var pair = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -86,7 +96,7 @@ internal static class WidgetAbout
         };
         var caption = new TextBlock
         {
-            Text = text, FontFamily = Monospace, FontSize = 13,
+            Text = text, FontFamily = fontFamily ?? Monospace, FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center
         };
         pair.Children.Add(icon);

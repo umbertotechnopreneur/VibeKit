@@ -17,15 +17,9 @@ public sealed partial class MainWindow
 
     private void BuildReorderControls()
     {
-        reorderButton = Button("\uE8FD", "Reorder fields", SecondaryText);
-        reorderButton.Width = ReorderButtonWidth;
-        reorderButton.Height = menuButton.Height;
-        reorderButton.MinHeight = 0;
-        reorderButton.Padding = new(0);
-        reorderButton.VerticalAlignment = VerticalAlignment.Top;
+        reorderButton = WidgetAction(new FontIcon { Glyph = "\uE8FD", FontSize = 16, Foreground = SecondaryText },
+            "Reorder fields", "ReorderFields", () => SetReordering(!reordering));
         reorderButton.Opacity = .75;
-        AutomationProperties.SetAutomationId(reorderButton, "ReorderFields");
-        reorderButton.Click += (_, _) => SetReordering(!reordering);
 
         foreach (var module in modules)
         {

@@ -1,14 +1,9 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
-using Microsoft.UI;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Tools.Widgets;
 
 namespace OpenAIUsage.Windows;
 
@@ -16,13 +11,21 @@ public sealed partial class MainWindow
 {
     private const string ModelCostsTitle = "Model cost comparison";
     private const decimal SolBaseline = 1m;
-    private static readonly SolidColorBrush CostText = new(Rgb(0xFFF0DB));
-    private static readonly SolidColorBrush Copper = new(Rgb(0xA46A43));
-    private const double PanelInset = 10;
     private sealed record ModelCost(string Model, decimal Multiplier, string? Kind = null,
         decimal? OtherMultiplier = null, string? OtherKind = null)
     {
         public decimal HighestMultiplier => Math.Max(Multiplier, OtherMultiplier ?? Multiplier);
+        public string Name => Model.ToUpperInvariant();
+        public string First => Price(Multiplier);
+        public string? Second => OtherMultiplier is { } value ? Price(value) : null;
+        public string Description => Model + " " + First + (Second is null ? "" : $" {Kind}, {Second} {OtherKind}");
+
+        private static string Price(decimal value)
+        {
+            var format = CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator == ","
+                ? CultureInfo.CurrentCulture : CultureInfo.InvariantCulture;
+            return value.ToString("0.##", format) + "×";
+        }
     }
 
     // Standard speed. The supplied comparison expresses costs in units of GPT-6.2 Sol.
@@ -42,343 +45,228 @@ public sealed partial class MainWindow
         new("GPT-6 Astra", 5m / SolBaseline)
     ];
 
-    private Window? modelCostsWindow;
-    private ModelCostBubble? modelCostsBubble;
-    private Button modelCostsTab = null!;
-    private FontIcon modelCostsChevron = null!;
-    private Storyboard? modelCostsTransition;
-    private bool modelCostsClosing;
-    private bool modelCostsBelow;
+    private static readonly ModelCost[] OrderedCosts = StandardCosts.OrderByDescending(c => c.HighestMultiplier).ToArray();
+    private static readonly int FirstSlots = OrderedCosts.Max(cost => cost.First.Length);
+    private static readonly int SecondSlots = OrderedCosts.Max(cost => cost.Second?.Length ?? 0);
+    private const string CostReference = "GPT-6.2 SOL = 1×";
+    private static readonly string CostSource = FormattableString.Invariant(
+        $"{CostReference} · Standard speed · Updated {StandardCostsUpdated:dd MMM yyyy}");
+    private const double CostSeparatorHeight = 9;
+    private readonly Grid modelCostArea = new() { Margin = new(6, 12, 6, 0) };
+    private readonly Grid costSummary = new();
+    private readonly TextBlock costTitle = CostLabel("Model cost", 16);
+    private readonly FlipTile costRoller = new("Model", 240, 20, SecondaryText,
+        sizingCharacters: OrderedCosts.Max(c => c.Name.Length), digitDelay: new FlipTile.DigitDelay(0, 85), fixedColumns: true);
+    private readonly StackPanel costSelector = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly StackPanel selectedPrices = new() { Orientation = Orientation.Horizontal };
+    private readonly Viewbox priceView = new() { StretchDirection = StretchDirection.DownOnly, Height = 37 };
+    private readonly TextBlock allModelsLabel = CostLabel("All models", 16);
+    private Button allModels = null!;
+    private NixieReadouts? summaryTubes;
+    private double summaryScale;
+    private int costIndex = Math.Max(0, Array.FindIndex(OrderedCosts, c => c.Model == "GPT-5.6 Sol"));
+    private bool costsExpanded;
+    private readonly List<Image> summaryDigits = [], tableDigits = [];
+    private long nextFlicker = Environment.TickCount64 + Random.Shared.Next(8_000, 28_000);
 
-    private void BuildModelCostsTab()
+    private static TextBlock CostLabel(string text, double size, bool primary = false) => new()
     {
-        modelCostsChevron = new FontIcon { Glyph = "\uE70D", FontSize = 11, Foreground = SecondaryText };
-        modelCostsTab = Button(modelCostsChevron, "Show model cost comparison");
-        modelCostsTab.Width = 44;
-        modelCostsTab.Height = 17;
-        modelCostsTab.MinWidth = modelCostsTab.MinHeight = 0;
-        modelCostsTab.Padding = new(0);
-        modelCostsTab.HorizontalAlignment = HorizontalAlignment.Center;
-        modelCostsTab.VerticalAlignment = VerticalAlignment.Bottom;
-        modelCostsTab.CornerRadius = new(5, 5, 0, 0);
-        modelCostsTab.BorderThickness = new(1, 1, 1, 0);
-        UpdateModelCostsTab(false);
-        AutomationProperties.SetAutomationId(modelCostsTab, "ModelCostComparisonTab");
-        modelCostsTab.Click += (_, _) =>
-        {
-            if (modelCostsWindow is null) ShowModelCosts();
-            else DismissModelCosts();
-        };
-        root.Children.Add(modelCostsTab);
-    }
+        Text = text, Foreground = primary ? PrimaryText : SecondaryText, FontSize = size,
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap
+    };
 
-    private void UpdateModelCostsTab(bool open)
+    private void BuildModelCosts()
     {
-        modelCostsChevron.Glyph = open ? "\uE70E" : "\uE70D";
-        modelCostsTab.Background = new SolidColorBrush(open
-            ? ColorHelper.FromArgb(225, 53, 32, 22) : ColorHelper.FromArgb(38, 123, 129, 140));
-        modelCostsChevron.Foreground = open ? CostText : SecondaryText;
-        modelCostsTab.BorderBrush = open ? Copper : new SolidColorBrush(ColorHelper.FromArgb(90, 126, 125, 128));
-        string label = open ? "Hide model cost comparison" : "Show model cost comparison";
-        AutomationProperties.SetName(modelCostsTab, label);
-        ToolTipService.SetToolTip(modelCostsTab, label);
-    }
-
-    private void ShowModelCosts()
-    {
-        if (closed || exitPending || activeDialog is not null || root.XamlRoot is null) return;
-        if (modelCostsWindow is { } existing)
+        // This row spans the two toolbar columns as well as the metric viewport.
+        Grid.SetRow(modelCostArea, 1);
+        Grid.SetColumnSpan(modelCostArea, 3);
+        widgetBody.Children.Add(modelCostArea);
+        modelCostArea.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        modelCostArea.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        modelCostArea.Children.Add(new Border
         {
-            existing.Activate();
-            return;
-        }
-
-        var window = new Window { Title = ModelCostsTitle };
-        var surface = new Grid { RequestedTheme = ElementTheme.Dark, Padding = new(PanelInset) };
-        var bubble = new ModelCostBubble(surface);
-        var board = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
-        board.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        board.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
-        board.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        var header = new Grid();
-        var rows = new StackPanel();
-        var footer = new Grid();
-        footer.Children.Add(CreateVibeWareSiteButton());
-        var scroll = new ScrollViewer
-        {
-            Content = rows, IsTabStop = true, HorizontalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
-        AutomationProperties.SetName(scroll, ModelCostsTitle);
-        AutomationProperties.SetHelpText(scroll, "Sorted by highest multiplier. Press Escape to close.");
-        Grid.SetRow(scroll, 1);
-        Grid.SetRow(footer, 2);
-        board.Children.Add(header);
-        board.Children.Add(scroll);
-        board.Children.Add(footer);
-        // Keep the header and date fixed vertically. On narrow displays pan the whole board together.
-        surface.Children.Add(new ScrollViewer
-        {
-            Content = board, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Stretch
+            Height = 1, Background = SecondaryText, Opacity = .25, Margin = new(0, 0, 0, CostSeparatorHeight - 1)
         });
+        Grid.SetRow(costSummary, 1);
+        modelCostArea.Children.Add(costSummary);
+        costSummary.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        costSummary.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        costSummary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        costSummary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        costSummary.ColumnDefinitions.Add(new());
+        costSummary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        costSummary.Children.Add(costTitle);
 
-        double renderedScale = 0;
-        void RenderBoard(double scale)
+        costRoller.SetLabelPosition("hidden");
+        costSelector.Children.Add(Arrow("\uE76B", "Previous model", -1));
+        costSelector.Children.Add(costRoller);
+        costSelector.Children.Add(Arrow("\uE76C", "Next model", 1));
+        Grid.SetColumn(costSelector, 1);
+        costSummary.Children.Add(costSelector);
+        priceView.Child = selectedPrices;
+        costSummary.Children.Add(priceView);
+
+        allModels = CostDisclosure(allModelsLabel, false);
+        Grid.SetColumn(allModels, 3);
+        costSummary.Children.Add(allModels);
+        BuildCostTableHeader();
+
+        Button Arrow(string glyph, string name, int step)
         {
-            if (scale <= 0 || scale == renderedScale) return;
-            renderedScale = scale;
-            var matrix = new NixieMatrix(scale, MetricFont);
-            const string reference = "GPT-6.2 SOL = 1× · STANDARD";
-            var title = matrix.Row(ModelCostsTitle + ". " + reference, ModelCostsTitle);
-            matrix.Caption(title, reference, 23, 16, 17);
-            header.Children.Clear();
-            header.Children.Add(title);
-            rows.Children.Clear();
-            foreach (var cost in StandardCosts.OrderByDescending(cost => cost.HighestMultiplier))
-                rows.Children.Add(CreateCostRow(cost, matrix));
-            string updated = "LAST UPDATED " + StandardCostsUpdated.ToString("dd MMM yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
-            var date = matrix.Row(updated, "");
-            matrix.Caption(date, updated, 23, 14, 16, TextAlignment.Right);
-            if (footer.Children.Count > 1) footer.Children.RemoveAt(0);
-            footer.Children.Insert(0, date);
+            var arrow = Button(glyph, name, PrimaryText);
+            arrow.Padding = new(4);
+            arrow.VerticalAlignment = VerticalAlignment.Center;
+            arrow.Click += (_, _) => SelectCost((costIndex + step + OrderedCosts.Length) % OrderedCosts.Length);
+            return arrow;
         }
-        RenderBoard(root.XamlRoot.RasterizationScale);
-        surface.PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key != global::Windows.System.VirtualKey.Escape) return;
-            args.Handled = true;
-            DismissModelCosts();
-        };
+    }
 
-        window.Content = bubble.Root;
-        window.AppWindow.IsShownInSwitchers = false;
-        if (window.AppWindow.Presenter is OverlappedPresenter presenter)
+    private Button CostDisclosure(TextBlock label, bool expanded)
+    {
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        content.Children.Add(label);
+        content.Children.Add(new FontIcon
         {
-            presenter.SetBorderAndTitleBar(false, false);
-            presenter.IsMinimizable = presenter.IsMaximizable = presenter.IsResizable = false;
+            Glyph = expanded ? "\uE70E" : "\uE70D", FontSize = 13, Foreground = SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var action = expanded ? "Collapse model costs" : "Show all model costs";
+        var button = Button(content, action);
+        button.Padding = new(5, 3, 5, 3);
+        button.HorizontalAlignment = HorizontalAlignment.Right;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetAutomationId(button, expanded ? "CollapseModelCosts" : "ModelCostComparisonTab");
+        AutomationProperties.SetHelpText(button, CostSource);
+        ToolTipService.SetToolTip(button, action + "\n" + CostSource);
+        button.Click += (_, _) => SetCostsExpanded(!expanded);
+        return button;
+    }
+
+    private void SelectCost(int index)
+    {
+        costIndex = index;
+        UpdateSelectedCost();
+        if (costsExpanded) SetCostsExpanded(false);
+    }
+
+    private void UpdateSelectedCost()
+    {
+        var cost = OrderedCosts[costIndex];
+        costRoller.Set(cost.Name, CanAnimateWidget);
+        AutomationProperties.SetName(costRoller, cost.Description);
+        DescribeMetric(costRoller, cost.Description + "\n" + CostSource);
+        selectedPrices.Children.Clear();
+        summaryDigits.Clear();
+        AddReading(cost.Kind switch { "Input" => "In", "Uncached" => "Uncached", _ => null }, cost.First);
+        if (cost.Second is { } second)
+            AddReading(cost.OtherKind == "Output" ? "Out" : "Cached in", second);
+
+        void AddReading(string? label, string price)
+        {
+            var group = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            if (label is not null) group.Children.Add(CostLabel(label, 16));
+            group.Children.Add(summaryTubes!.Price(price, PrimaryText, summaryDigits));
+            selectedPrices.Children.Add(group);
         }
-        nint popupHandle = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        SetWindowLongPtr(popupHandle, -8,
-            WinRT.Interop.WindowNative.GetWindowHandle(this));
-        ModelCostBubble.RemoveSystemFrame(popupHandle);
-        modelCostsWindow = window;
-        modelCostsBubble = bubble;
-        UpdateModelCostsTab(true);
-        AppWindow.Changed += MoveModelCostsWithWidget;
-        root.SizeChanged += ModelCostsAnchorChanged;
-        var ownerRoot = root.XamlRoot;
-        ownerRoot.Changed += OwnerScaleChanged;
-        void OwnerScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args) => PositionModelCosts();
-        void PopupScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args) =>
-            RenderBoard(sender.RasterizationScale);
-        XamlRoot? popupRoot = null;
-        window.Closed += (_, _) =>
-        {
-            AppWindow.Changed -= MoveModelCostsWithWidget;
-            root.SizeChanged -= ModelCostsAnchorChanged;
-            ownerRoot.Changed -= OwnerScaleChanged;
-            if (popupRoot is not null) popupRoot.Changed -= PopupScaleChanged;
-            modelCostsTransition?.Stop();
-            modelCostsTransition = null;
-            modelCostsClosing = false;
-            modelCostsWindow = null;
-            modelCostsBubble = null;
-            UpdateModelCostsTab(false);
-        };
-        PositionModelCosts();
-        bool animate = systemSettings.AnimationsEnabled;
-        if (animate) surface.Opacity = 0;
-        surface.Loaded += (_, _) =>
-        {
-            if (modelCostsWindow != window || modelCostsClosing || popupRoot is not null) return;
-            PositionModelCosts(forceShape: true);
-            popupRoot = surface.XamlRoot;
-            popupRoot.Changed += PopupScaleChanged;
-            RenderBoard(popupRoot.RasterizationScale);
-            if (animate) AnimateModelCosts(window, surface, opening: true);
-            scroll.Focus(FocusState.Programmatic);
-        };
-        window.Activate();
     }
 
-    private static Button CreateVibeWareSiteButton()
+    private void FlickerCostDigits()
     {
-        const double iconSize = 24;
-        // Frame the floppy-disk mark from the existing artwork, above the wordmark.
-        var mark = new Canvas
+        long now = Environment.TickCount64;
+        if (now < nextFlicker) return;
+        // One schedule for both layouts. Four events always span more than a minute.
+        nextFlicker = now + Random.Shared.Next(21_000, 48_000);
+        if (!CanAnimateWidget || exitPending || activeDialog is not null || reordering) return;
+
+        var digits = costsExpanded ? tableDigits : summaryDigits;
+        var visible = digits.Where(IsVisibleDigit).ToArray();
+        if (visible.Length == 0) return;
+        Random.Shared.Shuffle(visible);
+        Dip(visible[0], 0);
+        if (visible.Length > 1 && Random.Shared.Next(4) == 0)
+            Dip(visible[1], Random.Shared.Next(25, 65));
+
+        bool IsVisibleDigit(Image digit)
         {
-            Width = iconSize, Height = iconSize,
-            Clip = new RectangleGeometry { Rect = new(0, 0, iconSize, iconSize) }
-        };
-        var image = new Image
+            if (!digit.IsLoaded || digit.ActualHeight <= 0) return false;
+            if (!costsExpanded) return true;
+            var center = digit.TransformToVisual(costScroll).TransformPoint(new(digit.ActualWidth / 2, digit.ActualHeight / 2));
+            return center.Y >= 0 && center.Y < costScroll.ActualHeight && center.X >= 0 && center.X < costScroll.ActualWidth;
+        }
+
+        static void Dip(Image tube, int delay)
         {
-            Width = 49, Height = 49,
-            Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Branding", "VibeWare.png")))
-        };
-        Canvas.SetLeft(image, (iconSize - image.Width) / 2);
-        Canvas.SetTop(image, -7.4);
-        mark.Children.Add(image);
-
-        var link = Button(mark, "Visit the VibeWare website");
-        link.Margin = new(0, 0, 3, 0);
-        link.Padding = new(4);
-        link.HorizontalAlignment = HorizontalAlignment.Right;
-        link.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetAutomationId(link, "VibeWareWebsite");
-        link.Click += (_, _) => OpenLink(WidgetAbout.Website);
-        return link;
-    }
-
-    private void DismissModelCosts()
-    {
-        if (modelCostsWindow is not { } window || modelCostsBubble is not { } bubble || modelCostsClosing) return;
-        modelCostsClosing = true;
-        if (systemSettings.AnimationsEnabled)
-            AnimateModelCosts(window, bubble.Body, opening: false);
-        else
-            window.Close();
-    }
-
-    private void AnimateModelCosts(Window window, Grid frame, bool opening)
-    {
-        var translation = frame.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        double offset = modelCostsBelow ? -16 : 16;
-        double fromY = opening ? offset : translation.Y;
-        double fromOpacity = opening ? 0 : frame.Opacity;
-        modelCostsTransition?.Stop();
-        frame.RenderTransform = translation;
-        frame.Opacity = fromOpacity;
-        translation.Y = fromY;
-
-        var transition = new Storyboard();
-        Add(frame, nameof(Grid.Opacity), fromOpacity, opening ? 1 : 0);
-        Add(translation, nameof(TranslateTransform.Y), fromY, opening ? 0 : offset);
-        transition.Completed += (_, _) =>
-        {
-            if (modelCostsTransition != transition) return;
-            modelCostsTransition = null;
-            frame.Opacity = opening ? 1 : 0;
-            translation.Y = opening ? 0 : offset;
-            transition.Stop();
-            if (!opening) window.Close();
-        };
-        modelCostsTransition = transition;
-        transition.Begin();
-
-        void Add(DependencyObject target, string property, double from, double to)
-        {
-            var animation = new DoubleAnimation
+            var animation = new DoubleAnimationUsingKeyFrames
             {
-                From = from, To = to, Duration = TimeSpan.FromMilliseconds(opening ? 220 : 170),
-                EasingFunction = new CubicEase { EasingMode = opening ? EasingMode.EaseOut : EasingMode.EaseIn },
-                EnableDependentAnimation = true
+                BeginTime = TimeSpan.FromMilliseconds(delay), FillBehavior = FillBehavior.Stop
             };
-            Storyboard.SetTarget(animation, target);
-            Storyboard.SetTargetProperty(animation, property);
-            transition.Children.Add(animation);
+            void Frame(int ms, double opacity) => animation.KeyFrames.Add(new LinearDoubleKeyFrame
+            {
+                KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Value = opacity
+            });
+            Frame(0, 1);
+            Frame(40, .82 + Random.Shared.NextDouble() * .06);
+            Frame(86, .99);
+            Frame(118, .93);
+            Frame(195, 1);
+            Storyboard.SetTarget(animation, tube);
+            Storyboard.SetTargetProperty(animation, "Opacity");
+            var blink = new Storyboard { Children = { animation } };
+            blink.Begin();
         }
     }
 
-    private void MoveModelCostsWithWidget(AppWindow sender, AppWindowChangedEventArgs args)
+    private void ShowModelCosts() => SetCostsExpanded(true);
+
+    private void SetCostsExpanded(bool expanded)
     {
-        if (!AppWindow.IsVisible) modelCostsWindow?.Close();
-        else if (args.DidPositionChange || args.DidSizeChange) PositionModelCosts();
+        if (closed || exitPending || activeDialog is not null || !root.IsLoaded) return;
+        if (expanded != costsExpanded)
+        {
+            costsExpanded = expanded;
+            modelCostArea.Children.Remove(expanded ? costSummary : costTable);
+            modelCostArea.Children.Add(expanded ? costTable : costSummary);
+            FitWindow();
+        }
+        (expanded ? collapseCosts : allModels).Focus(FocusState.Programmatic);
     }
 
-    private void ModelCostsAnchorChanged(object sender, SizeChangedEventArgs args) => PositionModelCosts();
-
-    private void PositionModelCosts(bool forceShape = false)
+    private double FitModelCosts(double availableWidth, double availableHeight, double dpi)
     {
-        if (modelCostsWindow is not { } window || modelCostsBubble is not { } bubble || root.XamlRoot is null) return;
-        SyncOwnedWindowZOrder(window);
+        double width = Math.Max(1, availableWidth - modelCostArea.Margin.Left - modelCostArea.Margin.Right);
+        bool wrap = width < 780;
+        bool narrow = width < 490;
+        costSummary.ColumnSpacing = wrap ? 6 : Math.Clamp((width - 740) / 4, 10, 48);
+        costSummary.RowSpacing = wrap ? 5 : 0;
+        costTitle.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        costRoller.FitWidth(narrow ? Math.Clamp(width - 72, 140, 256) : Math.Clamp(width * .26, 188, 300), 20);
+        Grid.SetColumn(costSelector, narrow ? 0 : 1);
+        Grid.SetColumnSpan(costSelector, narrow ? 4 : 1);
+        costSelector.HorizontalAlignment = HorizontalAlignment.Center;
+        allModelsLabel.Visibility = width < 410 ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(allModels, narrow ? 1 : 0);
+        Grid.SetRow(priceView, wrap ? 1 : 0);
+        Grid.SetColumn(priceView, wrap ? 0 : 2);
+        Grid.SetColumnSpan(priceView, narrow ? 3 : wrap ? 4 : 1);
+        selectedPrices.Spacing = Math.Clamp(width * .05, 14, 54);
+        if (summaryTubes is null || dpi != summaryScale)
+        {
+            summaryScale = dpi;
+            summaryTubes = new NixieReadouts(dpi, 36);
+            UpdateSelectedCost();
+        }
 
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        double scale = root.XamlRoot.RasterizationScale;
-        var clientOrigin = new ScreenPoint();
-        int center;
-        int widgetTop;
-        int widgetBottom;
-        if (ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(this), ref clientOrigin))
+        costSummary.Measure(new(width, double.PositiveInfinity));
+        double summaryHeight = costSummary.DesiredSize.Height;
+        double chrome = modelCostArea.Margin.Top + CostSeparatorHeight;
+        double height = summaryHeight;
+        if (costsExpanded)
         {
-            var anchor = modelCostsTab.TransformToVisual(root).TransformPoint(new(modelCostsTab.ActualWidth / 2, 0));
-            center = clientOrigin.X + (int)Math.Round(anchor.X * scale);
-            widgetTop = clientOrigin.Y;
-            widgetBottom = widgetTop + (int)Math.Round(root.ActualHeight * scale);
+            FitCostTable(width, dpi, Math.Max(summaryHeight, availableHeight - chrome));
+            costTable.Measure(new(width, double.PositiveInfinity));
+            height = costTable.DesiredSize.Height;
         }
-        else
-        {
-            var origin = AppWindow.Position;
-            var size = AppWindow.Size;
-            center = origin.X + size.Width / 2;
-            widgetTop = origin.Y;
-            widgetBottom = origin.Y + size.Height;
-        }
-        int gap = (int)Math.Round(2 * scale);
-        int density = NixieMatrix.Density(scale);
-        int padding = 2 * (int)Math.Ceiling((PanelInset + 2) * scale);
-        int width = Math.Min(NixieMatrix.WidthPixels(density) + padding, area.Width);
-        int bodyHeight = (StandardCosts.Length + 2) * NixieMatrix.RowPixels(density);
-        int desiredHeight = Math.Min(bodyHeight + padding + (int)Math.Ceiling(ModelCostBubble.PointerHeight * scale), area.Height);
-        int bottom = area.Y + area.Height;
-        int below = Math.Clamp(widgetBottom + gap, area.Y, bottom);
-        int above = Math.Clamp(widgetTop - gap, area.Y, bottom);
-        int belowSpace = bottom - below;
-        int aboveSpace = above - area.Y;
-        bool placeBelow = belowSpace >= desiredHeight || belowSpace >= aboveSpace;
-        modelCostsBelow = placeBelow;
-        int height = Math.Min(desiredHeight, placeBelow ? belowSpace : aboveSpace);
-        if (height < 150 * scale) height = desiredHeight;
-        int x = Math.Clamp(center - width / 2, area.X, area.X + area.Width - width);
-        int y = Math.Clamp(placeBelow ? below : above - height, area.Y, bottom - height);
-        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        var position = window.AppWindow.Position;
-        var sizeNow = window.AppWindow.Size;
-        if (position.X != x || position.Y != y || sizeNow.Width != width || sizeNow.Height != height)
-        {
-            const uint noZOrderOrActivation = 0x0004 | 0x0010;
-            if (!SetWindowPos(hwnd, 0, x, y, width, height, noZOrderOrActivation))
-                window.AppWindow.MoveAndResize(new(x, y, width, height));
-        }
-        bubble.Place(hwnd, width, height, center - x, scale, placeBelow, forceShape);
+        costExpansionPixels = (int)Math.Ceiling((height + chrome) * dpi) - (int)Math.Ceiling((summaryHeight + chrome) * dpi);
+        return chrome + height;
     }
-
-    private static Grid CreateCostRow(ModelCost cost, NixieMatrix matrix)
-    {
-        var format = CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator == ","
-            ? CultureInfo.CurrentCulture : CultureInfo.InvariantCulture;
-        string Price(decimal value) => value.ToString("0.##", format) + "×";
-        string first = Price(cost.Multiplier);
-        string? second = cost.OtherMultiplier is { } other ? Price(other) : null;
-        string description = $"{cost.Model} {first} {cost.Kind}";
-        if (second is not null) description += $" / {second} {cost.OtherKind}";
-        var row = matrix.Row(description, cost.Model, first, second);
-        if (second is not null)
-        {
-            int labelStart = NixieMatrix.PriceColumn + NixieMatrix.PriceCells(first);
-            int otherStart = NixieMatrix.SecondPriceColumn + NixieMatrix.PriceCells(second);
-            matrix.Caption(row, cost.Kind == "Input" ? "IN" : "UNCACHED", labelStart, 25 - labelStart);
-            matrix.Caption(row, "/", 25, 2);
-            bool output = cost.OtherKind == "Output";
-            matrix.Caption(row, output ? "OUT" : "CACHED IN", otherStart, output ? 4 : 7);
-        }
-        return row;
-    }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(nint window, uint attribute, ref uint value, uint size);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ScreenPoint
-    {
-        public int X, Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool ClientToScreen(nint window, ref ScreenPoint point);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 }

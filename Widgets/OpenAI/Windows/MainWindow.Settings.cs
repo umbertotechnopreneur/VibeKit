@@ -113,6 +113,15 @@ public sealed partial class MainWindow
             ApplyOpacity(next.WindowOpacityPercent);
 
         settings = next;
+        if (next.TimeZoneId != previous.TimeZoneId)
+        {
+            localRead?.Cancel();
+            localRead = null;
+            nextLocalRead = default;
+            localTokens = null;
+            UpdateLocalHistory();
+            RefreshUsageWindows();
+        }
         settingsWriter.Queue(next);
         ApplyTaskbarVisibility();
         ApplyTopmost();

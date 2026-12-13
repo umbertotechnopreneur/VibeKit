@@ -21,7 +21,11 @@ public sealed partial class MainWindow
     private void SetCompactMode(bool compact)
     {
         if (compact == IsCompact) return;
-        if (!IsDocked && compact) expandedSize = AppWindow.ClientSize;
+        if (!IsDocked && compact)
+        {
+            var size = AppWindow.ClientSize;
+            expandedSize = new(size.Width, Math.Max(1, size.Height - costExpansionPixels));
+        }
         RequestWidgetFit(compact || IsDocked ? null : expandedSize);
         if (!compact) expandedSize = null;
         UpdateSettings(next => next.CompactMode = compact);

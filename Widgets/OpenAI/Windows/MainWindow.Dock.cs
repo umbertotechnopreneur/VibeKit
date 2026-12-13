@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using global::Windows.Graphics;
 
@@ -12,6 +13,9 @@ public sealed partial class MainWindow
     private string? dockError;
     private bool trackingPlacement;
     private WindowPlacement? observedPlacement;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     private RectInt32? ResolveSavedPlacement()
     {
@@ -39,7 +43,9 @@ public sealed partial class MainWindow
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         if (WindowDisplays.ReadWindowBounds(hwnd) is not { Width: > 0, Height: > 0 } bounds ||
             WindowDisplays.ForWindow(hwnd) is not { } display) return null;
-        return new(display.Id, bounds.X - display.WorkArea.X, bounds.Y - display.WorkArea.Y, bounds.Width, bounds.Height);
+        // Expanding the comparison is temporary. Persist the floating summary geometry.
+        return new(display.Id, bounds.X - display.WorkArea.X, SummaryY(bounds.Y) - display.WorkArea.Y,
+            bounds.Width, Math.Max(1, bounds.Height - costExpansionPixels));
     }
 
     private void SaveWindowPlacement()
@@ -82,7 +88,8 @@ public sealed partial class MainWindow
                 }
                 var position = AppWindow.Position;
                 var size = AppWindow.Size;
-                floatingBounds = new RectInt32(position.X, position.Y, size.Width, size.Height);
+                floatingBounds = new RectInt32(position.X, SummaryY(position.Y), size.Width, Math.Max(1, size.Height - costExpansionPixels));
+                costAnchor = null;
                 if (AppWindow.Presenter is OverlappedPresenter presenter)
                 {
                     presenter.IsResizable = false;
@@ -161,8 +168,7 @@ public sealed partial class MainWindow
         }
         floatingBounds = null;
         trackingPlacement = wasTracking;
-        // The saved floating rectangle already includes a user-selected height.
-        QueueLayout();
+        RequestWidgetFit(AppWindow.ClientSize);
     }
 
     private void DockFailed(string message)

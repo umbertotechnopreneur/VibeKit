@@ -13,12 +13,13 @@ public sealed class TrayIcon : IDisposable
     private readonly nint window;
     private readonly nint icon;
     private readonly uint taskbarCreated;
-    private readonly Action show, about, settings, website, manifesto, exit;
+    private readonly Action show, about, settings, website, manifesto, exit, tokenHistory;
     private bool disposed;
     public bool IsAvailable { get; private set; }
 
-    public TrayIcon(string iconPath, Action show, Action about, Action settings, Action website, Action manifesto, Action exit)
+    public TrayIcon(string iconPath, Action show, Action about, Action settings, Action website, Action manifesto, Action exit, Action tokenHistory)
     {
+        this.tokenHistory = tokenHistory;
         this.show=show; this.about=about; this.settings=settings; this.website=website; this.manifesto=manifesto; this.exit=exit;
         procedure = OnMessage;
         var type = new WindowClass { Size=(uint)Marshal.SizeOf<WindowClass>(), Procedure=Marshal.GetFunctionPointerForDelegate(procedure),
@@ -70,6 +71,7 @@ public sealed class TrayIcon : IDisposable
             const uint separator = 0x800;
             if (!AppendMenu(menu, 0, 4, "Preferences") ||
                 !AppendMenu(menu, 0, 1, "Open") ||
+                !AppendMenu(menu, 0, 9, "Token history") ||
                 !AppendMenu(menu, separator, 0, null) ||
                 !AppendMenu(menu, 0, 5, "Website") ||
                 !AppendMenu(menu, 0, 6, "VibeWare manifesto") ||
@@ -89,6 +91,7 @@ public sealed class TrayIcon : IDisposable
                 case 5: website(); break;
                 case 6: manifesto(); break;
                 case 7: exit(); break;
+                case 9: tokenHistory(); break;
                 case 8:
                     MainWindow.OpenLink("https://umbertogiacobbi.biz/mini-utilities/");
                     break;

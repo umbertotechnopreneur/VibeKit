@@ -1,6 +1,7 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using global::Windows.Graphics;
@@ -12,9 +13,16 @@ public sealed partial class MainWindow
     private const int MinimumWidth = 300;
     private const int LargerWidgetPercent = 15;
     private const double TileSpacing = 8;
-    private const double ReorderButtonWidth = 26;
     private const double MinimumAutoFitZoom = .8;
-    private readonly Grid widgetBody = new() { Padding = new(8, 8, 8, 20) };
+    private readonly Grid widgetBody = new() { Padding = new(8) };
+    private readonly StackPanel widgetActions = new()
+    {
+        Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Spacing = 2
+    };
+    private int costAreaPixels, costExpansionPixels;
+    private (int ExpandedY, int SummaryY)? costAnchor;
+
+    private int SummaryY(int y) => costAnchor is { } anchor && anchor.ExpandedY == y ? anchor.SummaryY : y;
     private readonly Grid layout = new();
     private readonly Viewbox layoutView = new() { VerticalAlignment = VerticalAlignment.Top };
     private readonly ScrollViewer viewport = new()
@@ -55,15 +63,32 @@ public sealed partial class MainWindow
         viewport.Content = layoutView;
         viewport.IsHitTestVisible = false;
         viewport.ViewChanged += (_, _) => QueueLayout();
+        widgetBody.RowDefinitions.Add(new());
+        widgetBody.RowDefinitions.Add(new() { Height = GridLength.Auto });
         widgetBody.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.Children.Add(viewport);
+        WidgetAction(TokenHistoryWindow.CreatePulse(historyInk), "Token history", "OpenTokenHistory", ShowTokenHistory);
+        WidgetAction(SourcesIcon(), "Token sources", "OpenTokenSources", ShowCounterDetails);
         BuildReorderControls();
-        Grid.SetColumn(reorderButton, 1);
-        widgetBody.Children.Add(reorderButton);
+        Grid.SetColumn(widgetActions, 1);
+        widgetBody.Children.Add(widgetActions);
         Grid.SetColumn(menuButton, 2);
         widgetBody.Children.Add(menuButton);
+    }
+
+    private Button WidgetAction(UIElement icon, string label, string id, Action open)
+    {
+        var button = Button(icon, label);
+        button.Width = 26;
+        button.Height = menuButton.Height;
+        button.MinHeight = 0;
+        button.Padding = new(0);
+        AutomationProperties.SetAutomationId(button, id);
+        button.Click += (_, _) => open();
+        widgetActions.Children.Add(button);
+        return button;
     }
 
     private IEnumerable<Module> OrderedModules()
@@ -188,6 +213,7 @@ public sealed partial class MainWindow
                 : Math.Clamp((dockBounds?.Width ?? monitor.Width) - frameWidth, 1, maxWidth);
         }
         bool compact = IsCompact && !DockedVertically;
+        widgetBody.VerticalAlignment = DockedVertically ? VerticalAlignment.Center : VerticalAlignment.Stretch;
         layoutView.VerticalAlignment = VerticalAlignment.Center;
         viewport.VerticalContentAlignment = VerticalAlignment.Center;
         var restore = requestedSize;
@@ -196,8 +222,9 @@ public sealed partial class MainWindow
         fitHeight = false;
 
         var tiles = visibleTiles;
-        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + viewport.Margin.Right + MenuButtonWidth
-            + (tiles.Length > 1 ? ReorderButtonWidth : 0);
+        widgetActions.Measure(new(double.PositiveInfinity, menuButton.Height));
+        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + viewport.Margin.Right
+            + widgetActions.DesiredSize.Width + menuButton.Margin.Left + MenuButtonWidth;
         double gaps = Math.Max(0, tiles.Length - 1) * TileSpacing;
         double minimumTileWidth = tiles.Sum(tile => tile.MinimumTileWidth);
         double preferredWidth = tiles.Sum(tile => tile.PreferredWidth);
@@ -231,15 +258,21 @@ public sealed partial class MainWindow
                 zoom = Math.Min(zoom, twoRowZoom);
         }
         double insets = widgetBody.Padding.Top + widgetBody.Padding.Bottom;
-        int availableHeight = DockedVertically
-            ? (dockBounds?.Height ?? maxHeight + frameHeight) - frameHeight
-            : IsDocked || resizeHeight ? maxHeight : size.Height;
-
         // Choose breaks from the unscaled viewport, independent of counters and captions.
         // When height constrains the Viewbox, fit the rows to its full logical width too.
         int rows = strip.PlanRows(tiles, contentWidth / zoom, compact);
         double rowHeight = FlipTile.FaceHeight + (settings.LabelPosition == "hidden" ? 0 : 23);
         double rowsHeight = rows * rowHeight + Math.Max(0, rows - 1) * TileSpacing;
+        int heightLimit = DockedVertically && dockBounds is { } dock ? dock.Height - frameHeight : maxHeight;
+        double costHeight = FitModelCosts(clientWidth / dpi - widgetBody.Padding.Left - widgetBody.Padding.Right,
+            heightLimit / dpi - insets - Math.Max(menuButton.Height, rowsHeight * zoom), dpi);
+        insets += costHeight;
+        int nextArea = (int)Math.Ceiling(costHeight * dpi);
+        int delta = costAreaPixels == 0 ? 0 : nextArea - costAreaPixels;
+        costAreaPixels = IsDocked ? 0 : nextArea;
+        // Add only the difference when changing cost views. Preserve the user's roller scale.
+        int adjustedHeight = delta == 0 ? size.Height : Math.Clamp(size.Height + delta, 1, maxHeight);
+        int availableHeight = IsDocked || resizeHeight ? heightLimit : adjustedHeight;
         if (rows > 0 && !autoSizing && !resizeHeight && !IsDocked)
             zoom = Math.Min(zoom, Math.Max(.5, (availableHeight / dpi - insets) / rowsHeight));
         double width = contentWidth / zoom;
@@ -282,17 +315,21 @@ public sealed partial class MainWindow
             }
             return;
         }
+        // Saved floating and non-compact sizes always describe the summary view.
+        int restoredHeight = restore is { Height: > 0 } saved ? saved.Height + costExpansionPixels : 0;
         int desiredHeight = resizeHeight
-            ? Math.Min(maxHeight, Math.Max(restore?.Height ?? 0, (int)Math.Ceiling(widgetHeight * dpi)))
-            : size.Height;
+            ? Math.Min(maxHeight, Math.Max(restoredHeight, (int)Math.Ceiling(widgetHeight * dpi)))
+            : adjustedHeight;
         desiredHeight = Math.Max(minHeight, desiredHeight);
         var position = AppWindow.Position;
-        int x = position.X, y = position.Y;
-        if ((resizeHeight || clientWidth != size.Width || desiredHeight != size.Height) && workArea is { } area)
+        int summaryY = SummaryY(position.Y);
+        int x = position.X, y = summaryY;
+        if ((resizeHeight || y != position.Y || clientWidth != size.Width || desiredHeight != size.Height) && workArea is { } area)
         {
             y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Y + area.Height - desiredHeight - frameHeight));
             x = Math.Clamp(x, area.X, Math.Max(area.X, area.X + area.Width - clientWidth - frameWidth));
         }
+        costAnchor = costsExpanded && y != summaryY ? (y, summaryY) : null;
         if (size.Height != desiredHeight || size.Width != clientWidth || x != position.X || y != position.Y)
             AppWindow.MoveAndResize(new(x, y, clientWidth + frameWidth, desiredHeight + frameHeight));
         root.UpdateLayout();
@@ -317,7 +354,9 @@ public sealed partial class MainWindow
         double dpi = root.XamlRoot.RasterizationScale;
         int width = (int)Math.Round(root.ActualWidth * dpi), height = (int)Math.Round(root.ActualHeight * dpi);
         var caption = new List<RectInt32> { new(0, 0, width, height) };
-        var controls = new[] { menuButton, reorderButton, modelCostsTab };
+        FrameworkElement[] controls = costsExpanded
+            ? [menuButton, widgetActions, collapseCosts, costScroll]
+            : [menuButton, widgetActions, costSelector, allModels];
         foreach (var control in controls)
         {
             if (control.Visibility != Visibility.Visible) continue;
@@ -357,7 +396,6 @@ public sealed partial class MainWindow
             presenter.IsAlwaysOnTop = settings.AlwaysOnTop;
         SyncOwnedWindowZOrder(settingsWindow);
         SyncOwnedWindowZOrder(activeDialog);
-        PositionModelCosts();
         RefreshMenuState();
     }
 

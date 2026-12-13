@@ -40,7 +40,7 @@
     <ProjectReference Include="../Shared/OpenAIUsage.Core.csproj" />
   </ItemGroup>
   <Target Name="BuildNixieSprites" BeforeTargets="PrepareForBuild"
-          Inputs="../Branding/nixie-atlas.png;../Branding/nixie-blue-ap.png;../Branding/nixie-blue-qz.png;../Branding/nixie-blue-numbers.png;../Packaging/Build-NixieSprites.ps1;../Packaging/NixieSprites.cs;NixieLayout.cs"
+          Inputs="../Branding/nixie-atlas.png;../Packaging/Build-NixieSprites.ps1;../Packaging/NixieSprites.cs;NixieLayout.cs"
           Outputs="$(NixieResource)">
     <MakeDir Directories="$(NixieBuildDir)" />
     <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File &quot;$(MSBuildProjectDirectory)\..\Packaging\Build-NixieSprites.ps1&quot; -Atlas &quot;$(MSBuildProjectDirectory)\..\Branding\nixie-atlas.png&quot; -OutputPath &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NixieResource)'))&quot;" />

@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private bool exitPending;
     private WidgetState state=new();
     private readonly Grid root=new() { Background=new SolidColorBrush(Colors.Transparent) };
+    private readonly SolidColorBrush widgetTint = new();
     private readonly UISettings systemSettings=new();
     private readonly DispatcherTimer clock=new(){Interval=TimeSpan.FromSeconds(1)}, refresh=new(){Interval=TimeSpan.FromSeconds(60)};
     private readonly CancellationTokenSource lifetime=new();
@@ -75,20 +76,30 @@ public sealed partial class MainWindow : Window
             presenter.IsMinimizable=false; presenter.IsMaximizable=false; presenter.IsResizable=true;
         }
         ApplySystemTheme();
-        if(WidgetAcrylicBackdrop.IsSupported)SystemBackdrop=new WidgetAcrylicBackdrop(root.RequestedTheme);
+        if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+            SystemBackdrop = new MicaBackdrop();
+        else if (WidgetAcrylicBackdrop.IsSupported)
+            SystemBackdrop = new WidgetAcrylicBackdrop(root.RequestedTheme);
         systemSettings.ColorValuesChanged+=ThemeChanged;
         BuildWidgetMenu();
         ApplyTopmost();
 
         BuildResponsiveLayout();
         ApplySize();
+        root.Children.Add(new Border { Background = widgetTint, IsHitTestVisible = false });
         root.Children.Add(WarmAccent(.24, .72, .32, 28, 248, 112, 42));
         root.Children.Add(WarmAccent(.68, .25, .28, 23, 233, 65, 68));
         root.Children.Add(widgetBody);
-        BuildModelCostsTab();
+        BuildModelCosts();
         root.KeyDown += (_, args) =>
         {
             if (args.Key != global::Windows.System.VirtualKey.Escape || widgetMenu.IsOpen) return;
+            if (costsExpanded)
+            {
+                args.Handled = true;
+                SetCostsExpanded(false);
+                return;
+            }
             if (reordering)
             {
                 args.Handled = true;
@@ -108,7 +119,7 @@ public sealed partial class MainWindow : Window
         clock.Tick+=(_,_)=>Tick(); refresh.Tick+=async(_,_)=>await RefreshAsync();
         root.Loaded += OnWidgetLoaded;
         AppWindow.Closing+=AskToClose;
-        Closed+=(_,_)=>{closed=true;desktopAppBar?.Dispose();CloseSettings();modelCostsWindow?.Close();activeDialog?.Close();tray?.Dispose();clock.Stop();refresh.Stop();lifetime.Cancel();systemSettings.ColorValuesChanged-=ThemeChanged;};
+        Closed+=(_,_)=>{closed=true;desktopAppBar?.Dispose();CloseSettings();activeDialog?.Close();CloseUsageWindows();tray?.Dispose();clock.Stop();refresh.Stop();lifetime.Cancel();systemSettings.ColorValuesChanged-=ThemeChanged;};
 
         void OnWidgetLoaded(object sender, RoutedEventArgs args)
         {
@@ -116,13 +127,16 @@ public sealed partial class MainWindow : Window
             root.XamlRoot.Changed += (_, _) => QueueLayout();
             // Activation may reposition the HWND after a move to a different DPI.
             if (startupBounds is { } bounds) RestoreWindowBounds(bounds);
-            fitHeight = autoSizing = startupBounds is null;
+            // Placements saved before the inline cost row may need a little more height.
+            autoSizing = startupBounds is null;
+            fitHeight = true;
+            if (startupBounds is not null) requestedSize = AppWindow.ClientSize;
             FitWindow();
             try { ApplyOpacity(settings.WindowOpacityPercent); }
             catch (Win32Exception error) { Diagnostics.Record("window.opacity.failed", error.Message); }
             try { tray=new TrayIcon(Path.Combine(AppContext.BaseDirectory,"Branding","app-icon.ico"),ShowWindow,
                 ()=>{ShowWindow();_=ShowAboutAsync();},()=>{ShowWindow();_=ShowSettingsAsync();},
-                ()=>OpenLink("https://umbertogiacobbi.biz"),()=>OpenLink(ManifestoUrl),ExitApplication);
+                ()=>OpenLink("https://umbertogiacobbi.biz"),()=>OpenLink(ManifestoUrl),ExitApplication,ShowTokenHistory);
                 Diagnostics.Record("tray.ready","Native notification icon registered."); }
             catch(Exception error) { Diagnostics.Record("tray.unavailable",error.Message); }
             ApplyTaskbarVisibility();
@@ -149,6 +163,8 @@ public sealed partial class MainWindow : Window
 
     private void Tick()
     {
+        FlickerCostDigits();
+        UpdateLocalHistory();
         UpdateMenuStatus();
         var now = DateTimeOffset.UtcNow;
         long timestamp = now.ToUnixTimeSeconds();
@@ -224,7 +240,6 @@ public sealed partial class MainWindow : Window
         exitPending = true;
         root.IsHitTestVisible = false;
         CloseSettings();
-        modelCostsWindow?.Close();
         activeDialog?.Close();
         try
         {
@@ -284,7 +299,7 @@ public sealed partial class MainWindow : Window
             {
                 CloseSettings();
                 SaveWindowPlacement();
-                modelCostsWindow?.Close();
+                if (costsExpanded) SetCostsExpanded(false);
                 AppWindow.Hide();
                 LeaveDock();
             }
@@ -299,6 +314,7 @@ public sealed partial class MainWindow : Window
         var background=systemSettings.GetColorValue(UIColorType.Background);
         bool dark=background.R*299+background.G*587+background.B*114<128000;
         root.RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light;
+        widgetTint.Color = dark ? ColorHelper.FromArgb(110, 9, 17, 26) : Colors.Transparent;
         if (SystemBackdrop is WidgetAcrylicBackdrop acrylic)
             acrylic.SetTheme(root.RequestedTheme);
         root.Background=new SolidColorBrush(WidgetAcrylicBackdrop.IsSupported?Colors.Transparent:dark?ColorHelper.FromArgb(255,24,30,37):ColorHelper.FromArgb(255,245,249,252));

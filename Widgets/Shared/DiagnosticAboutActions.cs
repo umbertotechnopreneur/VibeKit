@@ -11,6 +11,83 @@ namespace Tools.Widgets;
 
 public static class DiagnosticAboutActions
 {
+    internal static StackPanel CreateForExplorer(string appId)
+    {
+        const string explorerHint = "File Explorer opens with the ZIP selected.";
+        var heading = new TextBlock
+        {
+            Text = "Support diagnostics",
+            FontSize = 23,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+
+        var description = new TextBlock
+        {
+            Text = "Create a ZIP with the past seven days of app logs.",
+            FontSize = 17,
+            Margin = new Thickness(0, 22, 0, 0),
+            TextWrapping = TextWrapping.Wrap
+        };
+        var create = new Button
+        {
+            Content = "Create log ZIP",
+            FontSize = 18,
+            MinHeight = 42,
+            MinWidth = 175,
+            Margin = new Thickness(0, 26, 0, 0)
+        };
+        var status = new TextBlock
+        {
+            Text = explorerHint,
+            FontSize = 17,
+            Margin = new Thickness(0, 14, 0, 0),
+            IsTextSelectionEnabled = true,
+            TextWrapping = TextWrapping.Wrap
+        };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+
+        create.Click += async (_, _) =>
+        {
+            if (!create.IsEnabled) return;
+
+            create.IsEnabled = false;
+            status.Text = "Creating log ZIP…";
+            try
+            {
+                string archive;
+                try
+                {
+                    archive = await Task.Run(() => VibeWareDiagnostics.CreateSupportArchive(appId));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    status.Text = error is InvalidOperationException ? error.Message : "The log ZIP could not be saved.";
+                    return;
+                }
+
+                try
+                {
+                    VibeWareDiagnostics.RevealArchive(archive);
+                    status.Text = explorerHint;
+                }
+                catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    status.Text = $"Could not open File Explorer. ZIP saved to {archive}";
+                }
+            }
+            finally { create.IsEnabled = true; }
+        };
+
+        var panel = new StackPanel();
+        panel.Children.Add(heading);
+        panel.Children.Add(description);
+        panel.Children.Add(create);
+        panel.Children.Add(status);
+        return panel;
+    }
+
     public static StackPanel Create(string appId, string appName)
     {
         string? archive = null;

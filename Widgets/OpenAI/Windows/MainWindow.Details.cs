@@ -1,6 +1,3 @@
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System.Globalization;
 
@@ -11,37 +8,23 @@ public sealed partial class MainWindow
     private static readonly SolidColorBrush ForecastAmber = new(Rgb(0xFFC233));
     private static readonly SolidColorBrush QuotaRed = new(Rgb(0xF83C24));
     private static readonly SolidColorBrush QuotaGreen = new(Rgb(0x36CD73));
-    private bool detailsOpen;
-    private bool IsCompact => !detailsOpen;
-    private readonly FlipTile fiveHour = new("5-hour allowance", 112, 20, SecondaryText, showAccent: true);
-    private readonly FlipTile fiveReset = new("5-hour auto reset in", 125, 20, SecondaryText, label: "5-hour reset in", sizingCharacters: 7);
-    private readonly FlipTile weekly = new("Weekly allowance", 118, 20, SecondaryText, showAccent: true);
-    private readonly FlipTile weeklyReset = new("Weekly auto reset", 152, 20, SecondaryText, sizingCharacters: 11);
-    private readonly FlipTile detailsEstimate = new("Run-out estimate", 158, 20, SecondaryText);
-    private readonly FlipTile timeToReset = new("Selected auto reset in", 132, 20, SecondaryText, label: "Auto reset in", sizingCharacters: 7);
-    private readonly FlipTile forecastMessage = new("Will the quota last?", 442, 20, SecondaryText,
-        wrapValue: true, sizingCharacters: "EXPECTED TO LAST UNTIL RESET".Length);
+    private bool IsCompact => settings.CompactMode;
+    private readonly FlipTile fiveHour = new("Five-hour quota left", 128, 20, SecondaryText, showAccent: true, sizingCharacters: 5);
+    private readonly FlipTile fiveReset = new("Five-hour reset in", 125, 20, SecondaryText, sizingCharacters: 7);
+    private readonly FlipTile weekly = new("Weekly quota left", 128, 20, SecondaryText, showAccent: true, sizingCharacters: 5);
+    private readonly FlipTile weeklyReset = new("Weekly reset in", 125, 20, SecondaryText, sizingCharacters: 7);
+    private readonly WeeklyResetDateTile weeklyResetDate = new(SecondaryText);
+    private readonly FlipTile forecastMessage = new("Quota forecast", 324, 20, SecondaryText, sizingCharacters: 17);
+    private long? forecastResetAt;
+    private long forecastStarted;
 
-    private void SetDetailsOpen(bool open)
+    private void SetCompactMode(bool compact)
     {
-        if (open != detailsOpen)
-        {
-            if (IsDocked) RequestWidgetFit();
-            else
-            {
-                if (!open) expandedSize = AppWindow.ClientSize;
-                RequestWidgetFit(open ? expandedSize : null);
-                if (open) expandedSize = null;
-            }
-        }
-        detailsOpen = open;
-        if (settings.CompactMode != IsCompact)
-        {
-            UpdateSettings(next => next.CompactMode = IsCompact);
-            return;
-        }
-        RefreshMenuState();
-        ApplySize();
+        if (compact == IsCompact) return;
+        if (!IsDocked && compact) expandedSize = AppWindow.ClientSize;
+        RequestWidgetFit(compact || IsDocked ? null : expandedSize);
+        if (!compact) expandedSize = null;
+        UpdateSettings(next => next.CompactMode = compact);
     }
 
     private static Brush? ProgressColor(double? percent) => percent switch
@@ -54,40 +37,73 @@ public sealed partial class MainWindow
 
     private void UpdateDetails(long now)
     {
-        if (!detailsOpen || !settings.EnableDetailsBar) return;
         bool animate = CanAnimateWidget;
-        PresentAllowance(state.FiveHourAllowance, fiveHour, fiveReset, now, animate, countdown: true);
-        PresentAllowance(state.WeeklyAllowance, weekly, weeklyReset, now, animate, countdown: false);
+        PresentAllowance(state.FiveHourAllowance, fiveHour, fiveReset, now, animate, "5-hour");
+        PresentAllowance(state.WeeklyAllowance, weekly, weeklyReset, now, animate, "weekly");
+        weeklyResetDate.Set(state.WeeklyAllowance, now, animate, settings.TimeZoneId);
 
-        long? reset = state.ResetsAt;
-        bool passed = reset <= now;
-        detailsEstimate.Set(state.ForecastAvailable && !passed ? state.ForecastCompact : "—", animate);
-        timeToReset.Set(reset is { } end ? FormatResetDuration(end - now) : "—", animate);
-        DescribeMetric(timeToReset, $"Time left until the {SelectedQuotaName} renews automatically. {state.ResetLabel}");
-        DescribeMetric(detailsEstimate, $"Estimated time until the {SelectedQuotaName} runs out at your observed usage rate. {state.ForecastDetail}");
-        bool waiting = passed && state.Remaining is not <= 0;
-        forecastMessage.SetInk(!waiting && state.ResetForecast?.Warning == true ? ForecastAmber : null);
-        string message = waiting ? "Waiting for reset data" : state.ResetForecast?.Message ?? "Allowance unavailable";
-        message = System.Text.RegularExpressions.Regex.Replace(message.ToUpperInvariant(), @"(?<=\d)[DHM]\b",
-            unit => unit.Value.ToLowerInvariant());
-        forecastMessage.Set(message, animate);
-        DescribeMetric(forecastMessage, state.ForecastDetail);
+        bool waiting = state.ResetsAt <= now;
+        bool estimate = !waiting && state.ForecastAvailable && state.Remaining > 0;
+        bool warning = !waiting && state.ResetForecast?.Warning == true;
+        string? period = SelectedQuotaName;
+        string caption = $"{period ?? "Quota"} forecast";
+        string message = state.Remaining switch
+        {
+            null => "NO QUOTA DATA",
+            _ when waiting => "UPDATING QUOTA",
+            <= 0 => "QUOTA USED UP",
+            _ when state.ResetsAt is null => "NO RESET TIME",
+            _ when !estimate => state.ResetForecast?.Message == "NO OBSERVED CONSUMPTION"
+                ? "NO USAGE YET" : "GATHERING DATA",
+            _ when warning => "MAY RUN OUT EARLY",
+            _ => "LASTS UNTIL RESET"
+        };
+        string detail = waiting ? "Waiting for the new quota." : state.ForecastDetail;
+        long? upcoming = !waiting && state.Remaining.HasValue ? state.ResetsAt : null;
+        if (forecastResetAt != upcoming)
+        {
+            forecastResetAt = upcoming;
+            forecastStarted = now;
+        }
+        // The header identifies the field. All changing values share the same 17 flaps.
+        List<string> pages = [message];
+        if (period == "Weekly" && upcoming.HasValue && state.ResetCalendarDate is { Length: > 0 } calendar
+            && state.SelectedResetCompact is { Length: >= 5 } compact)
+        {
+            string date = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(calendar.ToLowerInvariant());
+            string time = compact[^5..];
+            string reset = $"Weekly reset · {date} · {time}";
+            detail = $"{reset} ({settings.TimeZoneId})\n{detail}";
+            int separator = calendar.IndexOf(' ');
+            if (separator > 0)
+            {
+                pages.Add($"RESET · {calendar[..separator]}");
+                pages.Add(calendar[(separator + 1)..]);
+                pages.Add($"RESET AT {time}");
+            }
+        }
+        if (estimate && upcoming.HasValue)
+        {
+            pages.Add($"{state.ForecastCompact.ToUpperInvariant()} LEFT");
+            detail = $"Estimated time left: {state.ForecastCompact}\n{detail}";
+        }
+        int page = reordering ? 0 : (int)(Math.Max(0, now - forecastStarted) / 5 % pages.Count);
+        forecastMessage.SetCaption(caption);
+        forecastMessage.SetInk(warning ? ForecastAmber : null);
+        forecastMessage.Set(pages[page], animate);
+        DescribeMetric(forecastMessage, detail);
     }
 
-    private void PresentAllowance(AllowanceDisplay? allowance, FlipTile percent, FlipTile reset, long now, bool animate, bool countdown)
+    private void PresentAllowance(AllowanceDisplay? allowance, FlipTile percent, FlipTile reset, long now,
+                                  bool animate, string quota)
     {
         percent.Set(allowance is null ? "—" : FormattableString.Invariant($"{allowance.Remaining:0.#}%"), animate);
         percent.SetProgress(allowance?.Remaining, ProgressColor(allowance?.Remaining));
-        long minutes = (Math.Max(0, (allowance?.ResetsAt ?? now) - now) + 59) / 60;
-        string? value = countdown && allowance?.ResetsAt is not null
-            ? FormattableString.Invariant($"{minutes / 60:00}h {minutes % 60:00}m")
-            : allowance?.ResetCompact;
-        reset.Set(value ?? "—", animate);
-        string quota = countdown ? "five-hour quota" : "weekly quota";
+        reset.Set(allowance?.ResetsAt is { } end ? FormatResetDuration(end - now) : "—", animate);
         DescribeMetric(reset, allowance?.ResetCompact is { } timestamp
-            ? $"The {quota} renews automatically on {timestamp} ({settings.TimeZoneId})."
-            : $"Automatic renewal time for the {quota} is unavailable.");
-        DescribeMetric(percent, $"Percentage remaining in the {quota}.");
+            ? $"The {quota} quota resets on {timestamp} ({settings.TimeZoneId})."
+            : $"Reset time for the {quota} quota is unavailable.");
+        DescribeMetric(percent, $"Percentage left in the {quota} quota.");
     }
 
     private static string FormatResetDuration(long seconds)

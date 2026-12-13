@@ -12,16 +12,15 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush menuAccent = new();
     private readonly List<(FontIcon Icon, uint Light, uint Dark)> menuIcons = [];
     private readonly Flyout widgetMenu = new() { ShouldConstrainToRootBounds = false };
-    private readonly StackPanel commands = new() { Spacing = 2, Width = 218 };
+    private readonly StackPanel commands = new() { Spacing = 2, Width = 228 };
     private readonly Expander dockSection = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 36, Padding = new(8, 4, 8, 4) };
     private readonly TextBlock dockStatus = Text("", 12);
     private readonly Dictionary<string, RadioButton> dockChoices = [];
     private readonly TextBlock menuWarning = Text("", 12);
-    private Button menuButton = null!, pinCommand = null!, undockCommand = null!, autoSizeCommand = null!;
-    private ToggleSwitch compactMode = null!;
-    private TextBlock pinCaption = null!;
-    private FontIcon pinIcon = null!;
+    private Button menuButton = null!, undockCommand = null!, autoSizeCommand = null!;
+    private Grid pinRow = null!;
+    private ToggleSwitch compactMode = null!, alwaysOnTop = null!;
     private bool syncingMenu;
 
     private void BuildWidgetMenu()
@@ -38,49 +37,32 @@ public sealed partial class MainWindow
         menuButton.Flyout = widgetMenu;
         widgetMenu.Content = commands;
 
-        pinIcon = MenuIcon("\uE718", 0x9A5104, 0xFFBB67);
-        pinCaption = Text("Pin on top", 14);
-        pinCommand = MenuCommand("Pin on top", pinIcon, () =>
-            UpdateSettings(next => next.AlwaysOnTop = !next.AlwaysOnTop), pinCaption);
-        commands.Children.Add(pinCommand);
+        commands.Children.Add(MenuCommand("Settings", MenuIcon("\uE713", 0x2167A5, 0x8CCCFF), () => _ = ShowSettingsAsync()));
+        commands.Children.Add(MenuCommand(ModelCostsTitle, MenuIcon("\uE9D9", 0x9A5104, 0xFFBB67), ShowModelCosts));
+        menuWarning.Foreground = WarningText;
+        menuWarning.Margin = new(38, 0, 8, 4);
+        menuWarning.MaxLines = 3;
+        menuWarning.TextTrimming = TextTrimming.CharacterEllipsis;
+        menuWarning.Visibility = Visibility.Collapsed;
+        commands.Children.Add(menuWarning);
+        commands.Children.Add(MenuSeparator());
 
-        compactMode = new ToggleSwitch
-        {
-            OnContent = null, OffContent = null, MinWidth = 0, Width = 42,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        AutomationProperties.SetName(compactMode, "Compact mode");
-        AutomationProperties.SetAutomationId(compactMode, "CompactModeSwitch");
-        compactMode.Toggled += (_, _) =>
-        {
-            if (!syncingMenu) SetDetailsOpen(!compactMode.IsOn);
-        };
-        var compactRow = MenuRow(MenuIcon("\uE8A9", 0x5C41A3, 0xC7AAFF), Text("Compact mode", 14), compactMode);
-        compactRow.Padding = new(8, 0, 8, 0);
-        compactRow.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        foreach (var child in compactRow.Children)
-            if (child != compactMode) child.IsHitTestVisible = false;
-        compactRow.Tapped += (_, args) =>
-        {
-            if (ReferenceEquals(args.OriginalSource, compactRow)) compactMode.IsOn = !compactMode.IsOn;
-        };
-        commands.Children.Add(compactRow);
-
-        BuildDockSection();
-        commands.Children.Add(dockSection);
+        commands.Children.Add(MenuSwitch("Compact mode", "CompactModeSwitch", MenuIcon("\uE8A9", 0x5C41A3, 0xC7AAFF),
+            SetCompactMode, out compactMode));
+        pinRow = MenuSwitch("Always on top", "AlwaysOnTopSwitch", MenuIcon("\uE718", 0x9A5104, 0xFFBB67),
+            enabled => UpdateSettings(next => next.AlwaysOnTop = enabled), out alwaysOnTop);
+        commands.Children.Add(pinRow);
         autoSizeCommand = MenuCommand("Auto size", MenuIcon("\uE740", 0x2167A5, 0x8CCCFF), AutoSizeWidget);
         commands.Children.Add(autoSizeCommand);
-        commands.Children.Add(MenuCommand("Settings", MenuIcon("\uE713", 0x2167A5, 0x8CCCFF), () => _ = ShowSettingsAsync()));
+        BuildDockSection();
+        commands.Children.Add(dockSection);
         commands.Children.Add(MenuSeparator());
-        commands.Children.Add(MenuCommand("About", MenuIcon("\uE946", 0x496F21, 0xAFDC78), () => _ = ShowAboutAsync()));
-        commands.Children.Add(MenuCommand("VibeWare", MenuIcon("\uE8A1", 0x984479, 0xF3A6D8), () => OpenLink(ManifestoUrl)));
+
+        commands.Children.Add(MenuCommand("About OpenAI Usage", MenuIcon("\uE946", 0x496F21, 0xAFDC78), () => _ = ShowAboutAsync()));
+        commands.Children.Add(MenuCommand("VibeWare manifesto", MenuIcon("\uE8A1", 0x984479, 0xF3A6D8), () => OpenLink(ManifestoUrl)));
         commands.Children.Add(MenuSeparator());
         commands.Children.Add(MenuCommand("Exit", MenuIcon("\uE8BB", 0xA9313B, 0xFF8F98), ExitApplication));
 
-        menuWarning.Foreground = WarningText;
-        menuWarning.Margin = new(8, 4, 8, 0);
-        menuWarning.Visibility = Visibility.Collapsed;
-        commands.Children.Add(menuWarning);
         widgetMenu.Opening += (_, _) =>
         {
             RefreshMenuState();
@@ -144,9 +126,35 @@ public sealed partial class MainWindow
             icon.Foreground = new SolidColorBrush(Rgb(dark ? darkColor : light));
     }
 
-    private Button MenuCommand(string label, FontIcon icon, Action action, TextBlock? caption = null)
+    private Grid MenuSwitch(string label, string id, FontIcon icon, Action<bool> change, out ToggleSwitch toggle)
     {
-        var button = Button(MenuRow(icon, caption ?? Text(label, 14), null), label);
+        var control = new ToggleSwitch
+        {
+            OnContent = null, OffContent = null, MinWidth = 0, Width = 42,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(control, label);
+        AutomationProperties.SetAutomationId(control, id);
+        control.Toggled += (_, _) =>
+        {
+            if (!syncingMenu) change(control.IsOn);
+        };
+        var row = MenuRow(icon, Text(label, 14), control);
+        row.Padding = new(8, 0, 8, 0);
+        row.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        foreach (var child in row.Children)
+            if (child != control) child.IsHitTestVisible = false;
+        row.Tapped += (_, args) =>
+        {
+            if (ReferenceEquals(args.OriginalSource, row)) control.IsOn = !control.IsOn;
+        };
+        toggle = control;
+        return row;
+    }
+
+    private Button MenuCommand(string label, FontIcon icon, Action action)
+    {
+        var button = Button(MenuRow(icon, Text(label, 14), null), label);
         ToolTipService.SetToolTip(button, null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -182,13 +190,11 @@ public sealed partial class MainWindow
         if (compactMode is null) return;
         syncingMenu = true;
         compactMode.IsOn = IsCompact;
+        alwaysOnTop.IsOn = settings.AlwaysOnTop;
         foreach (var (edge, choice) in dockChoices)
             choice.IsChecked = edge == dockedEdge;
         syncingMenu = false;
-        pinCaption.Text = settings.AlwaysOnTop ? "Unpin" : "Pin on top";
-        pinIcon.Glyph = settings.AlwaysOnTop ? "\uE77A" : "\uE718";
-        AutomationProperties.SetName(pinCommand, pinCaption.Text);
-        pinCommand.Visibility = IsDocked ? Visibility.Collapsed : Visibility.Visible;
+        pinRow.Visibility = IsDocked ? Visibility.Collapsed : Visibility.Visible;
         undockCommand.Visibility = IsDocked ? Visibility.Visible : Visibility.Collapsed;
         dockStatus.Text = dockedEdge is null ? "Floating" : (string)dockChoices[dockedEdge].Content;
         AutomationProperties.SetName(dockSection, $"Dock, {dockStatus.Text}");
@@ -209,6 +215,7 @@ public sealed partial class MainWindow
         warning ??= "";
         if (menuWarning.Text == warning) return;
         menuWarning.Text = warning;
+        ToolTipService.SetToolTip(menuWarning, warning);
         menuWarning.Visibility = warning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(menuButton, warning.Length == 0 ? "Widget menu" : warning);
         AutomationProperties.SetHelpText(menuButton, warning);

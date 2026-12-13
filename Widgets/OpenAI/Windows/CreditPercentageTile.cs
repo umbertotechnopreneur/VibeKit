@@ -12,10 +12,9 @@ namespace OpenAIUsage.Windows;
 internal sealed class CreditPercentageTile : Grid, IWidgetTile
 {
     internal const string FieldKey = "credits-percentage";
-    internal const string FieldLabel = "Remaining Credits Percentage";
+    internal const string FieldLabel = "Credit budget left";
     internal const string FieldDescription =
-        "Current credit balance divided by the Credit alert threshold in Settings. " +
-        "The meter shows up to 100% and needs a positive threshold.";
+        "Shows your balance as a percentage of the budget below, up to 100%.";
     private const double ValueGap = 8, LensInsets = 8, ValueShare = .34;
     private const int RedLenses = 2, OrangeLenses = 5;
     private static readonly Brush LensRim = new SolidColorBrush(ColorHelper.FromArgb(255, 28, 26, 26));
@@ -77,16 +76,16 @@ internal sealed class CreditPercentageTile : Grid, IWidgetTile
         SetLabelPosition("above");
     }
 
+    TextBlock IWidgetTile.Caption => caption;
     public double MinimumTileWidth => 120;
+    public bool CanExpand => true;
     public double PreferredWidth => value.PreferredWidth + ValueGap + LensInsets + lenses.Length * 12;
 
     public double FontLimit(double available) => value.FontLimit(ValueWidth(available));
-    public double WidthForFont(double fontSize) =>
-        Math.Clamp(ValueGap + value.WidthForFont(fontSize) / ValueShare, MinimumTileWidth, PreferredWidth);
 
     public void FitWidth(double available, double fontSize)
     {
-        double width = Math.Clamp(available, MinimumTileWidth, PreferredWidth);
+        double width = Math.Max(available, MinimumTileWidth);
         double valueWidth = ValueWidth(width);
         value.FitWidth(valueWidth, fontSize);
         if (Width == width) return;

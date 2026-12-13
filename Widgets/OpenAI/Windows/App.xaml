@@ -3,5 +3,42 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <Application.Resources><ResourceDictionary>
   <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" /></ResourceDictionary.MergedDictionaries>
+  <DataTemplate x:Key="LabelFontItem">
+   <TextBlock Text="{Binding DisplayName}" FontFamily="{Binding Typeface}"
+              TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+  </DataTemplate>
+  <!-- Keep the native header and accessibility parts. Settings animates the space
+       occupied by each section instead of sliding content over a full-height gap. -->
+  <ControlTemplate x:Key="SettingsExpanderTemplate" TargetType="Expander">
+   <Grid>
+    <VisualStateManager.VisualStateGroups>
+     <VisualStateGroup x:Name="ExpandStates">
+      <VisualState x:Name="CollapseUp" />
+      <VisualState x:Name="ExpandDown">
+       <VisualState.Setters>
+        <Setter Target="ExpanderHeader.CornerRadius" Value="4,4,0,0" />
+       </VisualState.Setters>
+      </VisualState>
+     </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto" />
+     <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <ToggleButton x:Name="ExpanderHeader" Style="{StaticResource ExpanderHeaderDownStyle}"
+                  Background="{ThemeResource ExpanderHeaderBackground}"
+                  BorderThickness="{ThemeResource ExpanderHeaderBorderThickness}"
+                  MinHeight="{TemplateBinding MinHeight}" CornerRadius="{TemplateBinding CornerRadius}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                  Content="{TemplateBinding Header}"
+                  IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
+    <Border x:Name="ExpanderContentClip" Grid.Row="1">
+     <Border x:Name="ExpanderContent" Background="{TemplateBinding Background}"
+             CornerRadius="0,0,4,4">
+      <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch" />
+     </Border>
+    </Border>
+   </Grid>
+  </ControlTemplate>
  </ResourceDictionary></Application.Resources>
 </Application>

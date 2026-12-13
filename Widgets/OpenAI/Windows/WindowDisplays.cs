@@ -44,6 +44,9 @@ internal static class WindowDisplays
         return new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
     }
 
+    internal static RectInt32? ReadWindowBounds(nint hwnd) =>
+        GetWindowRect(hwnd, out var bounds) ? bounds.ToRect() : null;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
@@ -71,6 +74,7 @@ internal static class WindowDisplays
     private delegate bool MonitorCallback(nint monitor, nint dc, ref NativeRect bounds, nint data);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorCallback callback, nint data);
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out NativeRect bounds);
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)]
     private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)]

@@ -178,8 +178,23 @@ try
     var calendar = new UsageService(store).Build(calendarUsage, settings, now);
     Check(calendar.ResetCalendarDate == "FRIDAY 11 DECEMBER 2026" && calendar.SelectedResetCompact == "11/12 02:00" && calendar.ResetsAt == calendarReset,
         "Both calendar formats identify the countdown reset in the selected time zone across midnight");
+    var fiveSettings = settings.Copy();
+    fiveSettings.SelectedWindow = parsed.Windows[1].Key;
+    var splitWindows = calendarUsage with
+    {
+        Windows = [calendarUsage.Windows[0], calendarUsage.Windows[1] with { ResetsAt = calendarReset - 5 * 3600 }]
+    };
+    var splitCalendar = new UsageService(store).Build(splitWindows, fiveSettings, now);
+    Check(splitCalendar.SelectedResetCompact == "10/12 21:00" &&
+        splitCalendar.WeeklyAllowance is { ResetCalendarDate: "FRIDAY 11 DECEMBER 2026", ResetTime: "02:00" },
+        "The weekly reset date and clock follow the weekly countdown when the five-hour window is selected");
+    var weeklyJson = JsonSerializer.SerializeToElement(splitCalendar, JsonOptions.Compact).GetProperty("weeklyAllowance");
+    Check(weeklyJson.GetProperty("resetCalendarDate").GetString() == "FRIDAY 11 DECEMBER 2026" &&
+        weeklyJson.GetProperty("resetTime").GetString() == "02:00", "GTK receives the weekly date and time separately");
     var withoutCalendar = parsed with { Windows = [..parsed.Windows.Select(window => window with { ResetsAt = null })] };
-    Check(new UsageService(store).Build(withoutCalendar, settings, now).ResetCalendarDate is null,
+    var missingCalendar = new UsageService(store).Build(withoutCalendar, settings, now);
+    Check(missingCalendar.ResetCalendarDate is null &&
+        missingCalendar.WeeklyAllowance is { ResetCalendarDate: null, ResetTime: null },
         "A missing reset timestamp leaves the calendar display unavailable");
     state = new UsageService(store).Build(parsed, settings, new DateTimeOffset(2026, 11, 1, 21, 0, 0, TimeSpan.Zero));
     Check(state.TokenEndDate == "2026-10-31", "Still-growing current UTC token bucket is excluded even after local midnight");

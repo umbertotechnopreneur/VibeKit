@@ -10,10 +10,11 @@ namespace OpenAIUsage.Windows;
 
 internal interface IWidgetTile
 {
+    TextBlock Caption { get; }
     double MinimumTileWidth { get; }
     double PreferredWidth { get; }
+    bool CanExpand { get; }
     double FontLimit(double available);
-    double WidthForFont(double fontSize);
     void FitWidth(double available, double fontSize);
     void SetLabelPosition(string position);
 }
@@ -63,7 +64,6 @@ public sealed class FlipTile : Grid, IWidgetTile
             new() { Color = ColorHelper.FromArgb(255, 29, 30, 33), Offset = 1 }
         }
     };
-    private readonly string field;
     private double fittedFontSize;
     private readonly double preferredWidth;
     private readonly bool wrapValue;
@@ -77,6 +77,8 @@ public sealed class FlipTile : Grid, IWidgetTile
     private readonly Brush creaseBrush;
     private readonly double shadowSpread;
     private readonly List<Slot> slots = [];
+    private readonly List<Rectangle> seams = [];
+    private Rectangle? rightHinge;
     private Brush ink = Ink;
     private Layout layout;
     private string current = "—";
@@ -100,9 +102,11 @@ public sealed class FlipTile : Grid, IWidgetTile
 
     public FlipTile(string field, double width, double fontSize, Brush captionBrush, string? label = null,
         bool showAccent = false, bool wrapValue = false, bool worn = false, int sizingCharacters = 0,
-        CreaseShadow? creaseShadow = null, DigitDelay? digitDelay = null, bool compactAccent = false)
+        CreaseShadow? creaseShadow = null, DigitDelay? digitDelay = null, bool compactAccent = false,
+        bool fixedColumns = false)
     {
-        this.field = field;
+        if (fixedColumns && sizingCharacters < 1) throw new ArgumentOutOfRangeException(nameof(sizingCharacters));
+        CanExpand = !fixedColumns;
         fittedFontSize = fontSize;
         preferredWidth = Math.Max(width, Math.Ceiling(FaceInsets + sizingCharacters * FullPitch(fontSize)));
         this.wrapValue = wrapValue;
@@ -173,6 +177,8 @@ public sealed class FlipTile : Grid, IWidgetTile
 
     private double? progress;
     public double PreferredWidth => preferredWidth;
+    public bool CanExpand { get; }
+    TextBlock IWidgetTile.Caption => caption;
     double IWidgetTile.MinimumTileWidth => MinimumWidth;
 
     public void SetProgress(double? percent, Brush? color)
@@ -188,22 +194,19 @@ public sealed class FlipTile : Grid, IWidgetTile
     private static double FullPitch(double font) => font * CharacterAdvance + 2 * CharacterPadding;
 
     private static double EffectivePadding(double pitch) =>
-        // In a very narrow tile, leave at least half of each slot for the glyph.
-        Math.Min(CharacterPadding, pitch / 4);
+        Math.Min(CharacterPadding, pitch / 6);
 
-    public double FontLimit(double available) => FontLimit(available, current);
+    // Fit the row using a stable digit count. Longer live values shrink only their own face.
+    public double FontLimit(double available) => FontLimit(available, "");
     private double FontLimit(double available, string value)
     {
         double pitch = Math.Max(1, available - FaceInsets) / TextColumns(value);
         return (pitch - 2 * EffectivePadding(pitch)) / CharacterAdvance;
     }
 
-    public double WidthForFont(double size) =>
-        Math.Max(MinimumWidth, Math.Ceiling(FaceInsets + FullPitch(size) * TextColumns(current)));
-
     public void FitWidth(double available, double fontSize)
     {
-        double width = Math.Clamp(available, MinimumWidth, preferredWidth);
+        double width = Math.Max(available, MinimumWidth);
         if (Width == width && fittedFontSize == fontSize) return;
         Width = width;
         fittedFontSize = fontSize;
@@ -273,7 +276,14 @@ public sealed class FlipTile : Grid, IWidgetTile
         foreach (var slot in slots) StopMotion(slot);
     }
 
-    private void SetAccessibleValue() => AutomationProperties.SetName(this, $"{field}: {current}");
+    public void SetCaption(string text)
+    {
+        if (caption.Text == text) return;
+        caption.Text = text;
+        SetAccessibleValue();
+    }
+
+    private void SetAccessibleValue() => AutomationProperties.SetName(this, $"{caption.Text}: {current}");
 
     private void UpdateSlots(string value, bool animate, IReadOnlyList<Flap>? flaps, int milliseconds)
     {
@@ -283,7 +293,7 @@ public sealed class FlipTile : Grid, IWidgetTile
         double maxPitch = space / minimumColumns;
         double size = Math.Min(fittedFontSize, FontLimit(Width, value));
         double targetPitch = size * CharacterAdvance + 2 * EffectivePadding(maxPitch);
-        int columns = Math.Max(minimumColumns, (int)Math.Floor(space / targetPitch + .00001));
+        int columns = CanExpand ? Math.Max(minimumColumns, (int)Math.Floor(space / targetPitch + .00001)) : sizingCharacters;
         // Any extra width is shared by the flaps, leaving only the housing at the sides.
         double pitch = space / columns;
         string[] lines = wrapValue ? Wrap(value, columns).ToArray() : [value];
@@ -346,7 +356,24 @@ public sealed class FlipTile : Grid, IWidgetTile
     private void BuildSlots(Layout next)
     {
         StopAnimation();
+        if (layout.Rows == 1 && next.Rows == 1 && layout.Columns == next.Columns)
+        {
+            // A continuous resize normally changes pitch without changing the flap count.
+            layout = next;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var slot = slots[i];
+                slot.Face.Width = next.Pitch;
+                slot.Face.Clip.Rect = new(0, 0, next.Pitch, FaceHeight);
+                slot.Glyph.FontSize = next.Font;
+                Canvas.SetLeft(slot.Face, next.SlotOrigin + i * next.Pitch);
+            }
+            foreach (var line in seams) line.Width = next.Width;
+            if (rightHinge is not null) Canvas.SetLeft(rightHinge, next.Width - 3);
+            return;
+        }
         slots.Clear();
+        seams.Clear();
         plate.Children.Clear();
         layout = next;
         face.Height = FaceHeight * layout.Rows;
@@ -378,12 +405,18 @@ public sealed class FlipTile : Grid, IWidgetTile
                 Place(cell, layout.SlotOrigin + column * layout.Pitch, y);
                 slots.Add(new(cell, glyph));
             }
-            if (shadowBrush is not null)
-                Place(new Rectangle { Width = layout.Width, Height = shadowSpread * 2, Fill = shadowBrush }, 0, y + FaceHeight / 2 - shadowSpread);
-            Place(new Rectangle { Width = layout.Width, Height = 1.5, Fill = creaseBrush, Opacity = .85 },
-                0, y + FaceHeight / 2 - .75);
-            foreach (double x in new[] { 0d, layout.Width - 3 })
-                Place(new Rectangle { Width = 3, Height = 9, Fill = Hinge }, x, y + FaceHeight / 2 - 4.5);
+            if (shadowBrush is not null) AddSeam(shadowBrush, shadowSpread * 2, y);
+            AddSeam(creaseBrush, 1.5, y, .85);
+            rightHinge = new Rectangle { Width = 3, Height = 9, Fill = Hinge };
+            Place(new Rectangle { Width = 3, Height = 9, Fill = Hinge }, 0, y + FaceHeight / 2 - 4.5);
+            Place(rightHinge, layout.Width - 3, y + FaceHeight / 2 - 4.5);
+        }
+
+        void AddSeam(Brush fill, double height, double y, double opacity = 1)
+        {
+            var seam = new Rectangle { Width = layout.Width, Height = height, Fill = fill, Opacity = opacity };
+            seams.Add(seam);
+            Place(seam, 0, y + (FaceHeight - height) / 2);
         }
 
         void Place(FrameworkElement element, double x, double y)

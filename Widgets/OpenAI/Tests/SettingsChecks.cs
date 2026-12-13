@@ -7,17 +7,25 @@ internal static class SettingsChecks
         var storage = new Storage(directory);
         File.WriteAllText(storage.SettingsPath, "{\"timeZoneId\":\"UTC\"}");
         var old = storage.LoadSettings();
+        check(old.LabelFontFamily is null, "Existing profiles use the system font for field labels");
         check(old.LabelPosition == "above" && old.ShowAvailableResets && old.ShowCredits && old.ShowEstimatedTime &&
             old.AlertSound && old.CreditsAlertThreshold is null, "Existing settings receive compatible presentation defaults");
         check(old.DockPosition is null && old.WindowPlacement is null && !old.CompactMode, "Existing profiles retain their floating, expanded defaults");
         storage.SaveSettings(new WidgetSettings
         {
-            TimeZoneId = "UTC", LabelPosition = "hidden", ShowAvailableResets = false, ShowEstimatedTime = false,
+            TimeZoneId = "UTC", LabelPosition = "hidden", LabelFontFamily = "DejaVu Sans",
+            ShowAvailableResets = false, ShowEstimatedTime = false,
             AlertSound = false, CreditsAlertThreshold = 0, DockPosition = "bottom", CompactMode = true,
             WindowPlacement = new("monitor-fixture", 30, 45, 800, 150),
             HiddenFields = ["credits-percentage"], FieldOrder = ["credits-percentage", "credits"]
         });
         var savedPreferences = storage.LoadSettings();
+        check(savedPreferences.Copy().LabelFontFamily == "DejaVu Sans",
+            "The label font survives saving and editing while labels are hidden");
+        var systemFont = savedPreferences.Copy();
+        systemFont.LabelFontFamily = null;
+        storage.SaveSettings(systemFont);
+        check(storage.LoadSettings().LabelFontFamily is null, "The system label font can be restored");
         check(savedPreferences.LabelPosition == "hidden" && !savedPreferences.ShowAvailableResets && savedPreferences.ShowCredits &&
             !savedPreferences.ShowEstimatedTime && !savedPreferences.AlertSound && savedPreferences.CreditsAlertThreshold == 0,
             "Independent metrics, hidden labels and the optional credits threshold persist");

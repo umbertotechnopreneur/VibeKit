@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media.Animation;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Windows.ApplicationModel;
@@ -13,8 +14,18 @@ public sealed partial class MainWindow
 {
     private Window? settingsWindow;
     private TextBlock? settingsStatus;
+    private Action? refreshFieldList;
+    private TextBlock? voucherDetails;
 
     private void CloseSettings() => settingsWindow?.Close();
+
+    private void SyncOwnedWindowZOrder(Window? window)
+    {
+        if (window?.AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        // The owner relationship orders the two windows within the same z-order band.
+        bool topmost = IsDocked || settings.AlwaysOnTop;
+        if (presenter.IsAlwaysOnTop != topmost) presenter.IsAlwaysOnTop = topmost;
+    }
 
     private void ApplySettingsTheme(Window window, Panel surface)
     {
@@ -32,6 +43,64 @@ public sealed partial class MainWindow
         if (settingsStatus is null) return;
         settingsStatus.Text = settingsError ?? "";
         settingsStatus.Visibility = settingsStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void AttachSectionTransition(Expander section, StackPanel body, List<Expander> sections)
+    {
+        var reveal = new Border { Child = body, Visibility = Visibility.Collapsed };
+        section.Content = reveal;
+        section.Template = (ControlTemplate)Application.Current.Resources["SettingsExpanderTemplate"];
+        Storyboard? transition = null;
+
+        void Finish()
+        {
+            transition?.Stop();
+            transition = null;
+            body.Height = double.NaN;
+            reveal.Height = double.NaN;
+            reveal.Visibility = section.IsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        section.RegisterPropertyChangedCallback(Expander.IsExpandedProperty, (_, _) =>
+        {
+            bool opening = section.IsExpanded;
+            if (opening)
+                foreach (var other in sections)
+                    if (other != section && other.IsExpanded) other.IsExpanded = false;
+
+            double from = reveal.Visibility == Visibility.Visible ? reveal.ActualHeight : 0;
+            transition?.Stop();
+            transition = null;
+            reveal.IsHitTestVisible = opening;
+            if (!section.IsLoaded || section.ActualWidth <= 0 || !systemSettings.AnimationsEnabled)
+            {
+                Finish();
+                return;
+            }
+
+            // Measure once at the final width. Both sections use the same easing and
+            // start from their current height, including when a click reverses a transition.
+            reveal.Visibility = Visibility.Visible;
+            reveal.Height = from;
+            body.Height = double.NaN;
+            body.Measure(new(section.ActualWidth, double.PositiveInfinity));
+            body.Height = body.DesiredSize.Height;
+            var height = new DoubleAnimation
+            {
+                From = from, To = opening ? body.Height : 0,
+                Duration = TimeSpan.FromMilliseconds(175),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(height, reveal);
+            Storyboard.SetTargetProperty(height, nameof(FrameworkElement.Height));
+            var animation = new Storyboard();
+            animation.Children.Add(height);
+            animation.Completed += (_, _) => { if (transition == animation) Finish(); };
+            transition = animation;
+            animation.Begin();
+        });
+        section.Unloaded += (_, _) => Finish();
     }
 
     private void UpdateSettings(Action<WidgetSettings> edit)
@@ -157,6 +226,7 @@ public sealed partial class MainWindow
         if (exitPending || closed) return;
         if (activeDialog is null && settingsWindow is { } existing)
         {
+            SyncOwnedWindowZOrder(existing);
             existing.Activate();
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(existing));
             return;
@@ -181,7 +251,16 @@ public sealed partial class MainWindow
             ItemsSource = labelPositions.Select(position => position.Text).ToArray(),
             SelectedIndex = Math.Max(0, Array.FindIndex(labelPositions, position => position.Id == settings.LabelPosition))
         };
-        var enableDetailsBar = Switch("Enable usage details", settings.EnableDetailsBar);
+        var fontChoices = LabelFonts.Installed.Select(name => new LabelFontChoice(name))
+            .Prepend(new LabelFontChoice(null)).ToArray();
+        var selectedFont = LabelFonts.Resolve(settings.LabelFontFamily);
+        var labelFont = new ComboBox
+        {
+            MinWidth = 150, MaxWidth = 240, IsTextSearchEnabled = true,
+            ItemTemplate = (DataTemplate)Application.Current.Resources["LabelFontItem"],
+            ItemsSource = fontChoices,
+            SelectedIndex = Array.FindIndex(fontChoices, choice => choice.Name == selectedFont)
+        };
         var alert50 = Switch("50% remaining", settings.Alert50);
         var alert20 = Switch("20% remaining", settings.Alert20);
         var alert5 = Switch("5% remaining", settings.Alert5);
@@ -215,40 +294,35 @@ public sealed partial class MainWindow
             headerContent.Children.Add(new FontIcon { Glyph = icon, FontSize = 16 });
             Grid.SetColumn(headerText, 1);
             headerContent.Children.Add(headerText);
-            var body = new StackPanel { Spacing = 10 };
+            var body = new StackPanel { Spacing = 10, Padding = new(16), VerticalAlignment = VerticalAlignment.Top };
             var expander = new Expander
             {
-                Header = headerContent, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Header = headerContent, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
             AutomationProperties.SetName(expander, title);
-            expander.Expanding += (_, _) =>
-            {
-                foreach (var other in sections)
-                    if (other != expander) other.IsExpanded = false;
-            };
+            AttachSectionTransition(expander, body, sections);
             sections.Add(expander);
             content.Children.Add(expander);
             return body;
         }
 
-        var appearance = Section("Appearance", "Labels, usage details, size and opacity", "\uE790");
+        var appearance = Section("Appearance", "Label position and font, size and opacity", "\uE790");
         appearance.Children.Add(SettingsRow("Field labels", labelPosition));
-        appearance.Children.Add(SettingsRow("Enable usage details", enableDetailsBar));
+        appearance.Children.Add(SettingsRow("Label font", labelFont));
         appearance.Children.Add(SettingsRow($"Larger widget (+{LargerWidgetPercent}%)", bigSize));
         appearance.Children.Add(SettingsRow("Window opacity", opacity));
         sections[0].IsExpanded = true;
 
-        var fields = Section("Widget fields", "Choose what the widget shows and in which order", "\uE8FD");
-        fields.Children.Add(Text("Drag to reorder. Use the switches to show or hide fields. Details appear in normal mode when usage details are enabled.", 12));
+        var fields = Section("Widget fields", "Choose which fields to show and drag to reorder", "\uE8FD");
 
-        var notifications = Section("Alerts", "Allowance and credit thresholds", "\uE7ED");
+        var notifications = Section("Alerts", "Quota and credit thresholds", "\uE7ED");
         notifications.Children.Add(SettingsRow("50% remaining", alert50));
         notifications.Children.Add(SettingsRow("20% remaining", alert20));
         notifications.Children.Add(SettingsRow("5% remaining", alert5));
         notifications.Children.Add(SettingsRow("Play a sound for alerts", alertSound));
         notifications.Children.Add(SettingsRow("Credit alert threshold", creditsThreshold,
-            "Send an alert at or below this balance. A positive amount also sets the budget for Remaining Credits Percentage. Leave blank to disable both."));
+            "Alert me when my balance falls to this amount or less. Leave blank to turn off."));
         notifications.Children.Add(thresholdError);
 
         var connection = Section("Codex connection", "Executable and time zone", "\uE753");
@@ -319,11 +393,15 @@ public sealed partial class MainWindow
             if (labelPosition.SelectedIndex >= 0)
                 Apply(next => next.LabelPosition = labelPositions[labelPosition.SelectedIndex].Id);
         };
+        labelFont.SelectionChanged += (_, _) =>
+        {
+            if (labelFont.SelectedItem is LabelFontChoice choice && choice.Name != settings.LabelFontFamily)
+                Apply(next => next.LabelFontFamily = choice.Name);
+        };
         void BindCheck(ToggleSwitch control, Action<WidgetSettings, bool> edit) =>
             control.Toggled += (_, _) => Apply(next => edit(next, control.IsOn));
         BindCheck(taskbar, (next, value) => next.ShowInTaskbar = value);
         BindCheck(bigSize, (next, value) => next.BigSize = value);
-        BindCheck(enableDetailsBar, (next, value) => next.EnableDetailsBar = value);
         BindCheck(alert50, (next, value) => next.Alert50 = value);
         BindCheck(alert20, (next, value) => next.Alert20 = value);
         BindCheck(alert5, (next, value) => next.Alert5 = value);
@@ -372,26 +450,32 @@ public sealed partial class MainWindow
         window.AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         window.AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         ApplySettingsTheme(window, surface);
+        double dpi = root.XamlRoot?.RasterizationScale ?? 1;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         if (window.AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMinimizable = false;
-            presenter.IsMaximizable = false;
-            presenter.IsResizable = false;
+            presenter.IsMaximizable = true;
+            presenter.IsResizable = true;
+            presenter.PreferredMinimumWidth = Math.Min(area.Width, (int)Math.Ceiling(480 * dpi));
+            presenter.PreferredMinimumHeight = Math.Min(area.Height, (int)Math.Ceiling(320 * dpi));
         }
         const int ownerIndex = -8;
         SetWindowLongPtr(WinRT.Interop.WindowNative.GetWindowHandle(window), ownerIndex, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        double dpi = root.XamlRoot?.RasterizationScale ?? 1;
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        int width = Math.Min((int)Math.Round(540 * dpi), (int)(area.Width * .94));
-        int height = Math.Min((int)Math.Round(720 * dpi), (int)(area.Height * .94));
+        int width = Math.Min((int)Math.Round(660 * dpi), (int)(area.Width * .94));
+        int height = Math.Min((int)Math.Round(800 * dpi), (int)(area.Height * .94));
         window.AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         settingsWindow = window;
+        SyncOwnedWindowZOrder(window);
         window.Closed += (_, _) =>
         {
             settingsWindow = null;
             settingsStatus = null;
+            refreshFieldList = null;
+            voucherDetails = null;
         };
         window.Activate();
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
         await AddStartupPreferenceAsync(desktop);
     }
 
@@ -435,26 +519,73 @@ public sealed partial class MainWindow
             toggle.OnContent = toggle.OffContent = "";
             toggle.HorizontalAlignment = HorizontalAlignment.Right;
             toggle.VerticalAlignment = VerticalAlignment.Center;
-            toggle.Toggled += (_, _) => apply(next =>
+            bool syncingBudget = false;
+            toggle.Toggled += (_, _) =>
             {
-                switch (module.Key)
+                if (syncingBudget) return;
+                apply(next =>
                 {
-                    case "credits": next.ShowCredits = toggle.IsOn; break;
-                    case "estimate": next.ShowEstimatedTime = toggle.IsOn; break;
-                    case "vouchers": next.ShowAvailableResets = toggle.IsOn; break;
-                    default:
-                        var hidden = (next.HiddenFields ?? []).Where(key => key != module.Key);
-                        next.HiddenFields = toggle.IsOn ? hidden.ToArray() : hidden.Append(module.Key).ToArray();
-                        break;
-                }
-            });
+                    switch (module.Key)
+                    {
+                        case "credits": next.ShowCredits = toggle.IsOn; break;
+                        case "vouchers": next.ShowAvailableResets = toggle.IsOn; break;
+                        default:
+                            if (module.Key == "forecast") next.ShowEstimatedTime = toggle.IsOn;
+                            var hidden = (next.HiddenFields ?? []).Where(key => key != module.Key);
+                            next.HiddenFields = toggle.IsOn ? hidden.ToArray() : hidden.Append(module.Key).ToArray();
+                            break;
+                    }
+                });
+            };
             var grip = Text("⠿", 23);
             grip.VerticalAlignment = VerticalAlignment.Center;
             grip.Foreground = SecondaryText;
             ToolTipService.SetToolTip(grip, "Drag to move " + module.Label);
             var description = Text(module.Description, 12);
             description.Foreground = SecondaryText;
+            if (module.Key == "vouchers")
+            {
+                voucherDetails = description;
+                UpdateVoucherExpiry(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            }
             var fields = new StackPanel { Spacing = 2, Children = { Text(module.Label, 14), description } };
+            if (module.Key == CreditPercentageTile.FieldKey)
+            {
+                var budget = new TextBox
+                {
+                    Text = settings.CreditBudget?.ToString(CultureInfo.CurrentCulture) ?? "",
+                    PlaceholderText = "Enter credit budget", Width = 190, Margin = new(0, 4, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                AutomationProperties.SetName(budget, "Credit budget");
+                var invalid = Text("Enter a whole number above zero or leave blank.", 12);
+                invalid.Foreground = WarningText;
+                invalid.Visibility = Visibility.Collapsed;
+                toggle.IsEnabled = settings.CreditBudget.HasValue;
+                budget.TextChanged += (_, _) =>
+                {
+                    string input = budget.Text.Trim();
+                    int? value = null;
+                    if (input.Length > 0)
+                    {
+                        if (!int.TryParse(input, NumberStyles.None, CultureInfo.CurrentCulture, out int amount) || amount <= 0)
+                        {
+                            invalid.Visibility = Visibility.Visible;
+                            return;
+                        }
+                        value = amount;
+                    }
+                    invalid.Visibility = Visibility.Collapsed;
+                    if (settings.CreditBudget == value) return;
+                    apply(next => next.CreditBudget = value);
+                    syncingBudget = true;
+                    toggle.IsEnabled = settings.CreditBudget.HasValue;
+                    toggle.IsOn = ModuleEnabled(module.Key);
+                    syncingBudget = false;
+                };
+                fields.Children.Add(budget);
+                fields.Children.Add(invalid);
+            }
             var row = new Grid { ColumnSpacing = 12, Padding = new(0, 6, 0, 6) };
             row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -481,6 +612,7 @@ public sealed partial class MainWindow
         ScrollViewer.SetVerticalScrollMode(list, ScrollMode.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(list, "Widget module order");
+        refreshFieldList = AttachRows;
         AttachRows();
         return list;
 

@@ -39,10 +39,11 @@ phase = 0
 failed = False
 started = time.monotonic()
 retry_at = None
+exit_revision = None
 
 
 def poll():
-    global phase, fail, failed, retry_at
+    global phase, fail, failed, retry_at, exit_revision
     window = app.window
     try:
         if time.monotonic() - started > 12:
@@ -55,6 +56,7 @@ def poll():
             window.settings_revision += 1
             window.save_async()
             window.exit_application()
+            exit_revision = window.settings_revision
             assert not window.closed
             phase = 1
             widget.GLib.timeout_add(100, lambda: (release.set(), False)[1])
@@ -68,6 +70,7 @@ def poll():
         elif phase == 2 and time.monotonic() >= retry_at:
             assert not window.closed and window.menu_button.get_visible()
             assert "Synthetic write failure" in window.settings_item.get_tooltip_text()
+            assert window.menu_warning.get_visible() and "Synthetic write failure" in window.menu_warning.get_text()
             fail = False
             phase = 3
             window.exit_application()
@@ -83,7 +86,7 @@ def poll():
 widget.GLib.timeout_add(50, poll)
 result = app.run(["openai-usage-gtk-check"])
 assert not failed and result == 0
-assert app.window.closed and app.window.saved_settings_revision == 2
+assert app.window.closed and exit_revision >= 2 and app.window.saved_settings_revision == exit_revision
 assert saved[-1]["bigSize"] is False
 assert phase == (3 if args.fail_first else 1)
 print("PASS native GTK latest-revision save, deferred close" + (", visible error and explicit retry" if args.fail_first else ""))

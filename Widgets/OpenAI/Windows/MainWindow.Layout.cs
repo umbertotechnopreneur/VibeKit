@@ -2,6 +2,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using global::Windows.Graphics;
 
 namespace OpenAIUsage.Windows;
@@ -11,47 +12,44 @@ public sealed partial class MainWindow
     private const int MinimumWidth = 300;
     private const int LargerWidgetPercent = 15;
     private const double TileSpacing = 8;
-    private readonly Grid widgetBody = new() { Padding = new(8) };
+    private const double ReorderButtonWidth = 26;
+    private const double MinimumAutoFitZoom = .8;
+    private readonly Grid widgetBody = new() { Padding = new(8, 8, 8, 20) };
     private readonly Grid layout = new();
     private readonly Viewbox layoutView = new() { VerticalAlignment = VerticalAlignment.Top };
     private readonly ScrollViewer viewport = new()
     {
+        Margin = new(0, 0, TileSpacing, 0),
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private Module[] modules = [];
+    private IWidgetTile[] visibleTiles = [];
+    private string? appliedLabelFont;
     private bool layoutQueued;
     private bool fitHeight = true;
     private bool autoSizing;
     private SizeInt32? requestedSize;
     private SizeInt32? expandedSize;
 
-    private sealed record Module(string Key, string Label, string Description, FrameworkElement Element, IWidgetTile Tile, bool Detail = false);
+    private sealed record Module(string Key, string Label, string Description, IWidgetTile Tile);
 
     private void BuildResponsiveLayout()
     {
         modules =
         [
-            new("allowance", "Allowance remaining", "Percentage still available in the selected Codex quota.", usageLink, remaining),
-            new("credits", "Remaining Credits", "Remaining credit balance reported by Codex.", credits, credits),
+            new("five-hour", "Five-hour quota left", "Percentage still available in the current 5-hour period.", fiveHour),
+            new("five-reset", "Five-hour reset in", "Time until the 5-hour quota renews.", fiveReset),
+            new("weekly", "Weekly quota left", "Percentage left in the current weekly period.", weekly),
+            new("weekly-reset", "Weekly reset in", "Time until the weekly quota renews.", weeklyReset),
+            new(WeeklyResetDateTile.FieldKey, WeeklyResetDateTile.FieldLabel,
+                "Full date and time of the weekly reset in your chosen time zone.", weeklyResetDate),
+            new("forecast", "Quota forecast", "How long your quota may last and whether it will run out before the next reset.", forecastMessage),
+            new("credits", "Credits left", "Your current Codex credit balance.", credits),
             new(CreditPercentageTile.FieldKey, CreditPercentageTile.FieldLabel,
-                CreditPercentageTile.FieldDescription, creditPercentage, creditPercentage),
-            new("estimate", "Time to run out", "Estimated time until the selected quota runs out at your observed usage rate.", forecastLink, forecast),
-            new("vouchers", "Available vouchers", "Vouchers you can use now for a manual quota reset.", vouchersButton, vouchers),
-            new("first-reset", "Next voucher expiry", "When the next available voucher with a reported date expires. A dash means no date is available.", voucherExpiry, voucherExpiry),
-            new("clock", "Auto reset clock", "Alternates between a countdown and the date when the selected quota renews automatically.", countdownLink, resetClock),
-            new("five-hour", "5-hour allowance", "Percentage remaining in the five-hour quota.", fiveHour, fiveHour, true),
-            new("five-reset", "5-hour auto reset in", "Hours and minutes until the five-hour quota renews automatically.", fiveReset, fiveReset, true),
-            new("weekly", "Weekly allowance", "Percentage remaining in the weekly quota.", weekly, weekly, true),
-            new("weekly-reset", "Weekly auto reset", "Local date and time when the weekly quota renews automatically.", weeklyReset, weeklyReset, true),
-            new("detail-estimate", "Run-out estimate", "Same usage estimate as Time to run out, shown in the expanded details.", detailsEstimate, detailsEstimate, true),
-            new("time-to-reset", "Selected auto reset in", "Time left until the selected quota renews automatically. The Auto reset clock also shows this countdown.", timeToReset, timeToReset, true),
-            new("forecast", "Will the quota last?", "Compares the estimated time to run out with the automatic renewal of the selected quota.", forecastMessage, forecastMessage, true)
+                CreditPercentageTile.FieldDescription, creditPercentage),
+            new("vouchers", "Reset vouchers", "How many manual resets you have and when the next voucher expires.", vouchers)
         ];
-        layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        layout.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        layout.Children.Add(signalHousing);
-        Grid.SetColumn(strip, 1);
         layout.Children.Add(strip);
         layoutView.Child = layout;
         viewport.Content = layoutView;
@@ -59,8 +57,12 @@ public sealed partial class MainWindow
         viewport.ViewChanged += (_, _) => QueueLayout();
         widgetBody.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.Children.Add(viewport);
-        Grid.SetColumn(menuButton, 1);
+        BuildReorderControls();
+        Grid.SetColumn(reorderButton, 1);
+        widgetBody.Children.Add(reorderButton);
+        Grid.SetColumn(menuButton, 2);
         widgetBody.Children.Add(menuButton);
     }
 
@@ -69,10 +71,21 @@ public sealed partial class MainWindow
         var byKey = modules.ToDictionary(module => module.Key);
         var order = settings.FieldOrder ?? [];
         bool hasCreditPercentagePosition = order.Contains(CreditPercentageTile.FieldKey);
-        foreach (var key in order)
+        bool hasResetDatePosition = order.Contains(WeeklyResetDateTile.FieldKey);
+        foreach (var savedKey in order)
         {
+            // Preserve a merged field's previous position when an older list only
+            // contains the retired key. Explicit positions always take priority.
+            var key = savedKey switch
+            {
+                "estimate" or "detail-estimate" when !order.Contains("forecast") => "forecast",
+                "first-reset" when !order.Contains("vouchers") => "vouchers",
+                _ => savedKey
+            };
             if (key is null || !byKey.Remove(key, out var module)) continue;
             yield return module;
+            if (key == "weekly-reset" && !hasResetDatePosition && byKey.Remove(WeeklyResetDateTile.FieldKey, out var resetDate))
+                yield return resetDate;
             if (key == "credits" && !hasCreditPercentagePosition && byKey.Remove(CreditPercentageTile.FieldKey, out var percentageModule))
                 yield return percentageModule;
         }
@@ -83,20 +96,47 @@ public sealed partial class MainWindow
     private bool ModuleEnabled(string key) => key switch
     {
         "credits" => settings.ShowCredits,
-        "estimate" => settings.ShowEstimatedTime,
+        "forecast" => (settings.ShowEstimatedTime || settings.EnableDetailsBar) &&
+            !(settings.HiddenFields ?? []).Contains(key),
+        CreditPercentageTile.FieldKey => settings.CreditBudget is > 0 &&
+            !(settings.HiddenFields ?? []).Contains(key),
         "vouchers" => settings.ShowAvailableResets,
         _ => !(settings.HiddenFields ?? []).Contains(key)
     };
 
     private void ApplySize()
     {
-        var visible = OrderedModules().Where(module => ModuleEnabled(module.Key) && (!module.Detail || (detailsOpen && settings.EnableDetailsBar)))
-            .Select(module => module.Element).ToArray();
-        if (!strip.Children.SequenceEqual(visible))
+        var visible = OrderedModules().Where(module => ModuleEnabled(module.Key)).Select(module => module.Tile).ToArray();
+        if (!visibleTiles.SequenceEqual(visible))
         {
-            strip.Children.Clear();
-            foreach (var element in visible) strip.Children.Add(element);
-            fitHeight = true;
+            CancelFieldDrag();
+            if (visible.Length != visibleTiles.Length) fitHeight = true;
+            visibleTiles = visible;
+            var children = strip.Children;
+            for (int i = children.Count - 1; i >= 0; i--)
+                if (!visible.Contains((IWidgetTile)children[i])) children.RemoveAt(i);
+            for (int i = 0; i < visible.Length; i++)
+            {
+                var tile = (UIElement)visible[i];
+                int current = children.IndexOf(tile);
+                if (current == i) continue;
+                if (current >= 0) children.RemoveAt(current);
+                children.Insert(i, tile);
+            }
+            if (visible.Length < 2) SetReordering(false);
+        }
+        reorderButton.Visibility = visible.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (appliedLabelFont != settings.LabelFontFamily)
+        {
+            var name = LabelFonts.Resolve(settings.LabelFontFamily);
+            var family = name is null ? null : new FontFamily(name);
+            foreach (var module in modules)
+            {
+                var caption = module.Tile.Caption;
+                if (family is null) caption.ClearValue(TextBlock.FontFamilyProperty);
+                else caption.FontFamily = family;
+            }
+            appliedLabelFont = settings.LabelFontFamily;
         }
         foreach (var module in modules)
             module.Tile.SetLabelPosition(settings.LabelPosition);
@@ -148,20 +188,27 @@ public sealed partial class MainWindow
                 : Math.Clamp((dockBounds?.Width ?? monitor.Width) - frameWidth, 1, maxWidth);
         }
         bool compact = IsCompact && !DockedVertically;
-        layoutView.VerticalAlignment = DockedVertically ? VerticalAlignment.Center : VerticalAlignment.Top;
-        viewport.VerticalContentAlignment = DockedVertically ? VerticalAlignment.Center : VerticalAlignment.Top;
+        layoutView.VerticalAlignment = VerticalAlignment.Center;
+        viewport.VerticalContentAlignment = VerticalAlignment.Center;
         var restore = requestedSize;
         bool resizeHeight = fitHeight;
         requestedSize = null;
         fitHeight = false;
 
-        var tiles = modules.Where(module => strip.Children.Contains(module.Element))
-            .Select(module => module.Tile).ToArray();
-        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + TileSpacing + MenuButtonWidth;
+        var tiles = visibleTiles;
+        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + viewport.Margin.Right + MenuButtonWidth
+            + (tiles.Length > 1 ? ReorderButtonWidth : 0);
         double gaps = Math.Max(0, tiles.Length - 1) * TileSpacing;
         double minimumTileWidth = tiles.Sum(tile => tile.MinimumTileWidth);
         double preferredWidth = tiles.Sum(tile => tile.PreferredWidth);
         int clientWidth = IsDocked ? dockClientWidth : restore?.Width ?? size.Width;
+        if (autoSizing && !IsDocked && !restore.HasValue)
+        {
+            double scale = settings.BigSize ? 1 + LargerWidgetPercent / 100d : 1;
+            double target = compact ? gaps + Math.Max(minimumTileWidth, preferredWidth * .6)
+                : strip.WidthForTwoRows(tiles, preferred: true);
+            clientWidth = Math.Min(maxWidth, (int)Math.Ceiling(Math.Max(MinimumWidth, fixedWidth + target * scale) * dpi));
+        }
         double zoom = settings.BigSize && clientWidth >= 375 * dpi ? 1 + LargerWidgetPercent / 100d : 1;
         double minimumWidth = compact
             ? Math.Max(MinimumWidth, fixedWidth + (gaps + Math.Max(minimumTileWidth, preferredWidth * .6)) * zoom)
@@ -176,41 +223,36 @@ public sealed partial class MainWindow
         double contentWidth = Math.Max(1, clientWidth / dpi - fixedWidth);
         if (compact && tiles.Length > 0)
             zoom = Math.Min(zoom, contentWidth / (gaps + minimumTileWidth));
+        else if (!IsDocked && tiles.Length > 2)
+        {
+            // Keep two rows within the current width when the faces remain readable.
+            double twoRowZoom = contentWidth / strip.WidthForTwoRows(tiles, preferred: false);
+            if (twoRowZoom >= MinimumAutoFitZoom)
+                zoom = Math.Min(zoom, twoRowZoom);
+        }
+        double insets = widgetBody.Padding.Top + widgetBody.Padding.Bottom;
+        int availableHeight = DockedVertically
+            ? (dockBounds?.Height ?? maxHeight + frameHeight) - frameHeight
+            : IsDocked || resizeHeight ? maxHeight : size.Height;
 
+        // Choose breaks from the unscaled viewport, independent of counters and captions.
+        // When height constrains the Viewbox, fit the rows to its full logical width too.
+        int rows = strip.PlanRows(tiles, contentWidth / zoom, compact);
+        double rowHeight = FlipTile.FaceHeight + (settings.LabelPosition == "hidden" ? 0 : 23);
+        double rowsHeight = rows * rowHeight + Math.Max(0, rows - 1) * TileSpacing;
+        if (rows > 0 && !autoSizing && !resizeHeight && !IsDocked)
+            zoom = Math.Min(zoom, Math.Max(.5, (availableHeight / dpi - insets) / rowsHeight));
         double width = contentWidth / zoom;
-        bool showSignal = !IsCompact && tiles.Length > 0;
-        signalHousing.Visibility = showSignal ? Visibility.Visible : Visibility.Collapsed;
-        signalHousing.Width = width + fixedWidth < 530 ? 30 : 44;
-        double signalWidth = showSignal ? TileSpacing + signalHousing.Width : 0;
-        double tileWidth = Math.Max(FlipTile.MinimumWidth, width - signalWidth);
-        strip.SingleRow = compact;
-        strip.Width = tileWidth;
-        double halfRow = Math.Max(100, Math.Floor((tileWidth - TileSpacing) / 2));
-        double[] tileWidths = compact
-            ? FitCompactWidths(tiles, tileWidth - gaps)
-            : tiles.Select(tile => Math.Min(tile.PreferredWidth, tiles.Length > 2 && tileWidth < 320 && tile.PreferredWidth <= 160
-                ? Math.Min(tileWidth, halfRow) : tileWidth)).ToArray();
-        double fontSize = 20;
-        for (int i = 0; i < tiles.Length; i++)
-            fontSize = Math.Min(fontSize, tiles[i].FontLimit(tileWidths[i]));
-        for (int i = 0; i < tiles.Length; i++)
-            tiles[i].FitWidth(tileWidths[i], fontSize);
-
+        double tileWidth = Math.Max(FlipTile.MinimumWidth, width);
+        strip.FitRows(tiles, tileWidth);
         layout.Width = width;
         strip.Measure(new(tileWidth, double.PositiveInfinity));
-        double insets = widgetBody.Padding.Top + widgetBody.Padding.Bottom;
         double stripHeight = strip.DesiredSize.Height;
         double menuHeight = menuButton.Height;
-        signalHousing.Height = Math.Min(128, stripHeight);
         layout.Height = stripHeight;
         layoutView.Width = contentWidth;
-        layoutView.Height = stripHeight * zoom;
-        if (DockedVertically)
-        {
-            int availableHeight = Math.Max(1, (dockBounds?.Height ?? maxHeight + frameHeight) - frameHeight);
-            layoutView.Height = Math.Min(layoutView.Height, Math.Max(1, availableHeight / dpi - insets));
-        }
-        double widgetHeight = Math.Max(layoutView.Height, menuHeight) + insets;
+        double naturalHeight = stripHeight * zoom;
+        double widgetHeight = Math.Max(naturalHeight, menuHeight) + insets;
         if (autoSizing && !IsDocked && Math.Ceiling(widgetHeight * dpi) > maxHeight && clientWidth < maxWidth)
         {
             requestedSize = new SizeInt32(Math.Min(maxWidth, clientWidth + Math.Max(1, (int)Math.Ceiling(64 * dpi))), 0);
@@ -219,6 +261,7 @@ public sealed partial class MainWindow
             return;
         }
         autoSizing = false;
+        layoutView.Height = Math.Min(naturalHeight, Math.Max(1, availableHeight / dpi - insets));
         int minHeight = Math.Min(maxHeight, (int)Math.Ceiling((menuHeight + insets) * dpi));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -245,11 +288,10 @@ public sealed partial class MainWindow
         desiredHeight = Math.Max(minHeight, desiredHeight);
         var position = AppWindow.Position;
         int x = position.X, y = position.Y;
-        if (resizeHeight && workArea is { } area)
+        if ((resizeHeight || clientWidth != size.Width || desiredHeight != size.Height) && workArea is { } area)
         {
             y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Y + area.Height - desiredHeight - frameHeight));
-            if (clientWidth != size.Width)
-                x = Math.Clamp(x, area.X, Math.Max(area.X, area.X + area.Width - clientWidth - frameWidth));
+            x = Math.Clamp(x, area.X, Math.Max(area.X, area.X + area.Width - clientWidth - frameWidth));
         }
         if (size.Height != desiredHeight || size.Width != clientWidth || x != position.X || y != position.Y)
             AppWindow.MoveAndResize(new(x, y, clientWidth + frameWidth, desiredHeight + frameHeight));
@@ -260,44 +302,14 @@ public sealed partial class MainWindow
     private void AutoSizeWidget()
     {
         if (IsDocked) return;
-        double dpi = root.XamlRoot.RasterizationScale;
-        var tiles = modules.Where(module => strip.Children.Contains(module.Element)).Select(module => module.Tile).ToArray();
-        double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + TileSpacing + MenuButtonWidth;
-        double zoom = settings.BigSize ? 1 + LargerWidgetPercent / 100d : 1;
-        double contentWidth = IsCompact
-            ? tiles.Sum(tile => tile.MinimumTileWidth) + Math.Max(0, tiles.Length - 1) * TileSpacing
-            : (tiles.Length == 0 ? 0 : tiles.Max(tile => tile.PreferredWidth)) + 52;
-        int width = (int)Math.Ceiling(Math.Max(MinimumWidth, fixedWidth + contentWidth * zoom) * dpi);
         autoSizing = true;
-        RequestWidgetFit(new SizeInt32(width, 0));
-    }
-
-    private static double[] FitCompactWidths(IWidgetTile[] tiles, double available)
-    {
-        double low = 0, high = 20;
-        foreach (var tile in tiles)
-            high = Math.Min(high, tile.FontLimit(tile.PreferredWidth));
-        for (int step = 0; step < 8; step++)
-        {
-            double size = (low + high) / 2;
-            if (tiles.Sum(tile => Math.Min(tile.PreferredWidth, tile.WidthForFont(size))) <= available)
-                low = size;
-            else
-                high = size;
-        }
-        var widths = tiles.Select(tile => Math.Min(tile.PreferredWidth, tile.WidthForFont(low))).ToArray();
-        double used = widths.Sum();
-        double flexible = tiles.Sum(tile => tile.PreferredWidth) - used;
-        double fraction = flexible > 0 ? Math.Clamp((available - used) / flexible, 0, 1) : 0;
-        for (int i = 0; i < widths.Length; i++)
-            widths[i] += Math.Floor((tiles[i].PreferredWidth - widths[i]) * fraction);
-        return widths;
+        RequestWidgetFit();
     }
 
     private void UpdateDragRegions()
     {
         if (!root.IsLoaded || root.ActualWidth <= 0 || root.ActualHeight <= 0) return;
-        if (IsDocked)
+        if (IsDocked || reordering)
         {
             nonClientInput?.SetRegionRects(NonClientRegionKind.Caption, []);
             return;
@@ -305,7 +317,7 @@ public sealed partial class MainWindow
         double dpi = root.XamlRoot.RasterizationScale;
         int width = (int)Math.Round(root.ActualWidth * dpi), height = (int)Math.Round(root.ActualHeight * dpi);
         var caption = new List<RectInt32> { new(0, 0, width, height) };
-        var controls = new[] { menuButton };
+        var controls = new[] { menuButton, reorderButton, modelCostsTab };
         foreach (var control in controls)
         {
             if (control.Visibility != Visibility.Visible) continue;
@@ -343,6 +355,9 @@ public sealed partial class MainWindow
     {
         if (!IsDocked && AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsAlwaysOnTop = settings.AlwaysOnTop;
+        SyncOwnedWindowZOrder(settingsWindow);
+        SyncOwnedWindowZOrder(activeDialog);
+        PositionModelCosts();
         RefreshMenuState();
     }
 

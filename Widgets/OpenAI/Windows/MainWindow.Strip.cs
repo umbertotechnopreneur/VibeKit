@@ -1,107 +1,46 @@
-using Microsoft.UI;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using System.Diagnostics;
 using System.Globalization;
 
 namespace OpenAIUsage.Windows;
 
 public sealed partial class MainWindow
 {
-    private readonly WrappingPanel strip = new(TileSpacing, centerRows: true);
-    private readonly FlipTile remaining = new("Allowance remaining", 115, 20, SecondaryText, label: "Allowance left", showAccent: true, worn: true, compactAccent: true);
-    private readonly FlipTile credits = new("Remaining Credits", 108, 20, SecondaryText, sizingCharacters: 7, worn: true);
+    private readonly WrappingPanel strip = new(TileSpacing);
+    private readonly FlipTile credits = new("Credits left", 108, 20, SecondaryText, sizingCharacters: 7, worn: true);
     private readonly CreditPercentageTile creditPercentage = new(SecondaryText);
-    private readonly FlipTile forecast = new("Time to run out", 152, 20, SecondaryText);
-    private readonly FlipTile vouchers = new("Available vouchers", 104, 20, SecondaryText, label: "Vouchers");
-    private readonly FlipTile voucherExpiry = new("Next voucher expiry", 160, 20, SecondaryText, sizingCharacters: 11);
-    private readonly FlipTile resetClock = new("Auto reset clock", 403, 20, SecondaryText,
-        sizingCharacters: "WEDNESDAY 00 SEPTEMBER 00".Length);
-    private readonly Stopwatch clockCycle = new();
-    private readonly Button usageLink = Button("", "Usage metric");
-    private readonly Button forecastLink = Button("", "Usage metric");
-    private readonly Button vouchersButton = Button("", "Vouchers available");
-    private readonly Button countdownLink = Button("", "Usage metric");
+    private readonly FlipTile vouchers = new("Vouchers", 88, 20, SecondaryText, sizingCharacters: 4, fixedColumns: true);
     private readonly HashSet<int> notifiedThresholds = [];
     private readonly HashSet<int> soundedThresholds = [];
     private string? alertWindow;
     private int? creditsAlertThreshold;
     private bool creditsBelowThreshold;
-    private string? resetCalendarText;
-
-    private void BuildWidgetStrip()
-    {
-        BuildSignal();
-        ConfigureUsageLink(usageLink, remaining);
-        ConfigureUsageLink(forecastLink, forecast);
-        BuildVoucherButton();
-        DescribeMetric(creditPercentage, CreditPercentageTile.FieldDescription);
-
-        ConfigureUsageLink(countdownLink, resetClock);
-    }
-
-    private Button BuildVoucherButton()
-    {
-        vouchersButton.Content = vouchers;
-        vouchersButton.Padding = new(0);
-        vouchersButton.MinHeight = 0;
-        vouchersButton.MinWidth = 0;
-        vouchersButton.VerticalAlignment = VerticalAlignment.Center;
-        vouchersButton.IsTabStop = false;
-        vouchersButton.IsHitTestVisible = false;
-        return vouchersButton;
-    }
-
-    private static Button ConfigureUsageLink(Button link, FrameworkElement content)
-    {
-        link.Content = content;
-        link.Padding = new(0);
-        link.MinHeight = 0;
-        link.MinWidth = 0;
-        link.VerticalAlignment = VerticalAlignment.Center;
-        link.IsTabStop = false;
-        link.IsHitTestVisible = false;
-        return link;
-    }
 
     private bool CanAnimateWidget => root.IsLoaded && AppWindow.IsVisible && systemSettings.AnimationsEnabled;
 
     private void UpdateSnapshotMetrics()
     {
         bool animate = CanAnimateWidget;
-        string allowance = state.Remaining is { } value ? FormattableString.Invariant($"{value:0.#}%") : "—";
-        remaining.Set(allowance, animate);
-        string resetCount = state.ResetVoucherCount?.ToString(CultureInfo.InvariantCulture) ?? "—";
-        vouchers.Set(resetCount, animate && settings.ShowAvailableResets);
-        credits.Set(state.CreditsLabel == "Unavailable" ? "—" : state.CreditsLabel.ToUpperInvariant(), animate && settings.ShowCredits);
-        forecast.Set(state.ForecastAvailable ? state.ForecastCompact : "—", animate && settings.ShowEstimatedTime);
-        UpdateVoucherExpiry(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-
-        string remainingDetail = $"Percentage available in the {SelectedQuotaName}: {allowance}. {state.ResetLabel}";
-        DescribeMetric(usageLink, remainingDetail);
-        DescribeMetric(forecastLink, $"Estimated time until the {SelectedQuotaName} runs out at your observed usage rate. {state.ForecastDetail}");
-        AutomationProperties.SetName(vouchersButton, $"Vouchers available to use now: {resetCount}.");
-        decimal? percentage = CreditProgress.Percentage(state.CreditsBalance, settings.CreditsAlertThreshold);
-        remaining.SetProgress(state.Remaining, ProgressColor(state.Remaining));
-        creditPercentage.Set(percentage, animate);
-        DescribeMetric(credits, $"Remaining credits reported by Codex: {state.CreditsLabel}.");
-
-        resetCalendarText = null;
-        if (state.ResetCalendarDate?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: 4 } parts)
+        credits.Set(state.CreditsLabel == "Unavailable" ? "—" : state.CreditsLabel.ToUpperInvariant(), animate);
+        DescribeMetric(credits, $"Credit balance reported by Codex: {state.CreditsLabel}.");
+        creditPercentage.Set(CreditProgress.Percentage(state.CreditsBalance, settings.CreditBudget), animate);
+        if (settings.CreditBudget is { } budget)
+            DescribeMetric(creditPercentage, $"Balance as a percentage of your {budget:N0} credit budget.");
+        vouchers.Set(state.ResetVoucherCount switch
         {
-            if (parts[3].Length > 2) parts[3] = parts[3][^2..];
-            resetCalendarText = string.Join(" ", parts).ToUpperInvariant();
-        }
+            null => "—",
+            >= 10000 => "10K+",
+            int count => count.ToString(CultureInfo.InvariantCulture)
+        }, animate);
+        UpdateVoucherExpiry(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     }
 
-    private string SelectedQuotaName => state.Windows.FirstOrDefault(window => window.Key == state.SelectedWindow)?.Minutes switch
+    private string? SelectedQuotaName => state.Windows.FirstOrDefault(window => window.Key == state.SelectedWindow)?.Minutes switch
     {
-        300 => "five-hour quota",
-        10080 => "weekly quota",
-        _ => "selected quota"
+        300 => "Five-hour",
+        10080 => "Weekly",
+        _ => null
     };
 
     private void UpdateVoucherExpiry(long now)
@@ -109,56 +48,20 @@ public sealed partial class MainWindow
         var next = state.ResetVoucherCount > 0
             ? state.ResetVoucherExpirations.Where(item => item.ExpiresAt > now).MinBy(item => item.ExpiresAt)
             : null;
-        voucherExpiry.Set(next?.Value ?? "—", false);
-        DescribeMetric(voucherExpiry, next is not null
-            ? "Earliest reported expiration of an available voucher: " + next.Detail
-            : state.ResetVoucherCount == 0
-                ? "No vouchers are available."
-                : "No upcoming expiration date was reported for an available voucher.");
+        string expiry = next is not null
+            ? "Next voucher expires " + next.Detail
+            : state.ResetVoucherCount == 0 ? "No reset vouchers available."
+            : "No upcoming voucher expiry reported.";
+        string detail = state.ResetVoucherCount is > 0 ? $"{state.ResetVoucherCount} available. {expiry}" : expiry;
+        DescribeMetric(vouchers, detail);
+        if (voucherDetails is not null && voucherDetails.Text != detail) voucherDetails.Text = detail;
     }
 
     private static void DescribeMetric(FrameworkElement element, string detail)
     {
         if (ToolTipService.GetToolTip(element) as string == detail) return;
         ToolTipService.SetToolTip(element, detail);
-        if (element is Button)
-            AutomationProperties.SetName(element, detail);
-        else
-            AutomationProperties.SetHelpText(element, detail);
-    }
-
-    private void UpdateResetClock(long? seconds)
-    {
-        if (resetCalendarText is null || !seconds.HasValue)
-            clockCycle.Reset();
-        else
-            clockCycle.Start();
-
-        bool showCalendar = (clockCycle.ElapsedMilliseconds / 10_000) % 2 == 1;
-        bool animate = CanAnimateWidget && ModuleEnabled("clock");
-        if (showCalendar)
-        {
-            resetClock.Set(resetCalendarText!, animate, null, 320);
-        }
-        else if (seconds is { } time)
-        {
-            string days = (time / 86_400).ToString("D2", CultureInfo.InvariantCulture);
-            string value = FormattableString.Invariant($"{days}d {time / 3_600 % 24:00}h {time / 60 % 60:00}m {time % 60:00}s");
-            int hoursStart = days.Length + 2;
-            IReadOnlyList<FlipTile.Flap> flaps =
-            [
-                new(0, days.Length + 1, 300),
-                new(hoursStart, 3, 240),
-                new(hoursStart + 4, 3, 190),
-                new(hoursStart + 8, 3, 145)
-            ];
-            resetClock.Set(value, animate, flaps, 320);
-        }
-        else
-        {
-            resetClock.Set("—", false);
-        }
-        DescribeMetric(countdownLink, $"Automatic renewal of the {SelectedQuotaName}. {state.ResetLabel} This display alternates between the date and the time remaining.");
+        AutomationProperties.SetHelpText(element, detail);
     }
 
     private void CheckAlerts()
@@ -177,7 +80,6 @@ public sealed partial class MainWindow
         int[] enabled = [.. new[] { (Value: 50, Active: settings.Alert50), (Value: 20, Active: settings.Alert20), (Value: 5, Active: settings.Alert5) }
             .Where(threshold => threshold.Active).Select(threshold => threshold.Value)];
         int[] reached = [.. enabled.Where(threshold => allowance <= threshold)];
-        int? allowanceThreshold = reached.Length > 0 ? reached.Min() : null;
 
         if (creditsAlertThreshold != settings.CreditsAlertThreshold)
         {
@@ -185,7 +87,6 @@ public sealed partial class MainWindow
             creditsBelowThreshold = false;
         }
         bool creditsLow = creditsAlertThreshold.HasValue && balance <= creditsAlertThreshold.Value;
-        UpdateSignal(allowanceThreshold, creditsLow, allowance);
 
         notifiedThresholds.IntersectWith(allowance.HasValue ? reached : enabled);
         soundedThresholds.IntersectWith(allowance.HasValue ? reached : enabled);

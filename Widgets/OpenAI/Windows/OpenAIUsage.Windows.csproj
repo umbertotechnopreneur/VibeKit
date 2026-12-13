@@ -19,6 +19,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationIcon>../Branding/app-icon.ico</ApplicationIcon>
+    <NixieBuildDir>$(BaseIntermediateOutputPath)nixie\$(Configuration)\$(Platform)\$(RuntimeIdentifier)</NixieBuildDir>
+    <NixieResource>$(NixieBuildDir)\OpenAIUsage.Windows.Nixie.resources</NixieResource>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Shared/WidgetAbout.cs" Link="WidgetAbout.cs" />
@@ -30,13 +32,22 @@
     <Content Include="../Branding/app-icon.ico" Link="Branding/app-icon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Branding/app-icon-512.png" Link="Branding/app-icon-512.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Branding/alert-ding.wav" Link="Branding/alert-ding.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../Branding/signal-graphite.png" Link="Branding/signal-graphite.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(NixieResource)" LogicalName="OpenAIUsage.Windows.Nixie.resources" WithCulture="false" />
     <Content Include="../Branding/VibeWare.png" Link="Branding/VibeWare.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Branding/VibeWare-LICENSE.txt" Link="Branding/VibeWare-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.6.4" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
     <ProjectReference Include="../Shared/OpenAIUsage.Core.csproj" />
   </ItemGroup>
+  <Target Name="BuildNixieSprites" BeforeTargets="PrepareForBuild"
+          Inputs="../Branding/nixie-atlas.png;../Branding/nixie-blue-ap.png;../Branding/nixie-blue-qz.png;../Branding/nixie-blue-numbers.png;../Packaging/Build-NixieSprites.ps1;../Packaging/NixieSprites.cs;NixieLayout.cs"
+          Outputs="$(NixieResource)">
+    <MakeDir Directories="$(NixieBuildDir)" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File &quot;$(MSBuildProjectDirectory)\..\Packaging\Build-NixieSprites.ps1&quot; -Atlas &quot;$(MSBuildProjectDirectory)\..\Branding\nixie-atlas.png&quot; -OutputPath &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NixieResource)'))&quot;" />
+    <ItemGroup>
+      <FileWrites Include="$(NixieResource)" />
+    </ItemGroup>
+  </Target>
   <!-- The component-only WinUI package does not add the application's compiled resources
        to the SDK publish list. Publish the current source-generated PRI and XBF explicitly. -->
   <Target Name="PublishCompiledXaml" AfterTargets="ComputeFilesToPublish">

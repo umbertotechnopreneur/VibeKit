@@ -2,14 +2,11 @@
 """Native GTK 4 / libadwaita presentation for the shared C# account reader."""
 from __future__ import annotations
 
-import ctypes
-import ctypes.util
 import datetime as dt
 import fcntl
 import locale
 import math
 import os
-import re
 import random
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -35,45 +32,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango, PangoCairo, Gio
 from tray import StatusTray
 import cairo
 
-try:
-    gi.require_version("GdkX11", "4.0")
-    from gi.repository import GdkX11
-except (ImportError, ValueError):
-    GdkX11 = None
+from window_placement import capture_placement, is_x11, move_inside, placement_area, request_x11_state, work_area
 
-class XClientMessage(ctypes.Structure):
-    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
-                ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
-                ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
-
-class XEvent(ctypes.Union):
-    _fields_ = [("client", XClientMessage), ("pad", ctypes.c_long * 24)]
-
-def request_x11_state(surface, enabled, atom):
-    library = ctypes.util.find_library("X11")
-    if not library:
-        raise RuntimeError("X11 library is unavailable.")
-    x11 = ctypes.CDLL(library)
-    x11.XOpenDisplay.argtypes, x11.XOpenDisplay.restype = [ctypes.c_char_p], ctypes.c_void_p
-    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-    x11.XDefaultRootWindow.argtypes, x11.XDefaultRootWindow.restype = [ctypes.c_void_p], ctypes.c_ulong
-    x11.XInternAtom.argtypes, x11.XInternAtom.restype = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], ctypes.c_ulong
-    x11.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(XEvent)]
-    x11.XFlush.argtypes = [ctypes.c_void_p]
-    display = x11.XOpenDisplay(None)
-    if not display:
-        raise RuntimeError("Cannot connect to the X11 display.")
-    try:
-        event = XEvent()
-        event.client.type, event.client.display, event.client.window = 33, display, surface.get_xid()
-        event.client.message_type = x11.XInternAtom(display, b"_NET_WM_STATE", False)
-        event.client.format = 32
-        event.client.data[0], event.client.data[1], event.client.data[3] = (1 if enabled else 0), x11.XInternAtom(display, atom, False), 1
-        if not x11.XSendEvent(display, x11.XDefaultRootWindow(display), False, (1 << 19) | (1 << 20), ctypes.byref(event)):
-            raise RuntimeError("Could not request the X11 window state.")
-        x11.XFlush(display)
-    finally:
-        x11.XCloseDisplay(display)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_URL = "https://github.com/umbertotechnopreneur/VibeKit/tree/main/Widgets/OpenAI"
@@ -109,10 +69,19 @@ window.micro:backdrop { border-color: transparent; box-shadow: none; }
 .micro menubutton.widget-menu > button image { color: @accent_color; -gtk-icon-size: 18px; }
 .micro.big menubutton.widget-menu > button { padding: 6px; min-width: 21px; min-height: 21px; }
 .micro.big menubutton.widget-menu > button image { -gtk-icon-size: 21px; }
+.micro button.reorder-fields { padding: 4px; min-width: 16px; min-height: 20px; }
+.micro button.reorder-fields image { -gtk-icon-size: 16px; opacity: .75; }
+.micro button.reorder-fields:checked image { color: @accent_color; opacity: 1; }
+.micro .field-grip { background: #28323e; color: white; border: 1px solid @accent_color;
+                    border-radius: 5px; font-size: 18px; min-width: 20px; min-height: 24px; }
+.micro .field-marker { background-color: @accent_color; min-width: 3px; border-radius: 2px; }
 .widget-menu-popup button, .widget-menu-popup .menu-switch-row { padding: 6px 10px; }
-.widget-menu-popup .menu-pin { color: @blue_3; }
+.widget-menu-popup separator { margin: 4px 8px; }
+.widget-menu-popup .menu-switch-row { border-radius: 6px; }
+.widget-menu-popup .menu-switch-row:hover:not(:disabled) { background: alpha(@window_fg_color, .07); }
+.widget-menu-popup .menu-pin { color: @orange_3; }
 .widget-menu-popup .menu-compact { color: @purple_2; }
-.widget-menu-popup .menu-settings { color: @orange_3; }
+.widget-menu-popup .menu-settings, .widget-menu-popup .menu-size { color: @blue_3; }
 .widget-menu-popup .menu-about { color: @green_4; }
 .widget-menu-popup .menu-vibeware { color: @yellow_4; }
 .widget-menu-popup .menu-exit { color: @red_3; }
@@ -142,16 +111,16 @@ class LabeledDisplay(Gtk.Box):
     def __init__(self, caption, display):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
         self.display = display
-        # The calendar keeps the caption row's height with its four words aligned to the other values.
         self.caption = Gtk.Label(label=caption or "\u00a0", halign=Gtk.Align.CENTER)
         self.caption.set_ellipsize(Pango.EllipsizeMode.END)
         self.caption.add_css_class("flip-caption")
+        self.overlay = Gtk.Overlay(child=display)
         self.append(self.caption)
-        self.append(display)
+        self.append(self.overlay)
 
     def set_label_position(self, position):
         self.caption.set_visible(position != "hidden")
-        self.reorder_child_after(self.caption, self.display if position == "below" else None)
+        self.reorder_child_after(self.caption, self.overlay if position == "below" else None)
 
 
 @dataclass(frozen=True)
@@ -208,7 +177,8 @@ class FlipTile(LabeledDisplay):
     )
 
     def __init__(self, name, caption, width, *, info=False, wrap_value=False, worn=False,
-                 sizing_text=None, crease_shadow=DEFAULT_SHADOW, digit_delay=(300, 1000), compact_accent=False):
+                 sizing_text=None, crease_shadow=DEFAULT_SHADOW, digit_delay=(300, 1000), compact_accent=False,
+                 fixed_columns=False):
         face = Gtk.DrawingArea()
         display = box(4, True)
         display.set_halign(Gtk.Align.CENTER)
@@ -218,6 +188,9 @@ class FlipTile(LabeledDisplay):
         self.name = name
         self.wrap_value = wrap_value
         self.sizing_text = sizing_text
+        if fixed_columns and not sizing_text:
+            raise ValueError("Fixed columns require a sizing string.")
+        self.fixed_columns = fixed_columns
         self.crease_shadow = crease_shadow
         self.compact_accent = compact_accent
         if not 0 <= digit_delay[0] <= digit_delay[1]:
@@ -255,17 +228,10 @@ class FlipTile(LabeledDisplay):
         return face + (self.INFO_WIDTH if self.info is not None else 0)
 
     def effective_padding(self, pitch, scale):
-        # In a very narrow tile, leave at least half of each slot for the glyph.
-        return min(self.CHARACTER_PADDING * scale, pitch / 4)
-
+        return min(self.CHARACTER_PADDING * scale, pitch / 6)
     def font_limit(self, available, value, scale):
         pitch = max(1, self.face_width(available, scale) - self.FACE_PADDING) / self.text_columns(value)
         return (pitch - 2 * self.effective_padding(pitch, scale)) / self.CHARACTER_ADVANCE
-
-    def width_for_font(self, font_size, scale):
-        pitch = font_size * self.CHARACTER_ADVANCE + 2 * self.CHARACTER_PADDING * scale
-        text_width = pitch * self.text_columns(self.value)
-        return max(self.MINIMUM_WIDTH, self.width_for_face(math.ceil(text_width + self.FACE_PADDING), scale))
 
     def resize(self, scale, available=None, font_size=None):
         available = round(self.base_width * scale) if available is None else available
@@ -292,7 +258,7 @@ class FlipTile(LabeledDisplay):
         minimum = self.text_columns(value)
         font_size = min(self.font_size, self.font_limit(self.available_width, value, self.scale))
         desired_pitch = font_size * self.CHARACTER_ADVANCE + 2 * self.effective_padding(space / minimum, self.scale)
-        columns = max(minimum, math.floor(space / desired_pitch + .00001))
+        columns = len(self.sizing_text) if self.fixed_columns else max(minimum, math.floor(space / desired_pitch + .00001))
         # Distribute the remaining width across complete flaps, including blanks.
         pitch = space / columns
         lines = tuple(self.wrap(value, columns)) if self.wrap_value else (value,)
@@ -564,9 +530,57 @@ class FlipTile(LabeledDisplay):
             cr.restore()
 
 
+class WeeklyResetDateTile(FlipTile):
+    GAP = 4
+    MINIMUM_WIDTH = 120
+    CLOCK_INK = (1, 215 / 255, 0)
+
+    def __init__(self):
+        self.clock = FlipTile("Reset time", "", 0, sizing_text="00:00", fixed_columns=True)
+        self.clock.set_label_position("hidden")
+        self.clock.ink = self.CLOCK_INK
+        super().__init__("Weekly reset date", "Weekly reset date", 0,
+                         sizing_text="WEDNESDAY 30 SEPTEMBER 2026")
+        self.display.append(self.clock)
+
+    def width_for_face(self, face, scale):
+        return face + round((self.GAP + self.clock.base_width) * scale)
+
+    def face_width(self, available, scale):
+        space = available - round(self.GAP * scale)
+        share = space * self.clock.base_width / (self.base_width - self.GAP)
+        return space - round(min(self.clock.base_width * scale, max(60 * scale, share)))
+
+    def font_limit(self, available, value, scale):
+        limit = super().font_limit(available, value, scale)
+        # Only the shared row calculation passes an empty value.
+        return max(14 * scale, limit) if not value else limit
+
+    def resize(self, scale, available=None, font_size=None):
+        super().resize(scale, available, font_size)
+        gap = round(self.GAP * scale)
+        self.display.set_spacing(gap)
+        self.clock.resize(scale, self.available_width - self.layout.width - gap, self.font_size)
+
+    def show_reset(self, weekly, now, animate, zone):
+        reset = weekly.get("resetsAt")
+        upcoming = reset is not None and reset > now
+        date = (weekly.get("resetCalendarDate") or "—") if upcoming else "—"
+        clock = (weekly.get("resetTime") or "—") if upcoming else "—"
+        self.update(date, animate)
+        self.clock.update(clock, animate)
+        if upcoming:
+            detail = f"Weekly reset date: {date} · {clock} ({zone})"
+        elif reset is None:
+            detail = "Weekly reset date unavailable."
+        else:
+            detail = "Waiting for the next weekly reset."
+        self.set_detail(detail)
+        self.clock.set_detail(detail)
+
+
 class CreditsPercentageTile(FlipTile):
-    DESCRIPTION = ("Current credit balance divided by the Credit alert threshold in Settings. "
-                   "The meter shows up to 100% and needs a positive threshold.")
+    DESCRIPTION = "Shows your balance as a percentage of your credit budget, up to 100%."
     GREEN_LENSES = 9
     AMBER_LENSES = 5
     RED_LENSES = 2
@@ -590,7 +604,7 @@ class CreditsPercentageTile(FlipTile):
         pitch = self.VALUE_FONT_SIZE * self.CHARACTER_ADVANCE + 2 * self.CHARACTER_PADDING
         self.value_preferred = math.ceil(self.FACE_PADDING + len(sizing_text) * pitch)
         self.preferred = self.value_preferred + self.GAP + self.TRACK_INSETS + self.LENS_COUNT * 12
-        super().__init__("Remaining Credits Percentage", "Remaining Credits Percentage", self.preferred,
+        super().__init__("Credit budget left", "Credit budget left", self.preferred,
                          sizing_text=sizing_text)
         self.display.append(self.meter)
         self.meter.set_draw_func(self.draw_meter)
@@ -740,7 +754,7 @@ class CreditsPercentageTile(FlipTile):
 
 class VoucherTile(FlipTile):
     def __init__(self):
-        super().__init__("Available vouchers", "Vouchers", 104)
+        super().__init__("Reset vouchers", "Vouchers", 88, sizing_text="0000", fixed_columns=True)
         self.display.remove(self.face)
         self.count_button = Gtk.MenuButton(child=self.face, has_frame=False,
                                            tooltip_text="See when available vouchers expire")
@@ -755,7 +769,8 @@ class VoucherTile(FlipTile):
         self.show_vouchers(None, (), False)
 
     def show_vouchers(self, count, expirations, animate):
-        self.update(str(count) if count is not None else "—", animate)
+        value = "—" if count is None else "10K+" if count >= 10000 else str(count)
+        self.update(value, animate)
         summary = "Voucher balance unavailable" if count is None else f"Vouchers available to use now: {count}"
         details = [f"Voucher {index}: {expiry['detail']}" for index, expiry in enumerate(expirations, 1)]
         if count and not details:
@@ -766,13 +781,13 @@ class VoucherTile(FlipTile):
 
 
 class WrapLayout(Gtk.LayoutManager):
-    def __init__(self, spacing=8, center=False):
+    MINIMUM_WIDTH_RATIO = .84
+
+    def __init__(self, spacing=8):
         super().__init__()
         self.spacing = spacing
-        self.center = center
         self.tile_widths = {}
-        self.single_row = False
-
+        self.row_ends = ()
     def do_get_request_mode(self, widget):
         return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
 
@@ -784,7 +799,7 @@ class WrapLayout(Gtk.LayoutManager):
             if requested > 0:
                 natural = min(natural, requested)
             return 0, natural, -1, -1
-        width = for_size if for_size >= 0 else 1240
+        width = for_size if for_size >= 0 else max(1, sum(self.tile_widths.values()) + self.spacing * len(self.tile_widths))
         height = self.rows(widget, width)[1]
         return height, height, -1, -1
 
@@ -792,7 +807,7 @@ class WrapLayout(Gtk.LayoutManager):
         rows, _ = self.rows(widget, width)
         y = 0
         for row, row_width, row_height in rows:
-            shift = (width - row_width) // 2 if self.center else 0
+            shift = max(0, (width - row_width) // 2)
             for child, x, w, h in row:
                 bounds = Gdk.Rectangle()
                 bounds.x, bounds.y, bounds.width, bounds.height = x + shift, y, w, h
@@ -807,163 +822,102 @@ class WrapLayout(Gtk.LayoutManager):
                 yield child
             child = child.get_next_sibling()
 
+    def two_row_width(self, widths):
+        """Smallest width that fits two contiguous groups in the user's order."""
+        if len(widths) <= 2:
+            return sum(widths) + max(0, len(widths) - 1) * self.spacing
+        total = sum(widths) + (len(widths) - 1) * self.spacing
+        first, best = 0, total
+        for index, width in enumerate(widths[:-1]):
+            first += width + (self.spacing if index else 0)
+            best = min(best, max(first, total - self.spacing - first))
+        return best
+
+    def fit_widths(self, preferred, available, single_row):
+        # Plan once per viewport. Changing a counter or caption never changes a break.
+        items = list(preferred.items())
+        count = len(items)
+        plan = [(0, 0, 0, count)] * (count + 1)
+        for start in range(count - 1, -1, -1):
+            line = 0
+            candidates = []
+            for end in range(start, count):
+                line += items[end][1]
+                required = line * self.MINIMUM_WIDTH_RATIO + (end - start) * self.spacing
+                if not single_row and end > start and required > available:
+                    break
+                rows, widest, cost, _ = plan[end + 1]
+                candidates.append((rows + 1, max(required, widest), cost + required ** 2, end + 1))
+            plan[start] = min(candidates)
+
+        widths, ends = {}, []
+        start = 0
+        while start < count:
+            end = plan[start][3]
+            ends.append(end)
+            space = available - (end - start - 1) * self.spacing
+            total = sum(w for _, w in items[start:end])
+            if space > total:
+                capped = sum(w for child, w in items[start:end] if child.fixed_columns)
+                space -= capped
+                total -= capped
+            cumulative = previous = 0
+            for child, w in items[start:end]:
+                if child.fixed_columns and space > total:
+                    widths[child] = w
+                    continue
+                cumulative += w
+                right = round(space * cumulative / total)
+                widths[child] = right - previous
+                previous = right
+            start = end
+        if self.tile_widths != widths or self.row_ends != tuple(ends):
+            self.tile_widths, self.row_ends = widths, tuple(ends)
+            self.layout_changed()
+        return widths
+
     def rows(self, widget, width):
-        rows, row = [], []
-        x = row_height = height = 0
+        items = []
         for child in self.children(widget):
-            w = self.tile_widths.get(child)
-            if w is None:
-                w = max(1, min(width, child.measure(Gtk.Orientation.HORIZONTAL, -1)[1]))
-            h = child.measure(Gtk.Orientation.VERTICAL, w)[1]
-            if row and not self.single_row and x + self.spacing + w > width:
-                rows.append((row, x, row_height))
-                height += row_height + self.spacing
-                row, x, row_height = [], 0, 0
-            if row:
-                x += self.spacing
-            row.append((child, x, w, h))
-            x += w
-            row_height = max(row_height, h)
-        if row:
-            rows.append((row, x, row_height))
-        return rows, height + row_height
+            w = self.tile_widths.get(child) or child.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+            w = max(1, min(width, w))
+            items.append((child, w, child.measure(Gtk.Orientation.VERTICAL, w)[1]))
+
+        result = []
+        start = height = 0
+        ends = self.row_ends if self.row_ends and self.row_ends[-1] == len(items) else range(1, len(items) + 1)
+        for end in ends:
+            row, x, row_height = [], 0, 0
+            for child, w, h in items[start:end]:
+                if row:
+                    x += self.spacing
+                row.append((child, x, w, h))
+                x += w
+                row_height = max(row_height, h)
+            height += row_height + (self.spacing if result else 0)
+            result.append((row, x, row_height))
+            start = end
+        return result, height
 
 
-def wrap_box(spacing=8, center=False):
+def wrap_box(spacing=8):
     container = Gtk.Box()
-    container.set_layout_manager(WrapLayout(spacing, center))
+    container.set_layout_manager(WrapLayout(spacing))
     return container
-
-
-class TrafficSignal(Gtk.Box):
-    LIGHTS = ((1, 67 / 255, 48 / 255), (1, 195 / 255, 54 / 255), (68 / 255, 232 / 255, 94 / 255))
-    LENS_CENTERS = (.242, .506, .769)
-
-    def __init__(self):
-        super().__init__(valign=Gtk.Align.CENTER)
-        self.set_size_request(44, 128)
-        self.picture = self.load_picture()
-        self.face = Gtk.DrawingArea(can_target=False, hexpand=True, vexpand=True)
-        self.face.set_draw_func(self.draw)
-        self.append(self.face)
-        self.weights = (1, 0, 0)
-        self.flicker = 1
-        self.last_remaining = None
-        self.next_flicker = time.monotonic() + 300
-        self.set_opacity(.35)
-
-    @staticmethod
-    def load_picture():
-        source = cairo.ImageSurface.create_from_png(str(ROOT / "Branding/signal-graphite.png"))
-        # Keep a 3× raster for the 128px widget instead of holding the master artwork in memory.
-        scale = 384 / source.get_height()
-        picture = cairo.ImageSurface(cairo.FORMAT_ARGB32, round(source.get_width() * scale), 384)
-        context = cairo.Context(picture)
-        context.scale(scale, scale)
-        context.set_source_surface(source)
-        context.get_source().set_filter(cairo.FILTER_BEST)
-        context.paint()
-        return picture
-
-    def apply_weights(self, weights):
-        self.weights = weights
-        self.face.queue_draw()
-
-    def draw(self, area, cr, width, height):
-        if not width or not height:
-            return
-        asset_width = self.picture.get_width()
-        asset_height = self.picture.get_height()
-        scale = min(width / asset_width, height / asset_height)
-        fitted_width, fitted_height = asset_width * scale, asset_height * scale
-        left, top = (width - fitted_width) / 2, (height - fitted_height) / 2
-        cr.save()
-        cr.translate(left, top)
-        cr.scale(scale, scale)
-        cr.set_source_surface(self.picture)
-        cr.paint()
-        cr.restore()
-
-        if self.last_remaining is None:
-            return
-        _, amber, red = self.weights
-        strengths = (red, amber * (1 - red), (1 - amber) * (1 - red))
-        for lens, color, power in zip(self.LENS_CENTERS, self.LIGHTS, strengths):
-            if not power:
-                continue
-            x, y = width / 2, top + fitted_height * lens
-            power = math.sqrt(power) * self.flicker
-            bloom = cairo.RadialGradient(x, y, 0, x, y, fitted_width * .64)
-            for stop, alpha in ((0, .40), (.32, .29), (.58, .12), (1, 0)):
-                bloom.add_color_stop_rgba(stop, *color, alpha * power)
-            cr.set_source(bloom)
-            cr.paint()
-
-            # Screen lights the lens without covering its etched texture.
-            light = cairo.RadialGradient(x, y, 0, x, y, fitted_width * .37)
-            for stop, alpha in ((0, 225 / 255), (.55, .72), (.84, .40), (1, 0)):
-                light.add_color_stop_rgba(stop, *color, alpha * power)
-            cr.save()
-            cr.set_operator(cairo.OPERATOR_SCREEN)
-            cr.set_source(light)
-            cr.paint()
-            cr.restore()
-
-    def update(self, remaining, detail, animate):
-        self.set_tooltip_text(detail)
-        self.update_property([Gtk.AccessibleProperty.LABEL], [detail])
-        if self.last_remaining == remaining:
-            return
-        self.last_remaining = remaining
-        self.set_opacity(1 if remaining is not None else .35)
-        normalized = max(0, min(100, remaining if remaining is not None else 100))
-        target = (1, min(1, (100 - normalized) / 50), max(0, (50 - normalized) / 50))
-        if not animate:
-            self.apply_weights(target)
-            return
-        start, previous = time.monotonic(), self.weights
-
-        def tick(*_):
-            if self.last_remaining != remaining:
-                return False
-            t = min(1, (time.monotonic() - start) / .26)
-            self.apply_weights(tuple(a + (b - a) * t for a, b in zip(previous, target)))
-            return t < 1
-
-        self.add_tick_callback(tick)
-
-    def maybe_flicker(self, animate):
-        now = time.monotonic()
-        if now < self.next_flicker:
-            return
-        self.next_flicker = now + 300
-        if not animate or self.last_remaining is None:
-            return
-
-        def tick(*_):
-            if self.last_remaining is None:
-                self.flicker = 1
-                return False
-            elapsed = min(1, (time.monotonic() - now) / .28)
-            self.flicker = 1 - .09 * math.sin(2 * math.pi * elapsed) ** 2 * (1 - elapsed)
-            self.face.queue_draw()
-            return elapsed < 1
-
-        self.add_tick_callback(tick)
 
 
 class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
     def __init__(self, app):
         # Adw.ApplicationWindow imposes a minimum height larger than the strip.
-        super().__init__(application=app, title="OpenAI Usage", default_width=1240, default_height=80,
+        super().__init__(application=app, title="OpenAI Usage", default_width=810, default_height=128,
                          icon_name="biz.umbertogiacobbi.OpenAIUsage")
         self.state = {}
-        self.clock_cycle_start = None
         self.settings = {}
         self.settings_ready = False
         self.settings_window = None
         self.settings_status_label = None
         self.settings_save_source = 0
+        self.refresh_after_save = False
         self.backend = invoke
         self.notified_thresholds = set()
         self.alert_window = None
@@ -988,58 +942,51 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.set_resizable(True)
         self.set_size_request(300, -1)
         self.fit_source = 0
+        self.placement_source = 0
         self.expanded_size = None
         self.initial_fit_done = False
-        self.layout_width = 1240
+        self.layout_width = 810
+        self.last_surface_size = None
         self.resize_surface = None
         self.connect("close-request", self.on_close)
 
         strip = self.strip = wrap_box()
         strip.set_hexpand(True)
-        strip.set_valign(Gtk.Align.START)
+        strip.set_valign(Gtk.Align.CENTER)
 
-        self.signal = TrafficSignal()
-        self.signal.set_valign(Gtk.Align.START)
-        self.allowance_tile = FlipTile("Allowance remaining", "Allowance left", 115, worn=True, compact_accent=True)
-        self.credits_tile = FlipTile("Remaining Credits", "Remaining Credits", 108, sizing_text="000,000", worn=True)
+        self.five_hour = FlipTile("Five-hour quota left", "Five-hour quota left", 128, sizing_text="99.9%")
+        self.five_reset = FlipTile("Five-hour reset in", "Five-hour reset in", 125, sizing_text="00h 00m")
+        self.weekly = FlipTile("Weekly quota left", "Weekly quota left", 128, sizing_text="99.9%")
+        self.weekly_reset = FlipTile("Weekly reset in", "Weekly reset in", 125, sizing_text="00d 00h")
+        self.weekly_reset_date = WeeklyResetDateTile()
+        self.forecast_tile = FlipTile("Quota forecast", "Quota forecast", 324, sizing_text="LASTS UNTIL RESET")
+        self.forecast_reset_at = None
+        self.forecast_started = 0
+        self.credits_tile = FlipTile("Credits left", "Credits left", 108, sizing_text="000,000", worn=True)
         self.credits_percentage_tile = CreditsPercentageTile()
-        self.estimate_tile = FlipTile("Time to run out", "Time to run out", 152)
         self.voucher_tile = VoucherTile()
-        self.voucher_expiry_tile = FlipTile("Next voucher expiry", "Next voucher expiry", 160, info=True, sizing_text="00/00 00:00")
-        self.metrics = (self.allowance_tile, self.credits_tile, self.credits_percentage_tile,
-                        self.estimate_tile, self.voucher_tile, self.voucher_expiry_tile)
-        self.reset_clock = FlipTile("Auto reset clock", "Auto reset clock", 403,
-                                    sizing_text="WEDNESDAY 00 SEPTEMBER 00")
-
+        self.modules = [
+            ("five-hour", self.five_hour, "Percentage still available in the current 5-hour period."),
+            ("five-reset", self.five_reset, "Time until the 5-hour quota renews."),
+            ("weekly", self.weekly, "Percentage left in the current weekly period."),
+            ("weekly-reset", self.weekly_reset, "Time until the weekly quota renews."),
+            ("weekly-reset-date", self.weekly_reset_date, "Full date and time of the weekly reset in your chosen time zone."),
+            ("forecast", self.forecast_tile, "How long your quota may last and whether it will run out before the next reset."),
+            ("credits", self.credits_tile, "Your current Codex credit balance."),
+            ("credits-percentage", self.credits_percentage_tile, CreditsPercentageTile.DESCRIPTION),
+            ("vouchers", self.voucher_tile, "Manual resets left. Select the count to see all expiry dates."),
+        ]
+        self.metrics = tuple(tile for _, tile, _ in self.modules)
         self.connect("map", self.on_window_mapped)
         self.menu_button = self.build_widget_menu()
-        self.build_details()
-        self.modules = [
-            ("allowance", self.allowance_tile, "Percentage still available in the selected Codex quota."),
-            ("credits", self.credits_tile, "Remaining credit balance reported by Codex."),
-            ("credits-percentage", self.credits_percentage_tile, CreditsPercentageTile.DESCRIPTION),
-            ("estimate", self.estimate_tile, "Estimated time until the selected quota runs out at your observed usage rate."),
-            ("vouchers", self.voucher_tile, "Vouchers you can use now for a manual quota reset. Click the count for their expiration dates."),
-            # Keep the existing field ID for saved visibility and ordering.
-            ("first-reset", self.voucher_expiry_tile, "When the next available voucher with a reported date expires. A dash means no date is available."),
-            ("clock", self.reset_clock, "Alternates between a countdown and the date when the selected quota renews automatically."),
-            *[(key, tile, purpose) for (key, purpose), tile in zip((
-                ("five-hour", "Percentage remaining in the five-hour quota."),
-                ("five-reset", "Hours and minutes until the five-hour quota renews automatically."),
-                ("weekly", "Percentage remaining in the weekly quota."),
-                ("weekly-reset", "Local date and time when the weekly quota renews automatically."),
-                ("detail-estimate", "Same usage estimate as Time to run out, shown in the expanded details."),
-                ("time-to-reset", "Time left until the selected quota renews automatically. The Auto reset clock also shows this countdown."),
-                ("forecast", "Compares the estimated time to run out with the automatic renewal of the selected quota.")
-            ), self.detail_tiles)]
-        ]
         body = self.body = box(8, True)
         body.set_margin_start(8)
         body.set_margin_end(8)
         body.set_margin_top(8)
         body.set_margin_bottom(8)
-        body.append(self.signal)
         body.append(strip)
+        self.build_reorder_controls()
+        body.append(self.reorder_button)
         body.append(self.menu_button)
         surface = self.widget_preview = Gtk.ScrolledWindow(child=body, overlay_scrolling=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                     vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
@@ -1055,7 +1002,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         motion.connect("leave", lambda controller: controller.get_widget().set_cursor(None))
         self.window_content.add_controller(motion)
         self.set_child(self.window_content)
-        self.compact_switch.connect("notify::active", self.details_toggled)
+        self.compact_switch.connect("notify::active", self.compact_toggled)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.details_key_pressed)
         self.add_controller(keys)
@@ -1071,11 +1018,122 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.refresh_id=GLib.timeout_add_seconds(60,self.refresh)
         self.refresh()
 
+    def build_reorder_controls(self):
+        self.dragging_field = self.insertion_target = None
+        self.field_grips = {}
+        button = self.reorder_button = Gtk.ToggleButton(icon_name="view-list-symbolic", valign=Gtk.Align.START)
+        button.add_css_class("flat")
+        button.add_css_class("reorder-fields")
+
+        def toggle(control):
+            active = control.get_active()
+            self.clear_field_drag()
+            control.set_icon_name("object-select-symbolic" if active else "view-list-symbolic")
+            hint = "Finish reordering (Esc)" if active else "Reorder fields"
+            control.set_tooltip_text(hint)
+            control.update_property([Gtk.AccessibleProperty.LABEL], [hint])
+            for grip in self.field_grips.values():
+                grip.set_visible(active)
+
+        def prepare(source, x, y, field):
+            if not button.get_active():
+                return None
+            self.dragging_field = field
+            return Gdk.ContentProvider.new_for_value("widget-field:" + field)
+
+        for key, tile, _ in self.modules:
+            grip = Gtk.Label(label="⠿", halign=Gtk.Align.START, valign=Gtk.Align.CENTER, margin_start=3)
+            grip.add_css_class("field-grip")
+            grip.set_cursor_from_name("grab")
+            grip.set_tooltip_text("Drag to move " + tile.name)
+            source = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+            source.set_icon(Gtk.WidgetPaintable.new(grip), 11, 13)
+            source.connect("prepare", prepare, key)
+            source.connect("drag-begin", lambda _, drag, item=tile: item.set_opacity(.6))
+            source.connect("drag-end", lambda *_: self.clear_field_drag())
+            grip.add_controller(source)
+            tile.overlay.add_overlay(grip)
+            tile.field_marker = Gtk.Box(visible=False, can_target=False, halign=Gtk.Align.START)
+            tile.field_marker.add_css_class("field-marker")
+            tile.overlay.add_overlay(tile.field_marker)
+            self.field_grips[key] = grip
+
+        button.connect("toggled", toggle)
+        toggle(button)
+        drop = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
+        drop.connect("accept", lambda *_: self.dragging_field is not None and button.get_active())
+        drop.connect("motion", self.field_drag_motion)
+        drop.connect("leave", lambda *_: self.show_insertion(None))
+        drop.connect("drop", self.drop_field)
+        self.strip.add_controller(drop)
+
+    def show_insertion(self, target):
+        if self.insertion_target == target:
+            return
+        if self.insertion_target:
+            self.insertion_target[0].field_marker.set_visible(False)
+        self.insertion_target = target
+        if target:
+            tile, after = target
+            tile.field_marker.set_halign(Gtk.Align.END if after else Gtk.Align.START)
+            tile.field_marker.set_visible(True)
+
+    def clear_field_drag(self):
+        self.show_insertion(None)
+        if self.dragging_field is not None:
+            for key, tile, _ in self.modules:
+                if key == self.dragging_field:
+                    tile.set_opacity(1)
+            self.dragging_field = None
+
+    def field_drag_motion(self, drop, x, y):
+        if self.dragging_field is not None:
+            gap = self.strip.get_layout_manager().spacing / 2
+            for tile in WrapLayout.children(self.strip):
+                rect = tile.get_allocation()
+                if (rect.x - gap <= x <= rect.x + rect.width + gap and
+                        rect.y - gap <= y <= rect.y + rect.height + gap):
+                    self.show_insertion((tile, x > rect.x + rect.width / 2))
+                    return Gdk.DragAction.MOVE
+        self.show_insertion(None)
+        return Gdk.DragAction(0)
+
+    def drop_field(self, drop, value, x, y):
+        if (self.dragging_field is None or value != "widget-field:" + self.dragging_field
+                or not self.field_drag_motion(drop, x, y)):
+            return False
+        target, after = self.insertion_target
+        source = self.dragging_field
+        self.clear_field_drag()
+        modules = self.ordered_modules()
+        visible = [(key, tile) for key, tile, _ in modules if self.module_enabled(key)]
+        keys = [key for key, _ in visible]
+        if source not in keys:
+            return False
+        destination = [tile for _, tile in visible].index(target) + int(after)
+        previous = keys.index(source)
+        if previous < destination:
+            destination -= 1
+        if previous == destination:
+            return True
+        keys.insert(destination, keys.pop(previous))
+        # A hidden field keeps its original position until it is explicitly reordered in Settings.
+        ordered = iter(keys)
+        order = [next(ordered) if self.module_enabled(key) else key for key, _, _ in modules]
+        self.update_settings(fieldOrder=order)
+        if self.settings_window is not None:
+            self.sync_field_list(order)
+        return True
+
     def build_widget_menu(self):
         menu = self.widget_menu = Gtk.Popover()
         menu.add_css_class("widget-menu-popup")
         rows = box(2)
+        rows.set_size_request(228, -1)
         menu.set_child(rows)
+
+        def separator():
+            rows.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         def row(title, icon_name, style):
             icon = Gtk.Image(icon_name=icon_name)
@@ -1084,35 +1142,63 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             content = box(10, horizontal=True)
             content.append(icon)
             content.append(label)
-            return content, icon, label
+            return content, icon
 
-        def item(title, icon_name, style, callback=None, toggle=False):
-            content, icon, label = row(title, icon_name, style)
-            button = (Gtk.ToggleButton if toggle else Gtk.Button)(child=content)
+        def item(title, icon_name, style, callback):
+            content, icon = row(title, icon_name, style)
+            button = Gtk.Button(child=content)
             button.add_css_class("flat")
 
             def on_clicked(_):
                 menu.popdown()
-                if callback is not None:
-                    callback()
+                callback()
 
             button.connect("clicked", on_clicked)
             rows.append(button)
-            return button, icon, label
+            return button, icon
 
-        self.pin, _, self.pin_label = item("Pin", "view-pin-symbolic", "pin", toggle=True)
-        self.pin.set_sensitive(False)
+        def switch_row(title, icon_name, style):
+            content, _ = row(title, icon_name, style)
+            content.add_css_class("menu-switch-row")
+            switch = Gtk.Switch(valign=Gtk.Align.CENTER, sensitive=False)
+            switch.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            content.append(switch)
+            content.set_sensitive(False)
+            switch.bind_property("sensitive", content, "sensitive")
+            switch.bind_property("tooltip-text", content, "tooltip-text")
+
+            def released(gesture, presses, x, y):
+                target = content.pick(x, y, Gtk.PickFlags.DEFAULT)
+                if target is None or target is switch or target.is_ancestor(switch):
+                    return
+                switch.activate()
+
+            click = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY)
+            click.connect("released", released)
+            content.add_controller(click)
+            rows.append(content)
+            return switch
+
+        self.settings_item, self.settings_icon = item("Settings", "emblem-system-symbolic", "settings", self.show_settings)
+        self.menu_warning = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                      lines=3, ellipsize=Pango.EllipsizeMode.END, max_width_chars=28,
+                                      margin_start=36, margin_end=10, margin_bottom=4, visible=False)
+        self.menu_warning.add_css_class("caption")
+        rows.append(self.menu_warning)
+        separator()
+
+        self.compact_switch = switch_row("Compact mode", "view-restore-symbolic", "compact")
+        self.pin = switch_row("Always on top", "view-pin-symbolic", "pin")
         self.syncing_pin = False
-        self.pin.connect("toggled", self.on_pin_toggled)
-        compact_row, _, _ = row("Compact mode", "view-restore-symbolic", "compact")
-        compact_row.add_css_class("menu-switch-row")
-        self.compact_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
-        self.compact_switch.update_property([Gtk.AccessibleProperty.LABEL], ["Compact mode"])
-        compact_row.append(self.compact_switch)
-        rows.append(compact_row)
-        self.settings_item, self.settings_icon, _ = item("Settings", "emblem-system-symbolic", "settings", self.show_settings)
-        item("About", "help-about-symbolic", "about", self.show_about)
-        item("VibeWare", "web-browser-symbolic", "vibeware", self.open_manifesto)
+        self.pin.connect("notify::active", self.on_pin_toggled)
+        self.auto_size_item, _ = item("Auto size", "zoom-fit-best-symbolic", "size",
+                                      lambda: self.queue_fit_height(auto=True))
+        self.auto_size_item.set_sensitive(False)
+        separator()
+
+        item("About OpenAI Usage", "help-about-symbolic", "about", self.show_about)
+        item("VibeWare manifesto", "web-browser-symbolic", "vibeware", self.open_manifesto)
+        separator()
         item("Exit", "system-log-out-symbolic", "exit", self.exit_application)
         trigger = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.START, popover=menu)
         trigger.add_css_class("widget-menu")
@@ -1125,6 +1211,11 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         Gio.AppInfo.launch_default_for_uri(MANIFESTO_URL, None)
 
     def update_menu_status(self, status, warning=False):
+        message = status if warning else ""
+        if self.menu_warning.get_text() != message:
+            self.menu_warning.set_text(message)
+            self.menu_warning.set_tooltip_text(message or None)
+            self.menu_warning.set_visible(bool(message))
         if self.settings_item.get_tooltip_text() != status:
             self.menu_button.set_tooltip_text("Widget menu\n" + status)
             self.settings_item.set_tooltip_text(status)
@@ -1135,7 +1226,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
 
     def x11_surface(self):
         surface = self.get_surface()
-        return surface if GdkX11 is not None and isinstance(surface, GdkX11.X11Surface) else None
+        return surface if is_x11(surface) else None
 
     def on_window_mapped(self, *_):
         self.sync_pin()
@@ -1169,16 +1260,31 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.syncing_pin = True
         self.pin.set_active(enabled)
         self.syncing_pin = False
-        self.pin_label.set_label("Unpin" if enabled else "Pin")
         self.pin.set_tooltip_text("Always on top: " + ("on" if enabled else "off") + " (window manager permitting)")
         try:
             request_x11_state(surface, enabled, b"_NET_WM_STATE_ABOVE")
+            self.sync_dialog_pins()
         except (OSError, RuntimeError) as error:
             self.pin.set_sensitive(False)
             self.pin.set_tooltip_text(str(error))
             log_event("window.topmost.failed", str(error))
 
-    def on_pin_toggled(self, button):
+    def sync_dialog_pin(self, dialog):
+        if dialog is None or not dialog.get_mapped():
+            return
+        surface = dialog.get_surface()
+        if not is_x11(surface):
+            return
+        try:
+            request_x11_state(surface, self.settings.get("alwaysOnTop", False), b"_NET_WM_STATE_ABOVE")
+        except (OSError, RuntimeError) as error:
+            log_event("dialog.topmost.failed", f"{dialog.get_title()}: {error}")
+
+    def sync_dialog_pins(self):
+        self.sync_dialog_pin(self.settings_window)
+        self.sync_dialog_pin(self.about_dialog)
+
+    def on_pin_toggled(self, button, _):
         if self.syncing_pin or not self.settings_ready:
             return
         surface = self.x11_surface()
@@ -1195,8 +1301,8 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             log_event("window.topmost.failed", str(error))
             return
         button.set_tooltip_text("Always on top: " + ("on" if enabled else "off") + " (window manager permitting)")
-        self.pin_label.set_label("Unpin" if enabled else "Pin")
         self.update_settings(alwaysOnTop=enabled)
+        self.sync_dialog_pins()
 
     def received(self,settings,state,revision):
         self.busy=False
@@ -1221,17 +1327,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
 
     def update_metrics(self, state):
         animate = self.animations_enabled()
-        remaining = state.get("remaining")
-        self.allowance_tile.update(f"{remaining:g}%" if remaining is not None else "—", animate)
-        self.allowance_tile.set_detail(f"Percentage available in the {self.selected_quota_name()}. "
-                                       + state.get("resetLabel", "Renewal time unavailable."))
-        forecast = state.get("forecastCompact", "—") if state.get("forecastAvailable", False) else "—"
-        self.estimate_tile.update(forecast, animate and self.estimate_tile.get_mapped())
-        estimate_detail = (f"Estimated time until the {self.selected_quota_name()} runs out at your observed usage rate. "
-                           + state.get("forecastDetail", "Collecting quota history."))
-        self.estimate_tile.set_detail(estimate_detail)
         credits = state.get("creditsLabel", "Unavailable")
-        self.set_progress(self.allowance_tile, remaining)
         self.credits_tile.update("—" if credits == "Unavailable" else credits.upper(),
                                  animate and self.credits_tile.get_mapped())
         self.credits_tile.set_detail(f"Credits remaining as reported by Codex: {credits}. The displayed balance is rounded to a whole number.")
@@ -1241,7 +1337,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
 
     def update_credit_percentage(self, state, animate):
         balance = state.get("creditsBalanceExact", state.get("creditsBalance"))
-        budget = self.settings.get("creditsAlertThreshold")
+        budget = self.settings.get("creditBudget")
         percent = None
         if type(budget) is int and budget > 0 and balance is not None:
             try:
@@ -1258,99 +1354,111 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         upcoming = (entry for entry in expirations if (entry.get("expiresAt") or 0) > now)
         count = self.state.get("resetVoucherCount")
         first = min(upcoming, default=None, key=lambda entry: entry["expiresAt"]) if count else None
-        self.voucher_expiry_tile.update(first["value"] if first else "—", False)
         if first:
-            detail = "Earliest reported expiration of an available voucher: " + first["detail"]
+            detail = "Next voucher expires " + first["detail"]
         elif count == 0:
-            detail = "No vouchers are available."
+            detail = "No reset vouchers available."
         else:
-            detail = "No upcoming expiration date was reported for an available voucher."
-        self.voucher_expiry_tile.set_detail(detail)
+            detail = "No upcoming voucher expiry reported."
+        self.voucher_tile.set_detail(detail)
 
     def selected_quota_name(self):
         key = self.state.get("selectedWindow")
         selected = next((window for window in self.state.get("windows", []) if window["key"] == key), {})
-        return {300: "five-hour quota", 10080: "weekly quota"}.get(selected.get("minutes"), "selected quota")
+        return {300: "Five-hour", 10080: "Weekly"}.get(selected.get("minutes"), "Quota")
 
     def animations_enabled(self):
         return self.get_mapped() and Gtk.Settings.get_default().get_property("gtk-enable-animations")
 
-    def build_details(self):
-        self.detail_tiles = (
-            FlipTile("5-hour allowance", "5-hour allowance", 112),
-            FlipTile("5-hour auto reset in", "5-hour reset in", 125, sizing_text="00h 00m"),
-            FlipTile("Weekly allowance", "Weekly allowance", 118),
-            FlipTile("Weekly auto reset", "Weekly auto reset", 152, sizing_text="00/00 00:00"),
-            FlipTile("Run-out estimate", "Run-out estimate", 158),
-            FlipTile("Selected auto reset in", "Auto reset in", 132, sizing_text="00d 00h"),
-            FlipTile("Will the quota last?", "Will the quota last?", 442,
-                     wrap_value=True, sizing_text="EXPECTED TO LAST UNTIL RESET"),
-        )
-
-    def details_toggled(self, switch, _):
-        surface = self.get_surface()
+    def compact_toggled(self, switch, _):
         compact = switch.get_active()
+        if not self.settings_ready or compact == self.settings.get("compactMode", False):
+            return
+        surface = self.get_surface()
         restore = None if compact else self.expanded_size
-        if compact and surface is not None:
-            self.expanded_size = (surface.get_width(), surface.get_height())
-        elif not compact:
-            self.expanded_size = None
-        self.apply_size()
+        self.expanded_size = (surface.get_width(), surface.get_height()) if compact and surface else None
+        self.update_settings(compactMode=compact)
         self.queue_fit_height(restore)
 
     def details_key_pressed(self, _, key, *_args):
+        if key == Gdk.KEY_Escape and not self.widget_menu.get_mapped() and self.reorder_button.get_active():
+            self.reorder_button.set_active(False)
+            return True
         if key == Gdk.KEY_Escape and not self.widget_menu.get_mapped() and not self.compact_switch.get_active():
             self.compact_switch.set_active(True)
             return True
         return False
 
     def update_details(self, now):
-        if not any(tile.get_parent() is self.strip for tile in self.detail_tiles):
-            return
         animate = self.animations_enabled()
-        for name, percent_tile, reset_tile, countdown in (
-            ("fiveHourAllowance", *self.detail_tiles[:2], True),
-            ("weeklyAllowance", *self.detail_tiles[2:4], False),
+        zone = self.settings.get("timeZoneId", "local time")
+        for name, percent_tile, reset_tile, quota in (
+            ("fiveHourAllowance", self.five_hour, self.five_reset, "5-hour"),
+            ("weeklyAllowance", self.weekly, self.weekly_reset, "weekly"),
         ):
             allowance = self.state.get(name) or {}
             remaining, reset = allowance.get("remaining"), allowance.get("resetsAt")
             percent_tile.update(f"{remaining:.1f}".removesuffix(".0") + "%" if remaining is not None else "—", animate)
             self.set_progress(percent_tile, remaining)
-            value = allowance.get("resetCompact")
-            if countdown and reset is not None:
+            value = "—"
+            if reset is not None:
                 minutes = (max(0, reset - now) + 59) // 60
-                value = f"{minutes // 60:02}h {minutes % 60:02}m"
-            reset_tile.update(value or "—", animate)
-            quota = "five-hour quota" if countdown else "weekly quota"
+                hours = minutes // 60
+                value = f"{hours // 24:02}d {hours % 24:02}h" if hours >= 24 else f"{hours:02}h {minutes % 60:02}m"
+            reset_tile.update(value, animate)
             timestamp = allowance.get("resetCompact")
-            zone = self.settings.get("timeZoneId", "local time")
-            reset_tile.set_detail(f"The {quota} renews automatically on {timestamp} ({zone})." if timestamp
-                                  else f"Automatic renewal time for the {quota} is unavailable.")
-            percent_tile.set_detail(f"Percentage remaining in the {quota}.")
+            reset_tile.set_detail(f"The {quota} quota resets on {timestamp} ({zone})." if timestamp
+                                  else f"Reset time for the {quota} quota is unavailable.")
+            percent_tile.set_detail(f"Percentage left in the {quota} quota.")
 
-        estimate, reset_tile, message = self.detail_tiles[4:]
+        self.weekly_reset_date.show_reset(self.state.get("weeklyAllowance") or {}, now, animate, zone)
         reset = self.state.get("resetsAt")
         prediction = self.state.get("resetForecast") or {}
         remaining = self.state.get("remaining")
-        passed = reset is not None and reset <= now
-        estimate.update(self.state.get("forecastCompact", "—") if self.state.get("forecastAvailable") and not passed else "—", animate)
-        if reset is not None:
-            minutes = (max(0, reset - now) + 59) // 60
-            hours = minutes // 60
-            reset_value = f"{hours // 24:02}d {hours % 24:02}h" if hours >= 24 else f"{hours:02}h {minutes % 60:02}m"
+        waiting = reset is not None and reset <= now
+        warning = not waiting and prediction.get("warning", False)
+        duration = self.state.get("forecastCompact") if self.state.get("forecastAvailable") else None
+        period = self.selected_quota_name()
+        title = period + " forecast"
+        if remaining is None:
+            message = "NO QUOTA DATA"
+        elif waiting:
+            message = "UPDATING QUOTA"
+        elif remaining <= 0:
+            message = "QUOTA USED UP"
+        elif reset is None:
+            message = "NO RESET TIME"
+        elif not duration:
+            message = "NO USAGE YET" if prediction.get("message") == "NO OBSERVED CONSUMPTION" else "GATHERING DATA"
         else:
-            reset_value = "—"
-        reset_tile.update(reset_value, animate)
-        quota = self.selected_quota_name()
-        reset_tile.set_detail(f"Time left until the {quota} renews automatically. "
-                              + self.state.get("resetLabel", "Renewal time unavailable."))
-        estimate.set_detail(f"Estimated time until the {quota} runs out at your observed usage rate. "
-                            + self.state.get("forecastDetail", "Collecting quota history."))
-        waiting = passed and (remaining is None or remaining > 0)
-        value = "WAITING FOR RESET DATA" if waiting else prediction.get("message", "ALLOWANCE UNAVAILABLE")
-        message.update(re.sub(r"(?<=\d)[DHM]\b", lambda match: match[0].lower(), value.upper()), animate)
-        message.set_colors(warning=not waiting and prediction.get("warning", False))
-        message.set_detail(self.state.get("forecastDetail", "Allowance data is unavailable."))
+            message = "MAY RUN OUT EARLY" if warning else "LASTS UNTIL RESET"
+        tile = self.forecast_tile
+        detail = "Waiting for the new quota." if waiting else self.state.get("forecastDetail", "Quota data is unavailable.")
+        summary = title
+        upcoming = reset if not waiting and remaining is not None else None
+        if self.forecast_reset_at != upcoming:
+            self.forecast_reset_at = upcoming
+            self.forecast_started = now
+        pages = [message]
+        calendar = self.state.get("resetCalendarDate")
+        compact = self.state.get("selectedResetCompact")
+        if period == "Weekly" and upcoming is not None and calendar and compact and len(compact) >= 5:
+            # These two fields are already in the time zone chosen in Settings.
+            date, clock = calendar.title(), compact[-5:]
+            full_reset = f"Weekly reset · {date} · {clock}"
+            summary += f"\n{full_reset} ({self.settings.get('timeZoneId', 'local time')})"
+            weekday, _, rest = calendar.partition(" ")
+            if rest:
+                pages.extend((f"RESET · {weekday}", rest, f"RESET AT {clock}"))
+        if upcoming is not None and duration and remaining > 0:
+            pages.append(f"{duration.upper()} LEFT")
+            summary += f"\nEstimated time left: {duration}"
+        page = 0 if self.reorder_button.get_active() else max(0, now - self.forecast_started) // 5 % len(pages)
+        if tile.caption.get_text() != title:
+            tile.caption.set_text(title)
+        tile.update(pages[page], animate)
+        tile.set_colors(warning=warning)
+        tile.set_detail(f"{summary}\n{detail}")
 
     @staticmethod
     def set_progress(tile, remaining):
@@ -1358,7 +1466,8 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         if tile.progress != progress:
             tile.progress = progress
             tile.face.queue_draw()
-        color = None if remaining is None else TrafficSignal.LIGHTS[0 if remaining <= 20 else 1 if remaining <= 50 else 2]
+        quota_colors = ((1, 67 / 255, 48 / 255), (1, 195 / 255, 54 / 255), (68 / 255, 232 / 255, 94 / 255))
+        color = None if remaining is None else quota_colors[0 if remaining <= 20 else 1 if remaining <= 50 else 2]
         tile.set_colors(accent=color)
 
     def check_alerts(self):
@@ -1375,12 +1484,6 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         if remaining is not None:
             self.notified_thresholds.intersection_update(active)
         crossed = active - self.notified_thresholds
-        if remaining is None:
-            lamp, detail = None, "Waiting for allowance data"
-        else:
-            detail = f"Allowance remaining: {remaining:g}%"
-            if active:
-                detail += f" (threshold: {min(active)}%)"
         credit_limit = self.settings.get("creditsAlertThreshold")
         if credit_limit != self.credits_alert_threshold:
             self.credits_alert_threshold = credit_limit
@@ -1389,9 +1492,6 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         credits_crossed = low_credits and not self.credits_alert_notified
         if balance is not None:
             self.credits_alert_notified = low_credits
-        if low_credits:
-            detail += f"\nLow credits: {balance:g} remaining"
-        self.signal.update(remaining, detail, self.animations_enabled())
         if crossed:
             threshold = min(crossed)
             notification = Gio.Notification.new("OpenAI Usage · Allowance alert")
@@ -1443,13 +1543,10 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             self.get_application().quit()
             return False
         now = int(time.time())
-        end=self.state.get("resetsAt")
-        seconds=max(0,end-now) if end is not None else None
-        self.update_clock(seconds)
+        deadlines = (self.state.get("resetsAt"), (self.state.get("fiveHourAllowance") or {}).get("resetsAt"),
+                     (self.state.get("weeklyAllowance") or {}).get("resetsAt"))
         self.update_details(now)
         self.update_voucher_expiry(now)
-        if self.signal.get_mapped():
-            self.signal.maybe_flicker(self.animations_enabled())
         status=self.state.get("status","Connecting to Codex…")
         updated=self.state.get("updatedAt")
         stale=False
@@ -1459,61 +1556,42 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             status += " · " + timestamp.astimezone().strftime("%H:%M:%S")
         if stale:
             status += " · STALE"
-        problem_status = "Saving settings before closing…" if self.exit_pending else self.settings_error or status
-        warning = self.exit_pending or bool(self.settings_error) or not self.state.get("connected", False) or stale
-        self.update_menu_status(problem_status, warning)
-        if seconds==0 and time.monotonic()-self.last_reset_refresh>=60:
+        warning = bool(self.settings_error) or not self.state.get("connected", False) or stale
+        self.update_menu_status(self.settings_error or status, warning)
+        if (not self.busy and any(end is not None and end <= now for end in deadlines)
+                and time.monotonic() - self.last_reset_refresh >= 60):
             self.last_reset_refresh=time.monotonic()
             self.refresh()
         return True
 
-    def update_clock(self, seconds):
-        now = time.monotonic()
-        date = (self.state.get("resetCalendarDate") or "").split()
-        if seconds is None or len(date) != 4:
-            self.clock_cycle_start = None
-        elif self.clock_cycle_start is None:
-            self.clock_cycle_start = now
-        show_date = self.clock_cycle_start is not None and int((now - self.clock_cycle_start) / 10) % 2 == 1
-        animate = self.animations_enabled() and self.reset_clock.get_mapped()
-        if show_date:
-            value = " ".join((*date[:3], date[3][-2:])).upper()
-            self.reset_clock.update(value, animate, duration=.32)
-        elif seconds is not None:
-            days = f"{seconds // 86400:02}d"
-            value = f"{days} {seconds // 3600 % 24:02}h {seconds // 60 % 60:02}m {seconds % 60:02}s"
-            hour = len(days) + 1
-            flaps = (
-                (0, len(days), .30), (hour, hour + 3, .24),
-                (hour + 4, hour + 7, .19), (hour + 8, hour + 11, .145),
-            )
-            self.reset_clock.update(value, animate, flaps=flaps, duration=.32)
-        else:
-            self.reset_clock.update("—", False)
-        quota = self.selected_quota_name()
-        self.reset_clock.set_detail(
-            f"Automatic renewal of the {quota}. "
-            + self.state.get("resetLabel", "Renewal time unavailable.")
-            + " This display alternates between the date and the time remaining."
-        )
-
-    LEGACY_MODULE_KEYS = {"credits": "showCredits", "estimate": "showEstimatedTime", "vouchers": "showAvailableResets"}
+    LEGACY_MODULE_KEYS = {"credits": "showCredits", "vouchers": "showAvailableResets"}
 
     def ordered_modules(self):
         available = {module[0]: module for module in self.modules}
         saved = self.settings.get("fieldOrder") or []
-        ordered = [available.pop(key) for key in saved if key in available] + list(available.values())
-        if "credits-percentage" not in saved:
-            percentage_at = next(i for i, module in enumerate(ordered) if module[0] == "credits-percentage")
-            percentage = ordered.pop(percentage_at)
-            credits_at = next(i for i, module in enumerate(ordered) if module[0] == "credits")
-            ordered.insert(credits_at + 1, percentage)
+        aliases = {"estimate": "forecast", "detail-estimate": "forecast", "first-reset": "vouchers"}
+        companions = {"credits": "credits-percentage", "weekly-reset": "weekly-reset-date"}
+        ordered = []
+        for key in saved:
+            if key in aliases and aliases[key] not in saved:
+                key = aliases[key]
+            if key in available:
+                ordered.append(available.pop(key))
+                # Older saved orders have no explicit position for the companion.
+                companion = companions.get(key)
+                if companion in available and companion not in saved:
+                    ordered.append(available.pop(companion))
+        ordered.extend(available.values())
         return ordered
 
     def module_enabled(self, key):
         setting = self.LEGACY_MODULE_KEYS.get(key)
         if setting is not None:
             return self.settings.get(setting, True)
+        if key == "credits-percentage" and not self.settings.get("creditBudget"):
+            return False
+        if key == "forecast" and not (self.settings.get("showEstimatedTime", True) or self.settings.get("enableDetailsBar")):
+            return False
         return key not in (self.settings.get("hiddenFields") or [])
 
     def set_module_enabled(self, key, enabled):
@@ -1522,30 +1600,45 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             self.update_settings(**{setting: enabled})
             return
         hidden = [entry for entry in self.settings.get("hiddenFields") or [] if entry != key]
-        self.update_settings(hiddenFields=hidden if enabled else hidden + [key])
+        changes = {"hiddenFields": hidden if enabled else hidden + [key]}
+        if key == "forecast":
+            changes["showEstimatedTime"] = enabled
+        self.update_settings(**changes)
 
     def apply_size(self):
-        expanded = not self.compact_switch.get_active()
-        details = expanded and self.settings.get("enableDetailsBar", False)
-        visible = [widget for key, widget, _ in self.ordered_modules()
-                   if self.module_enabled(key) and (widget not in self.detail_tiles or details)]
+        self.apply_label_font()
+        self.compact_switch.set_active(self.settings.get("compactMode", False))
+        self.compact_switch.set_sensitive(self.settings_ready)
+        self.auto_size_item.set_sensitive(self.settings_ready)
+        visible = [widget for key, widget, _ in self.ordered_modules() if self.module_enabled(key)]
         current = list(WrapLayout.children(self.strip))
+        self.reorder_button.set_visible(len(visible) > 1)
+        self.reorder_button.set_sensitive(self.settings_ready)
+        if len(visible) < 2:
+            self.reorder_button.set_active(False)
         if current != visible:
-            while self.strip.get_first_child() is not None:
-                self.strip.remove(self.strip.get_first_child())
+            self.clear_field_drag()
+            for child in current:
+                if child not in visible:
+                    self.strip.remove(child)
+            previous = None
             for child in visible:
-                self.strip.append(child)
+                if child.get_parent() is None:
+                    self.strip.insert_child_after(child, previous)
+                elif child.get_prev_sibling() != previous:
+                    self.strip.reorder_child_after(child, previous)
+                previous = child
             self.update_details(int(time.time()))
         self.fit_layout(self.layout_width)
+        return len(current) != len(visible)
 
-    def fit_layout(self, width):
+    def fit_layout(self, width, *, auto=False, max_width=None):
         layout = self.strip.get_layout_manager()
         expanded = not self.compact_switch.get_active()
-        big = self.settings.get("bigSize", False) and width >= 375
+        big = self.settings.get("bigSize", False) and (auto or width >= 375)
         scale = 1 + LARGER_WIDGET_PERCENT / 100 if big else 1
         (self.add_css_class if big else self.remove_css_class)("big")
-        opacity = self.settings.get("windowOpacityPercent", 100) / 100
-        self.set_opacity(opacity)
+        self.set_opacity(self.settings.get("windowOpacityPercent", 100) / 100)
         tiles = list(WrapLayout.children(self.strip))
         preferred = {tile: round(tile.base_width * scale) for tile in tiles}
 
@@ -1554,85 +1647,65 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         margins = self.body.get_margin_start() + self.body.get_margin_end() + 2
         spacing = self.body.get_spacing()
         plain_width = menu_width + margins + spacing
-        self.signal.set_visible(expanded)
-        signal_width = 30 if width < 530 else 44
-        chrome = plain_width
-        if expanded:
-            chrome += signal_width + spacing
+        if self.reorder_button.get_visible():
+            plain_width += self.reorder_button.measure(Gtk.Orientation.HORIZONTAL, -1)[1] + spacing
+        if max_width is None and not expanded and self.get_surface():
+            area = work_area(self.get_display().get_monitor_at_surface(self.get_surface()))
+            max_width = area.width if area else None
 
-        minimum = max(300, chrome + FlipTile.MINIMUM_WIDTH)
+        minimum = 300
         if not expanded:
             minimum_tiles = sum(tile.MINIMUM_WIDTH for tile in tiles)
-            minimum = max(minimum, chrome + gaps + round(max(minimum_tiles, sum(preferred.values()) * .6)))
-            surface = self.get_surface()
-            monitor = self.get_display().get_monitor_at_surface(surface) if surface else None
-            if monitor:
-                minimum = min(minimum, monitor.get_geometry().width)
-        available = max(FlipTile.MINIMUM_WIDTH, max(width, minimum) - chrome)
-        if expanded:
-            # On narrow windows, leave room for two ordinary fields per row.
-            # The calendar and the long forecast still get the full row.
-            half_row = max(100, (available - layout.spacing) // 2)
-            widths = {tile: min(available, half_row if len(tiles) > 2 and available < 320 and tile.base_width <= 160
-                               else available, preferred[tile]) for tile in tiles}
-        else:
-            widths = self.fit_compact_widths(preferred, available - gaps, scale)
-        if layout.tile_widths != widths or layout.single_row != (not expanded):
-            layout.tile_widths, layout.single_row = widths, not expanded
-            self.strip.queue_resize()
+            minimum = max(minimum, plain_width + gaps + round(max(minimum_tiles, sum(preferred.values()) * .6)))
+        if max_width:
+            minimum = min(minimum, max_width)
+        if auto:
+            width = minimum
+            if expanded:
+                target = layout.two_row_width(list(preferred.values()))
+                width = plain_width + target
+        width = max(width, minimum)
+        if max_width:
+            width = min(width, max_width)
+        available = max(FlipTile.MINIMUM_WIDTH, width - plain_width)
+        widths = layout.fit_widths(preferred, available, single_row=not expanded)
         position = self.settings.get("labelPosition", "above")
-        for tile in (*self.metrics, self.reset_clock, *self.detail_tiles):
+        for tile in self.metrics:
             tile.set_label_position(position)
         self.fit_tile_fonts(scale, widths)
 
         strip_height = self.strip.measure(Gtk.Orientation.VERTICAL, available)[1]
         menu_height = self.menu_button.measure(Gtk.Orientation.VERTICAL, menu_width)[1]
-        signal_height = min(128, max(menu_height, strip_height)) if expanded else 0
-        if expanded:
-            self.signal.set_size_request(signal_width, signal_height)
         vertical_insets = self.body.get_margin_top() + self.body.get_margin_bottom() + 2
         height = max(strip_height, menu_height) + vertical_insets
         self.set_size_request(minimum, menu_height + vertical_insets)
         return max(width, minimum), height
 
     @staticmethod
-    def fit_compact_widths(preferred, available, scale):
-        # Reserve enough room for the same text size in every field before
-        # distributing spare space towards the preferred widths.
-        low, high = 0, FlipTile.VALUE_FONT_SIZE * scale
-        for tile, width in preferred.items():
-            high = min(high, tile.font_limit(width, tile.value, scale))
-        for _ in range(8):
-            size = (low + high) / 2
-            if sum(min(preferred[tile], tile.width_for_font(size, scale)) for tile in preferred) <= available:
-                low = size
-            else:
-                high = size
-        widths = {tile: min(width, tile.width_for_font(low, scale)) for tile, width in preferred.items()}
-        used = sum(widths.values())
-        flexible = sum(preferred.values()) - used
-        fraction = max(0, min(1, (available - used) / flexible)) if flexible else 0
-        return {tile: width + int((preferred[tile] - width) * fraction) for tile, width in widths.items()}
-
-    @staticmethod
     def fit_tile_fonts(scale, widths):
         font_size = FlipTile.VALUE_FONT_SIZE * scale
         for tile, width in widths.items():
-            font_size = min(font_size, tile.font_limit(width, tile.value, scale))
+            # Longer live values shrink only their own display.
+            font_size = min(font_size, tile.font_limit(width, "", scale))
         for tile, width in widths.items():
             tile.resize(scale, width, font_size)
 
     def fit_initial_size(self):
-        if not self.initial_fit_done and self.settings_ready and self.get_mapped():
-            self.initial_fit_done = True
-            self.queue_fit_height()
+        if self.initial_fit_done or not self.settings_ready or not self.get_mapped():
+            return
+        self.initial_fit_done = True
+        saved = self.settings.get("windowPlacement")
+        if saved and saved.get("width", 0) > 0 and saved.get("height", 0) > 0:
+            self.queue_fit_height((saved["width"], saved["height"]), saved=saved)
+        else:
+            self.queue_fit_height(auto=True)
 
     def cancel_fit_height(self):
         if self.fit_source:
             GLib.source_remove(self.fit_source)
             self.fit_source = 0
 
-    def queue_fit_height(self, restore=None):
+    def queue_fit_height(self, restore=None, *, auto=False, saved=None):
         self.cancel_fit_height()
 
         def fit():
@@ -1640,44 +1713,108 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             surface = self.get_surface()
             if self.closed or not self.get_mapped() or surface is None:
                 return False
+            area, offset = placement_area(surface, saved)
+            if saved is None and is_x11(surface):
+                try:
+                    current = capture_placement(surface, None)
+                    if current["monitorId"]:
+                        offset = current["x"], current["y"]
+                except (OSError, RuntimeError) as error:
+                    log_event("window.position.failed", str(error))
             width = restore[0] if restore else surface.get_width()
-            width, height = self.fit_layout(width)
+            width, height = self.fit_layout(width, auto=auto, max_width=area.width if area else None)
             if restore:
-                height = max(height, restore[1])
-            monitor = self.get_display().get_monitor_at_surface(surface)
-            if monitor:
-                height = min(height, monitor.get_geometry().height - 48)
+                height = restore[1] if saved else max(height, restore[1])
+            if area:
+                height = min(height, max(1, area.height))
             self.set_default_size(width, height)
 
             def finish_resize():
                 self.fit_source = 0
-                if not self.closed and self.get_mapped() and self.get_surface() == surface:
-                    if abs(surface.get_width() - width) > 2 or abs(surface.get_height() - height) > 12:
-                        self.set_default_size(width, height)
+                if self.closed or not self.get_mapped() or self.get_surface() != surface:
+                    return False
+                # A compositor may first configure the new minimum size when both axes change.
+                if abs(surface.get_width() - width) > 2 or abs(surface.get_height() - height) > 12:
+                    self.set_default_size(width, height)
+                try:
+                    move_inside(surface, area, offset, width, height)
+                except (OSError, RuntimeError) as error:
+                    log_event("window.restore.failed", str(error))
+                self.queue_placement_save()
                 return False
 
-            # GTK can receive a configure for the new minimum size before the
-            # requested size takes effect, particularly when both axes change.
             self.fit_source = GLib.timeout_add(100, finish_resize)
             return False
 
         self.fit_source = GLib.idle_add(fit)
 
+    def queue_placement_save(self, pointer=None):
+        if not self.initial_fit_done or self.fit_source or self.closed or self.exit_pending:
+            return
+        if self.placement_source:
+            GLib.source_remove(self.placement_source)
+
+        def settled():
+            surface = self.get_surface()
+            if pointer is not None and surface is not None and self.get_mapped():
+                # Moving an X11 window need not emit a resize. Wait for the native drag to finish.
+                if surface.get_device_position(pointer)[-1] & Gdk.ModifierType.BUTTON1_MASK:
+                    return True
+            self.placement_source = 0
+            self.remember_window()
+            return False
+
+        self.placement_source = GLib.timeout_add(250, settled)
+
+    def remember_window(self):
+        if self.placement_source:
+            GLib.source_remove(self.placement_source)
+            self.placement_source = 0
+        if (not self.initial_fit_done or self.fit_source or self.closed or self.settings_error
+                or not self.get_mapped() or self.is_maximized() or self.is_fullscreen()):
+            return
+        surface = self.get_surface()
+        if surface is None or surface.get_width() <= 1 or surface.get_height() <= 1:
+            return
+        if surface.get_state() & Gdk.ToplevelState.MINIMIZED:
+            return
+        previous = self.settings.get("windowPlacement")
+        try:
+            placement = capture_placement(surface, previous)
+        except (OSError, RuntimeError) as error:
+            log_event("window.position.failed", str(error))
+            placement = dict(previous or {"monitorId": "", "x": 0, "y": 0})
+            placement.update(width=surface.get_width(), height=surface.get_height())
+        if placement != previous:
+            self.update_settings(windowPlacement=placement)
+
     def on_surface_layout(self, surface, width, height):
         if width > 1 and width != self.layout_width:
             self.layout_width = width
             self.fit_layout(width)
+        if (width, height) != self.last_surface_size:
+            self.last_surface_size = width, height
+            self.queue_placement_save()
 
     def show_about(self, *_):
-        self.present()
+        if self.closed or self.exit_pending:
+            return
         if self.about_dialog is not None:
             self.about_dialog.present()
             return
+        if not self.get_visible():
+            self.present()
 
+        surface = self.get_surface()
+        monitor = self.get_display().get_monitor_at_surface(surface) if surface else None
+        geometry = monitor.get_geometry() if monitor else None
+        width = min(640, int(geometry.width * .94)) if geometry else 640
+        height = min(620, int(geometry.height * .94)) if geometry else 620
         dialog = Gtk.Window(application=self.get_application(), title="About OpenAI Usage",
                             transient_for=self, destroy_with_parent=True, modal=True,
-                            default_width=640, default_height=620, icon_name="biz.umbertogiacobbi.OpenAIUsage")
+                            default_width=width, default_height=height, icon_name="biz.umbertogiacobbi.OpenAIUsage")
         self.about_dialog = dialog
+        dialog.connect("map", self.sync_dialog_pin)
         dialog.add_css_class("widget-about")
         content = box(12)
         content.add_css_class("about-body")
@@ -1693,7 +1830,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             return label
 
         website = "https://umbertogiacobbi.biz"
-        content.append(about_mark("app-icon-512.png", 100))
+        content.append(about_mark("app-icon-512.png", 80))
         identity = box(5)
         identity.append(centered("OpenAI Usage", "about-heading"))
         identity.append(centered("Version 0.4.4", "about-note"))
@@ -1726,7 +1863,12 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
             links.append(link)
         content.append(links)
 
-        dialog.set_child(content)
+        layout = box(0)
+        layout.append(Gtk.ScrolledWindow(child=content, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True))
+        close = Gtk.Button(label="Close", halign=Gtk.Align.END, margin_top=8, margin_end=24, margin_bottom=16)
+        close.connect("clicked", lambda *_: dialog.close())
+        layout.append(close)
+        dialog.set_child(layout)
 
         def forget_dialog(*_):
             self.about_dialog = None
@@ -1770,6 +1912,9 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         widget.set_cursor_from_name(cursor)
 
     def begin_move(self, gesture, presses, x, y):
+        if self.reorder_button.get_active():
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
         if self.closed or presses != 1:
             return
         widget = gesture.get_widget()
@@ -1793,13 +1938,18 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         sx, sy = point[0] - offset_x, point[1] - offset_y
         timestamp = gesture.get_current_event_time()
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self.cancel_fit_height()
         if edge is not None:
-            self.cancel_fit_height()
             surface.begin_resize(edge, device, Gdk.BUTTON_PRIMARY, sx, sy, timestamp)
         else:
             surface.begin_move(device, Gdk.BUTTON_PRIMARY, sx, sy, timestamp)
+            if is_x11(surface):
+                self.queue_placement_save(device)
 
     def exit_application(self):
+        if not self.exit_pending:
+            self.remember_window()
+            self.cancel_fit_height()
         self.exit_pending = True
         self.allow_close = True
         self.close()
@@ -1822,6 +1972,7 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
                 if result == "exit":
                     self.exit_application()
                 elif result == "tray" and self.tray is not None and self.tray.available:
+                    self.remember_window()
                     self.hide_settings()
                     self.set_visible(False)
             dialog.connect("response", response)
@@ -1831,7 +1982,6 @@ class UsageWindow(SettingsUiMixin, Gtk.ApplicationWindow):
         self.hide_settings()
         if self.saving or self.saved_settings_revision != self.settings_revision:
             self.exit_pending = True
-            self.update_menu_status("Saving settings before closing…", warning=True)
             if not self.saving:
                 self.save_async()
             return True

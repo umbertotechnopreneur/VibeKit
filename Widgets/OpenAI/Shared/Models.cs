@@ -20,7 +20,8 @@ public record Sample(long At, double Used, long? Reset, string Plan);
 public record QuotaDay(string Date, double? Used, double Coverage);
 public record Forecast(double? Average, double? DaysLeft, int CompleteDays, string Headline, string Detail);
 public record ResetDisplay(string Heading, string Value, string Detail, long ResetsAt);
-public record AllowanceDisplay(double Remaining, long? ResetsAt, string? ResetCompact);
+public record AllowanceDisplay(double Remaining, long? ResetsAt, string? ResetCompact,
+    string? ResetCalendarDate = null, string? ResetTime = null);
 public record ResetForecastDisplay(string Message, bool Warning);
 
 public sealed record WindowPlacement(string MonitorId, int X, int Y, int Width, int Height)
@@ -52,6 +53,7 @@ public sealed class WidgetSettings
     public bool Alert20 { get; set; }
     public bool Alert5 { get; set; }
     public string LabelPosition { get; set; } = "above";
+    public string? LabelFontFamily { get; set; }
     public bool ShowAvailableResets { get; set; } = true;
     public bool ShowCredits { get; set; } = true;
     public bool ShowEstimatedTime { get; set; } = true;
@@ -60,6 +62,7 @@ public sealed class WidgetSettings
     public string[] FieldOrder { get; set; } = [];
     public bool AlertSound { get; set; } = true;
     public int? CreditsAlertThreshold { get; set; }
+    public int? CreditBudget { get; set; }
     public WidgetSettings Copy() => (WidgetSettings)MemberwiseClone();
     public void Validate()
     {
@@ -71,6 +74,8 @@ public sealed class WidgetSettings
             throw new ArgumentException("Choose a screen edge or a floating widget.");
         if (CreditsAlertThreshold is < 0)
             throw new ArgumentException("Choose a nonnegative credits alert threshold.");
+        if (CreditBudget is <= 0)
+            throw new ArgumentException("Enter a positive credit budget or leave it blank.");
     }
 }
 

@@ -26,6 +26,9 @@ public sealed class UsageService(Storage storage)
         }
     }
 
+    private static string CalendarDate(DateTimeOffset local) =>
+        local.ToString("dddd dd MMMM yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
+
     public WidgetState Build(AccountUsage usage, WidgetSettings settings, DateTimeOffset now)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId);
@@ -65,10 +68,10 @@ public sealed class UsageService(Storage storage)
         {
             var window = matchingWindows.FirstOrDefault(w => w.Minutes == minutes);
             if (window is null) return null;
-            string? compact = window.ResetsAt is { } end
-                ? TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(end), zone).ToString("dd/MM HH:mm", CultureInfo.InvariantCulture)
-                : null;
-            return new(100 - window.Used, window.ResetsAt, compact);
+            if (window.ResetsAt is not { } end) return new(100 - window.Used, null, null);
+            var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(end), zone);
+            return new(100 - window.Used, end, local.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture),
+                CalendarDate(local), local.ToString("HH:mm", CultureInfo.InvariantCulture));
         }
         state.FiveHourAllowance = BuildAllowance(300);
         state.WeeklyAllowance = BuildAllowance(10080);
@@ -109,7 +112,7 @@ public sealed class UsageService(Storage storage)
                 var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(reset), zone);
                 state.ResetLabel = local.ToString("ddd dd MMM yyyy · HH:mm:ss zzz", CultureInfo.InvariantCulture) + " · " + zone.Id;
                 state.SelectedResetCompact = local.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture);
-                state.ResetCalendarDate = local.ToString("dddd dd MMMM yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
+                state.ResetCalendarDate = CalendarDate(local);
             }
             state.QuotaDays = Analytics.DailyQuota(history, today, zone, usage.Plan);
             var forecast = Analytics.Predict(state.Remaining.Value, state.QuotaDays, window.ResetsAt, now);

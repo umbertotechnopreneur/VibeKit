@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         surface.Loaded+=(_,_)=>loaded.TrySetResult();
         bool dismissing=false;
         void Complete(ContentDialogResult choice)=>result.TrySetResult(choice);
-        if(about)surface.KeyDown+=(_,e)=>{if(e.Key==global::Windows.System.VirtualKey.Escape){e.Handled=true;Complete(ContentDialogResult.None);}};
+        if(about)surface.PreviewKeyDown+=(_,e)=>{if(e.Key==global::Windows.System.VirtualKey.Escape){e.Handled=true;Complete(ContentDialogResult.None);}};
         Button Command(string label,ContentDialogResult choice,bool enabled=true)
         {
             var button=new Button {Content=label,MinWidth=100,IsEnabled=enabled};
@@ -56,6 +56,7 @@ public sealed partial class MainWindow
         host.Content=surface;activeDialog=host;
         host.AppWindow.Closing+=(_,e)=>{if(!dismissing){e.Cancel=true;Complete(ContentDialogResult.None);loaded.TrySetResult();}};
         nint owner=WinRT.Interop.WindowNative.GetWindowHandle(this);
+        nint hostHandle=WinRT.Interop.WindowNative.GetWindowHandle(host);
         var preferences = settingsWindow;
         nint preferencesHandle = preferences is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(preferences);
         try
@@ -69,14 +70,18 @@ public sealed partial class MainWindow
                 host.AppWindow.TitleBar.ButtonForegroundColor=PrimaryText.Color;
                 host.AppWindow.TitleBar.ButtonInactiveForegroundColor=SecondaryText.Color;
             }
-            // An owned utility window stays above its widget without creating another taskbar entry.
+            // Keep the dialog above the widget, including when the widget is pinned or docked.
             host.AppWindow.IsShownInSwitchers=false;
-            SetWindowLongPtr(WinRT.Interop.WindowNative.GetWindowHandle(host),-8,owner);
-            double dpi=root.XamlRoot.RasterizationScale;var area=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
+            SetWindowLongPtr(hostHandle, -8, owner);
+            double dpi = root.XamlRoot.RasterizationScale;
+            var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             int w=(int)Math.Min(width*dpi,area.Width*.94),h=(int)Math.Min(height*dpi,area.Height*.94);
             host.AppWindow.MoveAndResize(new(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h));
             if(host.AppWindow.Presenter is OverlappedPresenter p){p.IsMinimizable=false;p.IsMaximizable=false;p.IsResizable=about;}
-            host.Activate();await loaded.Task;
+            SyncOwnedWindowZOrder(host);
+            host.Activate();
+            SetForegroundWindow(hostHandle);
+            await loaded.Task;
             if(result.Task.IsCompleted)return await result.Task;
             EnableWindow(owner,false);
             if (preferencesHandle != 0 && settingsWindow == preferences) EnableWindow(preferencesHandle, false);
@@ -88,7 +93,12 @@ public sealed partial class MainWindow
         {
             if (preferencesHandle != 0 && settingsWindow == preferences) EnableWindow(preferencesHandle, true);
             EnableWindow(owner,true);activeDialog=null;dismissing=true;host.Close();dialogGate.Release();
-            if(!closed)Activate();
+            if (!closed && !exitPending)
+            {
+                var target = settingsWindow ?? this;
+                target.Activate();
+                SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(target));
+            }
         }
     }
     private async Task ShowAboutAsync()
@@ -112,12 +122,13 @@ public sealed partial class MainWindow
         var support = new StackPanel { Spacing = 12 };
         support.Children.Add(details);
         support.Children.Add(DiagnosticAboutActions.Create(Program.AppId, "OpenAI Usage"));
-        var content = WidgetAbout.Create(Logo(100), initiative, "OpenAI Usage",
+        var content = WidgetAbout.Create(Logo(80), initiative, "OpenAI Usage",
             $"Version {typeof(App).Assembly.GetName().Version?.ToString(3) ?? "unknown"}",
             "I built OpenAI Usage to see my Codex allowance, tokens and credits at a glance.",
             ProjectUrl,
             "I provide this software independently and as-is, without warranty.", support);
         content.MaxWidth = 590;
+        content.Spacing = 16;
         await ShowDialogAsync("About OpenAI Usage", content, width:640, height:620, about:true);
     }
 }

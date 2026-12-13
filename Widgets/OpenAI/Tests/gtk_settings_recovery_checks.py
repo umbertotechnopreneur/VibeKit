@@ -61,7 +61,7 @@ def poll():
                           and control.get_title() == "Widget fields")
             fields.set_expanded(True)
             label = next(control for control in descendants(fields)
-                         if isinstance(control, widget.Gtk.Label) and control.get_text() == "Remaining Credits")
+                         if isinstance(control, widget.Gtk.Label) and control.get_text() == "Credits left")
             toggle = label.get_parent().get_next_sibling()
             assert isinstance(toggle, widget.Gtk.Switch)
             toggle.set_active(False)

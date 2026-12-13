@@ -11,28 +11,42 @@ public sealed partial class MainWindow
     private string? dockedEdge;
     private string? dockError;
     private bool trackingPlacement;
+    private WindowPlacement? observedPlacement;
 
-    private void RestoreWindowPlacement()
+    private RectInt32? ResolveSavedPlacement()
     {
-        if (settings.WindowPlacement is not { Width: > 0, Height: > 0 } saved) return;
+        if (settings.WindowPlacement is not { Width: > 0, Height: > 0 } saved) return null;
         var displays = WindowDisplays.GetAll();
         var display = displays.FirstOrDefault(item => string.Equals(item.Id, saved.MonitorId, StringComparison.OrdinalIgnoreCase));
         bool fallback = display is null;
         display ??= displays.FirstOrDefault(item => item.Primary) ?? displays.FirstOrDefault();
-        if (display is null) return;
-        AppWindow.MoveAndResize(WindowDisplays.Restore(saved, display, fallback));
-        if (fallback) SaveWindowPlacement();
+        return display is null ? null : WindowDisplays.Restore(saved, display, fallback);
+    }
+
+    private void RestoreWindowBounds(RectInt32 bounds)
+    {
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (WindowDisplays.ReadWindowBounds(hwnd) is { } current && current.Equals(bounds)) return;
+        const uint keepOrderAndFocus = 0x0004 | 0x0010;
+        if (!SetWindowPos(hwnd, 0, bounds.X, bounds.Y, bounds.Width, bounds.Height, keepOrderAndFocus))
+            AppWindow.MoveAndResize(bounds);
+    }
+
+    private WindowPlacement? ReadWindowPlacement()
+    {
+        if (IsDocked || !AppWindow.IsVisible ||
+            AppWindow.Presenter is OverlappedPresenter { State: not OverlappedPresenterState.Restored }) return null;
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (WindowDisplays.ReadWindowBounds(hwnd) is not { Width: > 0, Height: > 0 } bounds ||
+            WindowDisplays.ForWindow(hwnd) is not { } display) return null;
+        return new(display.Id, bounds.X - display.WorkArea.X, bounds.Y - display.WorkArea.Y, bounds.Width, bounds.Height);
     }
 
     private void SaveWindowPlacement()
     {
-        var display = WindowDisplays.ForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
-        if (display is null) return;
-        var position = AppWindow.Position;
-        var size = AppWindow.Size;
-        if (size.Width <= 0 || size.Height <= 0) return;
-        var placement = new WindowPlacement(display.Id, position.X - display.WorkArea.X,
-            position.Y - display.WorkArea.Y, size.Width, size.Height);
+        var placement = ReadWindowPlacement();
+        if (placement is null || placement == observedPlacement) return;
+        observedPlacement = placement;
         if (placement == settings.WindowPlacement) return;
         var next = settings.Copy();
         next.WindowPlacement = placement;
@@ -60,7 +74,7 @@ public sealed partial class MainWindow
             desktopAppBar ??= new DesktopAppBar(WinRT.Interop.WindowNative.GetWindowHandle(this), DispatcherQueue, QueueLayout);
             if (!IsDocked)
             {
-                SaveWindowPlacement();
+                if (wasTracking) SaveWindowPlacement();
                 if (!desktopAppBar.TryGetMonitorBounds(out _))
                 {
                     DockFailed("Windows could not find a display for the docked widget.");
@@ -87,6 +101,8 @@ public sealed partial class MainWindow
         if (IsDocked)
         {
             if (settings.DockPosition != edge) UpdateSettings(next => next.DockPosition = edge);
+            SyncOwnedWindowZOrder(settingsWindow);
+            SyncOwnedWindowZOrder(activeDialog);
         }
         RefreshMenuState();
         UpdateMenuStatus();
@@ -145,7 +161,8 @@ public sealed partial class MainWindow
         }
         floatingBounds = null;
         trackingPlacement = wasTracking;
-        RequestWidgetFit();
+        // The saved floating rectangle already includes a user-selected height.
+        QueueLayout();
     }
 
     private void DockFailed(string message)

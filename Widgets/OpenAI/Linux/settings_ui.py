@@ -4,14 +4,65 @@ import shutil
 import threading
 from pathlib import Path
 from zoneinfo import available_timezones
-from gi.repository import Adw, Gdk, GLib, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 from ui_helpers import box, text
 from watchdog import record as log_event
 
 LARGER_WIDGET_PERCENT = 15
 
 
+def label_font_attributes(family):
+    if not family:
+        return None
+    attributes = Pango.AttrList()
+    attributes.insert(Pango.attr_family_new(family))
+    return attributes
+
+
 class SettingsUiMixin:
+    def label_fonts(self):
+        if not hasattr(self, "_label_fonts"):
+            families = {family.get_name() for family in self.get_pango_context().list_families()}
+            self._label_fonts = sorted(families, key=str.casefold)
+        return self._label_fonts
+
+    def apply_label_font(self):
+        family = self.settings.get("labelFontFamily")
+        if family == getattr(self, "_applied_label_font", None):
+            return
+        attributes = label_font_attributes(family if family and family in self.label_fonts() else None)
+        for tile in self.metrics:
+            tile.caption.set_attributes(attributes)
+        self._applied_label_font = family
+
+    def label_font_row(self):
+        names = [None, *self.label_fonts()]
+        current = self.settings.get("labelFontFamily")
+        model = Gtk.StringList.new([name or "System default" for name in names])
+        default_item = model.get_item(0)
+        factory = Gtk.SignalListItemFactory()
+
+        def setup(_, item):
+            item.set_child(Gtk.Label(xalign=0, max_width_chars=22, ellipsize=Pango.EllipsizeMode.END))
+
+        def bind(_, item):
+            label = item.get_child()
+            option = item.get_item()
+            label.set_text(option.get_string())
+            label.set_attributes(label_font_attributes(None if option == default_item else option.get_string()))
+
+        def changed(row, _):
+            index = row.get_selected()
+            if index < len(names):
+                self.update_settings(labelFontFamily=names[index])
+
+        factory.connect("setup", setup)
+        factory.connect("bind", bind)
+        row = Adw.ComboRow(title="Label font", model=model, factory=factory, enable_search=True,
+                           selected=names.index(current) if current in names else 0)
+        row.connect("notify::selected", changed)
+        return row
+
     def refresh(self):
         if self.closed:
             return False
@@ -44,6 +95,7 @@ class SettingsUiMixin:
             self.sync_pin()
             self.sync_taskbar()
             self.apply_size()
+            self.fit_initial_size()
         return False
 
     def set_settings_error(self, error):
@@ -58,13 +110,23 @@ class SettingsUiMixin:
             return
         self.settings = updated
         self.settings_revision += 1
+        self.queue_settings_save()
+        if changes.keys() == {"windowPlacement"}:
+            return
+        if "codexPath" in changes or "timeZoneId" in changes:
+            self.refresh_after_save = True
         if "showInTaskbar" in changes:
             self.sync_taskbar()
-        if "creditsAlertThreshold" in changes:
+        if "creditBudget" in changes:
             self.update_credit_percentage(self.state, self.animations_enabled())
-        self.apply_size()
+        fields_changed = self.apply_size()
+        if self.initial_fit_done and (fields_changed or "bigSize" in changes or "labelPosition" in changes):
+            self.queue_fit_height()
+        elif self.initial_fit_done and "labelFontFamily" in changes and self.get_mapped():
+            # Allow taller typefaces without discarding a manually enlarged window.
+            surface = self.get_surface()
+            self.queue_fit_height((surface.get_width(), surface.get_height()))
         self.check_alerts()
-        self.queue_settings_save()
 
     def queue_settings_save(self):
         if self.settings_save_source:
@@ -107,7 +169,8 @@ class SettingsUiMixin:
                     self.saved_settings_revision = revision
                     if self.exit_pending:
                         self.close()
-                    else:
+                    elif self.refresh_after_save:
+                        self.refresh_after_save = False
                         self.refresh()
                 if revision != self.settings_revision:
                     self.save_async()
@@ -159,6 +222,34 @@ class SettingsUiMixin:
 
         toggle.connect("notify::active", change)
 
+    def add_credit_budget(self, fields, toggle, handler):
+        budget = self.settings.get("creditBudget")
+        toggle.set_sensitive(budget is not None)
+        entry = Gtk.Entry(text=str(budget) if budget else "", placeholder_text="Enter credit budget",
+                          input_purpose=Gtk.InputPurpose.DIGITS, halign=Gtk.Align.START, width_chars=18)
+        entry.update_property([Gtk.AccessibleProperty.LABEL], ["Credit budget"])
+        error = text("Enter a whole number above zero or leave blank.", "warning")
+        error.set_visible(False)
+        fields.append(entry)
+        fields.append(error)
+
+        def changed(*_):
+            value = entry.get_text().strip()
+            valid = not value or (value.isascii() and value.isdecimal() and len(value) <= 10
+                                  and 0 < int(value) <= 2_147_483_647)
+            error.set_visible(not valid)
+            if valid:
+                self.update_settings(creditBudget=int(value) if value else None)
+                toggle.set_sensitive(bool(value))
+                # A missing budget hides the meter without changing the user's visibility preference.
+                toggle.handler_block(handler)
+                try:
+                    toggle.set_active(self.module_enabled("credits-percentage"))
+                finally:
+                    toggle.handler_unblock(handler)
+
+        entry.connect("changed", changed)
+
     def build_module_preferences(self):
         listing = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         rows = {}
@@ -181,9 +272,11 @@ class SettingsUiMixin:
             fields.set_hexpand(True)
             toggle = Gtk.Switch(active=self.module_enabled(key), valign=Gtk.Align.CENTER)
             toggle.update_property([Gtk.AccessibleProperty.LABEL], [label])
-            toggle.connect("notify::active", lambda item, _, field=key: self.set_module_enabled(field, item.get_active()))
+            handler = toggle.connect("notify::active", lambda item, _, field=key: self.set_module_enabled(field, item.get_active()))
             fields.append(text(label))
             fields.append(text(purpose, "dim"))
+            if key == "credits-percentage":
+                self.add_credit_budget(fields, toggle, handler)
             line.append(fields)
             line.append(toggle)
             row.set_child(line)
@@ -205,6 +298,14 @@ class SettingsUiMixin:
             self.update_settings(fieldOrder=order)
             return True
 
+        def sync_field_list(order):
+            for index, key in enumerate(order):
+                row = rows[key]
+                if row.get_index() != index:
+                    listing.remove(row)
+                    listing.insert(row, index)
+
+        self.sync_field_list = sync_field_list
         return listing
 
     def hide_settings(self, *_):
@@ -224,26 +325,29 @@ class SettingsUiMixin:
             self.refresh()
             return
         group = Adw.PreferencesGroup()
-        sections = []
+        open_section = None
 
         def section(title, subtitle, icon):
             expander = Adw.ExpanderRow(title=title, subtitle=subtitle, use_markup=False)
             expander.add_prefix(Gtk.Image(icon_name=icon))
             group.add(expander)
-            sections.append(expander)
-
             def on_expanded(row, _):
+                nonlocal open_section
                 if row.get_expanded():
-                    for other in sections:
-                        if other is not row:
-                            other.set_expanded(False)
+                    # Start both native revealers in the same frame. Ignore the previous
+                    # section's collapse notification if another header is already active.
+                    previous, open_section = open_section, row
+                    if previous is not None and previous is not row:
+                        previous.set_expanded(False)
+                elif open_section is row:
+                    open_section = None
 
             expander.connect("notify::expanded", on_expanded)
             return expander
 
-        appearance = section("Appearance", "Labels, usage details, size and opacity", "preferences-desktop-appearance-symbolic")
-        fields = section("Widget fields", "Choose what the widget shows and in which order", "view-list-symbolic")
-        alerts = section("Alerts", "Allowance and credit thresholds", "preferences-system-notifications-symbolic")
+        appearance = section("Appearance", "Label position and font, size and opacity", "preferences-desktop-appearance-symbolic")
+        fields = section("Widget fields", "Choose which fields to show and drag to reorder", "view-list-symbolic")
+        alerts = section("Alerts", "Quota and credit thresholds", "preferences-system-notifications-symbolic")
         connection = section("Codex connection", "Executable and time zone", "network-server-symbolic")
         desktop = section("Desktop", "Taskbar visibility and startup", "preferences-system-symbolic")
 
@@ -272,7 +376,7 @@ class SettingsUiMixin:
 
         choice(appearance, "Field labels", ["Above values", "Below values", "Hidden"],
                ("above", "below", "hidden"), "labelPosition", "above")
-        switch(appearance, "Enable usage details", "enableDetailsBar")
+        appearance.add_row(self.label_font_row())
         switch(appearance, f"Larger widget (+{LARGER_WIDGET_PERCENT}%)", "bigSize")
         choice(appearance, "Window opacity", ["25%", "50%", "75%", "100%"],
                (25, 50, 75, 100), "windowOpacityPercent", 100)
@@ -281,7 +385,6 @@ class SettingsUiMixin:
         for set_margin in (field_list.set_margin_start, field_list.set_margin_end,
                            field_list.set_margin_top, field_list.set_margin_bottom):
             set_margin(12)
-        field_list.append(text("Drag to reorder. Use the switches to show or hide fields. Details appear in normal mode when usage details are enabled.", "dim"))
         field_list.append(self.build_module_preferences())
         fields.add_row(Gtk.ListBoxRow(child=field_list, activatable=False, selectable=False))
 
@@ -289,8 +392,7 @@ class SettingsUiMixin:
             switch(alerts, f"{threshold}% remaining", f"alert{threshold}")
         switch(alerts, "Play a sound for alerts", "alertSound", True)
         existing = self.settings.get("creditsAlertThreshold")
-        credit_hint = ("Send an alert at or below this balance. A positive amount also sets the budget "
-                       "for Remaining Credits Percentage. Leave blank to disable both.")
+        credit_hint = "Alert me when my balance falls to this amount or less. Leave blank to turn off."
 
         credit_row, credits = entry_row(alerts, "Credit alert threshold", "" if existing is None else str(existing),
                                        credit_hint, "Example: 1000")
@@ -336,11 +438,15 @@ class SettingsUiMixin:
             setter(16)
         scroll = Gtk.ScrolledWindow(child=group, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         monitor = self.get_display().get_monitor_at_surface(self.get_surface()) if self.get_surface() else None
-        height = min(720, monitor.get_geometry().height - 48) if monitor else 720
+        geometry = monitor.get_geometry() if monitor else None
+        width = min(660, int(geometry.width * .94)) if geometry else 660
+        height = min(800, int(geometry.height * .94)) if geometry else 800
         window = Gtk.Window(application=self.get_application(), transient_for=self, destroy_with_parent=True,
-                            modal=False, resizable=False, title="OpenAI Usage · Settings",
-                            default_width=540, default_height=max(1, height))
-        header = Gtk.HeaderBar(show_title_buttons=False)
+                            modal=False, resizable=True, title="OpenAI Usage · Settings",
+                            default_width=width, default_height=height)
+        window.set_size_request(min(width, 480), min(height, 320))
+        window.connect("map", self.sync_dialog_pin)
+        header = Gtk.HeaderBar(show_title_buttons=True)
         done = Gtk.Button(label="Done")
         done.connect("clicked", self.hide_settings)
         header.pack_end(done)
@@ -358,6 +464,7 @@ class SettingsUiMixin:
         def on_close(dialog):
             if self.settings_window is dialog:
                 self.settings_window = self.settings_status_label = None
+                self.sync_field_list = None
                 self.save_async()
             return False
 

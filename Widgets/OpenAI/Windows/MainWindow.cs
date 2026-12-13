@@ -52,7 +52,6 @@ public sealed partial class MainWindow : Window
             Diagnostics.Record("settings.failed", error.Message);
         }
         settings = editableSettings.Settings;
-        detailsOpen = !settings.CompactMode;
         settingsError = editableSettings.RecoveryMessage;
         settingsWriter = new SettingsSaveQueue(storage.SaveSettings);
         settingsWriter.Saved += error => DispatcherQueue.TryEnqueue(() =>
@@ -78,35 +77,47 @@ public sealed partial class MainWindow : Window
         ApplySystemTheme();
         if(WidgetAcrylicBackdrop.IsSupported)SystemBackdrop=new WidgetAcrylicBackdrop(root.RequestedTheme);
         systemSettings.ColorValuesChanged+=ThemeChanged;
-        BuildWidgetStrip();
         BuildWidgetMenu();
         ApplyTopmost();
 
         BuildResponsiveLayout();
-        SetDetailsOpen(detailsOpen);
+        ApplySize();
         root.Children.Add(WarmAccent(.24, .72, .32, 28, 248, 112, 42));
         root.Children.Add(WarmAccent(.68, .25, .28, 23, 233, 65, 68));
         root.Children.Add(widgetBody);
+        BuildModelCostsTab();
         root.KeyDown += (_, args) =>
         {
-            if (args.Key != global::Windows.System.VirtualKey.Escape || widgetMenu.IsOpen || !detailsOpen) return;
+            if (args.Key != global::Windows.System.VirtualKey.Escape || widgetMenu.IsOpen) return;
+            if (reordering)
+            {
+                args.Handled = true;
+                SetReordering(false);
+                return;
+            }
+            if (IsCompact) return;
             args.Handled = true;
-            SetDetailsOpen(false);
+            SetCompactMode(true);
             menuButton.Focus(FocusState.Programmatic);
         };
         Content=root;
+        var startupBounds = ResolveSavedPlacement();
+        if (startupBounds is { } savedBounds) RestoreWindowBounds(savedBounds);
         root.SizeChanged += (_, _) => QueueLayout();
         strip.SizeChanged += (_, _) => QueueLayout();
         clock.Tick+=(_,_)=>Tick(); refresh.Tick+=async(_,_)=>await RefreshAsync();
-        root.Loaded+=async(_,_)=>
+        root.Loaded += OnWidgetLoaded;
+        AppWindow.Closing+=AskToClose;
+        Closed+=(_,_)=>{closed=true;desktopAppBar?.Dispose();CloseSettings();modelCostsWindow?.Close();activeDialog?.Close();tray?.Dispose();clock.Stop();refresh.Stop();lifetime.Cancel();systemSettings.ColorValuesChanged-=ThemeChanged;};
+
+        void OnWidgetLoaded(object sender, RoutedEventArgs args)
         {
+            root.Loaded -= OnWidgetLoaded;
             root.XamlRoot.Changed += (_, _) => QueueLayout();
-            RestoreWindowPlacement();
-            double dpi = root.XamlRoot.RasterizationScale;
-            int workWidth = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea.Width;
-            if (settings.WindowPlacement is null)
-                AppWindow.ResizeClient(new(Math.Min(workWidth - 16, (int)(1240 * dpi)), AppWindow.ClientSize.Height));
-            ApplySize();
+            // Activation may reposition the HWND after a move to a different DPI.
+            if (startupBounds is { } bounds) RestoreWindowBounds(bounds);
+            fitHeight = autoSizing = startupBounds is null;
+            FitWindow();
             try { ApplyOpacity(settings.WindowOpacityPercent); }
             catch (Win32Exception error) { Diagnostics.Record("window.opacity.failed", error.Message); }
             try { tray=new TrayIcon(Path.Combine(AppContext.BaseDirectory,"Branding","app-icon.ico"),ShowWindow,
@@ -115,30 +126,37 @@ public sealed partial class MainWindow : Window
                 Diagnostics.Record("tray.ready","Native notification icon registered."); }
             catch(Exception error) { Diagnostics.Record("tray.unavailable",error.Message); }
             ApplyTaskbarVisibility();
+
+            if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, StartTracking))
+                StartTracking();
+        }
+
+        async void StartTracking()
+        {
+            if (closed || exitPending) return;
+            if (startupBounds is null) SaveWindowPlacement();
+            else observedPlacement = ReadWindowPlacement();
             RestorePreferredDock();
             trackingPlacement = true;
-            AppWindow.Changed += (_, args) =>
+            AppWindow.Changed += (_, change) =>
             {
-                if ((args.DidPositionChange || args.DidSizeChange) && trackingPlacement && !IsDocked && AppWindow.IsVisible)
+                if ((change.DidPositionChange || change.DidSizeChange) && trackingPlacement && !closed && !exitPending)
                     SaveWindowPlacement();
             };
             clock.Start(); refresh.Start(); await RefreshAsync();
-            QueueLayout();
-        };
-        AppWindow.Closing+=AskToClose;
-        Closed+=(_,_)=>{closed=true;desktopAppBar?.Dispose();CloseSettings();activeDialog?.Close();tray?.Dispose();clock.Stop();refresh.Stop();resetClock.StopAnimation();StopSignalTransition();lifetime.Cancel();systemSettings.ColorValuesChanged-=ThemeChanged;};
+        }
     }
 
     private void Tick()
     {
         UpdateMenuStatus();
         var now = DateTimeOffset.UtcNow;
-        long? seconds = state.ResetsAt is { } reset ? Math.Max(0, reset - now.ToUnixTimeSeconds()) : null;
-        UpdateResetClock(seconds);
-        UpdateDetails(now.ToUnixTimeSeconds());
-        UpdateVoucherExpiry(now.ToUnixTimeSeconds());
-        MaybeFlicker();
-        if (seconds == 0 && !busy && state.Connected && now - lastResetRefresh > TimeSpan.FromMinutes(1))
+        long timestamp = now.ToUnixTimeSeconds();
+        UpdateDetails(timestamp);
+        UpdateVoucherExpiry(timestamp);
+        bool resetDue = state.ResetsAt <= timestamp || state.FiveHourAllowance?.ResetsAt <= timestamp ||
+            state.WeeklyAllowance?.ResetsAt <= timestamp;
+        if (resetDue && !busy && state.Connected && now - lastResetRefresh > TimeSpan.FromMinutes(1))
         {
             lastResetRefresh = now;
             _ = RefreshAsync();
@@ -193,7 +211,7 @@ public sealed partial class MainWindow : Window
             presenter.Restore();
         AppWindow.Show();
         if (restoring && root.IsLoaded && !exitPending) RestorePreferredDock();
-        var target = activeDialog ?? this;
+        var target = activeDialog ?? settingsWindow ?? this;
         target.Activate();
         SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(target));
     }
@@ -206,9 +224,11 @@ public sealed partial class MainWindow : Window
         exitPending = true;
         root.IsHitTestVisible = false;
         CloseSettings();
+        modelCostsWindow?.Close();
         activeDialog?.Close();
         try
         {
+            if (trackingPlacement) SaveWindowPlacement();
             await settingsWriter.FlushAsync();
             allowClose = true;
             Close();
@@ -263,6 +283,8 @@ public sealed partial class MainWindow : Window
             else if (choice == ContentDialogResult.Primary && tray?.IsAvailable == true)
             {
                 CloseSettings();
+                SaveWindowPlacement();
+                modelCostsWindow?.Close();
                 AppWindow.Hide();
                 LeaveDock();
             }

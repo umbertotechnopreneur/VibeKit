@@ -3,15 +3,20 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1024,65534)][int]$ChatPort,
     [Parameter(Mandatory)][int]$ChatPid,
-    [Parameter(Mandatory)][ValidateSet('cpu','cuda')][string]$Backend
+    [Parameter(Mandatory)][ValidateSet('cpu','cuda')][string]$Backend,
+    [ValidateSet('flux','ideogram')][string]$Model = 'flux'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$Model = $Model.ToLowerInvariant()
+$Backend = $Backend.ToLowerInvariant()
 Import-Module (Join-Path $PSScriptRoot 'Creative.psm1') -Force
 $root = Split-Path -Parent $PSScriptRoot
 $chat = Get-CreativeChatProcess -Root $root -ChatPid $ChatPid -ChatPort $ChatPort
-$paths = Get-CreativePaths -Root $root -Backend $Backend
+$paths = Get-CreativePaths -Root $root -Backend $Backend -Model $Model
+$modelName = Get-CreativeModelName -Model $Model
+$referenceLimit = if ($Backend -eq 'cpu') { 512 } else { 1024 }
 $port = $ChatPort + 1
 $origin = "http://127.0.0.1:$ChatPort"
 $temp = Join-Path $root 'temp'
@@ -77,11 +82,21 @@ function Read-ImageRequest($Request) {
     if ($width -lt 1 -or $height -lt 1 -or $width -gt 1024 -or $height -gt 1024) {
         throw 'The reference must fit within 1024 x 1024 pixels.'
     }
-    # FLUX patches operate on a 16-pixel grid. Retain the source aspect ratio.
-    $scale = [Math]::Min(1.0, (1024.0 / [Math]::Max($width, $height)))
-    if ($Backend -eq 'cpu') { $scale = [Math]::Min($scale, (512.0 / [Math]::Max($width, $height))) }
-    $spec.Width = [int][Math]::Max(64.0, (16 * [Math]::Round($width * $scale / 16)))
-    $spec.Height = [int][Math]::Max(64.0, (16 * [Math]::Round($height * $scale / 16)))
+    if ($Model -eq 'ideogram') {
+        # The browser pads references to the latent patch grid and crops the
+        # result back. Changing dimensions here would misalign that crop.
+        if ([Math]::Min($width, $height) -lt 256 -or [Math]::Max($width, $height) -gt $referenceLimit -or
+            $width % 32 -ne 0 -or $height % 32 -ne 0) {
+            throw "Ideogram references need sides divisible by 32, from 256 to $referenceLimit pixels."
+        }
+        $spec.Width = $width
+        $spec.Height = $height
+    }
+    else {
+        $scale = [Math]::Min(1.0, ($referenceLimit / [Math]::Max($width, $height)))
+        $spec.Width = [int][Math]::Max(64.0, (16 * [Math]::Round($width * $scale / 16)))
+        $spec.Height = [int][Math]::Max(64.0, (16 * [Math]::Round($height * $scale / 16)))
+    }
     $spec.Reference = $png
     return $spec
 }
@@ -111,7 +126,7 @@ function Remove-WorkFiles([string]$Directory) {
 
 # The two pipes can report out of order. Only send fixed labels and measured
 # sampling counts to the browser, never paths, user content or raw log lines.
-$stages = @('Starting FLUX', 'Loading models', 'Encoding reference', 'Encoding prompt',
+$stages = @("Starting $modelName", 'Loading models', 'Encoding reference', 'Encoding prompt',
             'Preparing sampler', 'Sampling', 'Decoding image', 'Saving PNG')
 
 function Set-ImageProgress($Item, [string]$Line) {
@@ -181,9 +196,16 @@ function Start-ImageJob($Spec) {
         [IO.File]::WriteAllText((Join-Path $directory 'prompt.txt'), $Spec.Prompt, $utf8)
         $threads = [Math]::Min(8, [Math]::Max(1, [int]([Environment]::ProcessorCount / 2)))
         $arguments = @('--diffusion-model',$paths.Diffusion,'--vae',$paths.Vae,'--llm',$paths.Encoder,
-            '--prompt-file','prompt.txt','--disable-image-metadata','--cfg-scale','1.0','--steps','4',
-            '--sampling-method','euler','-W',$Spec.Width,'-H',$Spec.Height,'-s','-1','-t',$threads,'-o','output.png')
-        if ($Backend -eq 'cuda') { $arguments += @('--offload-to-cpu','--max-vram','6') }
+            '--prompt-file','prompt.txt','--disable-image-metadata','--cfg-scale','1.0',
+            '-W',$Spec.Width,'-H',$Spec.Height,'-s','-1','-t',$threads,'-o','output.png')
+        if ($Model -eq 'ideogram') {
+            $arguments += @('--steps','12')
+            if ($Backend -eq 'cuda') { $arguments += '--offload-to-cpu' }
+        }
+        else {
+            $arguments += @('--steps','4','--sampling-method','euler')
+            if ($Backend -eq 'cuda') { $arguments += @('--offload-to-cpu','--max-vram','6') }
+        }
         if ($Spec.Reference) {
             [IO.File]::WriteAllBytes((Join-Path $directory 'reference.png'), $Spec.Reference)
             $arguments += @('-r','reference.png')
@@ -272,7 +294,9 @@ function Invoke-ImageRequest($Context) {
     $path = $request.RawUrl
     if ($method -ceq 'OPTIONS') { return Send-Reply $response 204 $null }
     if ($method -ceq 'GET' -and $path -ceq '/status') {
-        return Send-Reply $response 200 @{ ready = $true; model = 'FLUX.2 Klein 4B'; backend = $Backend; busy = ($null -ne $active) }
+        return Send-Reply $response 200 @{
+            ready = $true; model = $modelName; model_id = $Model; backend = $Backend; busy = ($null -ne $active)
+        }
     }
     if ($method -ceq 'POST' -and $path -ceq '/images') {
         if ($null -ne $active) { return Send-Reply $response 409 @{ error = 'An image is already being created.' } }
@@ -306,7 +330,7 @@ try {
     $listener.Start()
     if ((Get-CreativeStatus -Root $root).Running) { throw 'An image service is already running in this kit.' }
     $session = @{ pid = $PID; birth = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks
-                  stop = $stopName; port = $port; backend = $Backend }
+                  stop = $stopName; port = $port; backend = $Backend; model = $Model }
     [IO.File]::WriteAllText($sessionFile, ($session | ConvertTo-Json -Compress), $utf8)
     $registered = $true
     $next = $listener.GetContextAsync()

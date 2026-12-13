@@ -469,7 +469,7 @@
 	}
 	function create() {
 		if (!request.trim()) return;
-		return run(current ? 'Editing with FLUX' : 'Creating with FLUX', async (signal) => {
+		return run(current ? 'Editing image' : 'Creating image', async (signal) => {
 			const result = await generate(request.trim(), current ?? undefined, signal, region);
 			signal.throwIfAborted();
 			comparing = false;
@@ -748,7 +748,7 @@
 						>{comparing
 							? 'Original'
 							: creative
-								? 'FLUX.2 Klein'
+								? 'Creative model'
 								: displayed
 									? mode === 'layers'
 										? 'Layer preview'

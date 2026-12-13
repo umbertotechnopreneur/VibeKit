@@ -118,7 +118,7 @@ export async function repair(
 function endpoint() {
 	const port = Number(location.port);
 	if (location.hostname !== '127.0.0.1' || !port || port > 65534)
-		throw new Error('Open the local chat from LLM.cmd to use FLUX.');
+		throw new Error('Open the local chat from LLM.cmd to use the creative model.');
 	return 'http://127.0.0.1:' + (port + 1);
 }
 
@@ -140,7 +140,7 @@ async function call(path: string, signal: AbortSignal, body?: object) {
 		});
 	} catch {
 		signal.throwIfAborted();
-		throw new Error('FLUX is offline. Start the image engine in LLM.cmd under Setup.');
+		throw new Error('The creative model is offline. Enable it in LLM.cmd under Setup.');
 	}
 	const result = await response.json();
 	if (!response.ok || result.error)
@@ -158,20 +158,30 @@ export async function creativeAvailable(signal: AbortSignal) {
 	}
 }
 
-// A padded crop gives FLUX context. Only pixels inside the chosen rectangle
+// A padded crop gives the model context. Only pixels inside the chosen rectangle
 // are composited back, at the source resolution and with the original alpha.
-function reference(source: HTMLCanvasElement, box: Rect | null) {
+function reference(source: HTMLCanvasElement, box: Rect | null, ideogram: boolean, limit: number) {
 	const area = box ?? { x: 0, y: 0, width: source.width, height: source.height };
 	const pad = Math.max(64, Math.round(Math.max(area.width, area.height) * 0.35));
 	const x = Math.max(0, area.x - pad),
 		y = Math.max(0, area.y - pad);
 	const w = Math.min(source.width, area.x + area.width + pad) - x;
 	const h = Math.min(source.height, area.y + area.height + pad) - y;
-	const ratio = Math.min(1, 1024 / Math.max(w, h));
-	const ctx = surface(Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)));
+	const minSide = ideogram ? 256 : 1;
+	const ratio = Math.min(Math.max(1, minSide / Math.min(w, h)), limit / Math.max(w, h));
+	const width = Math.max(1, Math.round(w * ratio));
+	const height = Math.max(1, Math.round(h * ratio));
+	const alignment = ideogram ? 32 : 1;
+	const ctx = surface(
+		Math.max(minSide, Math.ceil(width / alignment) * alignment),
+		Math.max(minSide, Math.ceil(height / alignment) * alignment)
+	);
+	const offsetX = Math.floor((ctx.canvas.width - width) / 2);
+	const offsetY = Math.floor((ctx.canvas.height - height) / 2);
 	ctx.fillStyle = '#fff';
 	ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-	ctx.drawImage(source, x, y, w, h, 0, 0, ctx.canvas.width, ctx.canvas.height);
+	ctx.drawImage(source, x, y, w, h, offsetX, offsetY, width, height);
+	const frame = { width: ctx.canvas.width, height: ctx.canvas.height };
 	return {
 		image: ctx.canvas.toDataURL('image/png'),
 		composite(generated: HTMLCanvasElement) {
@@ -182,7 +192,19 @@ function reference(source: HTMLCanvasElement, box: Rect | null) {
 			result.clip();
 			result.globalCompositeOperation = 'source-atop';
 			result.imageSmoothingQuality = 'high';
-			result.drawImage(generated, x, y, w, h);
+			const scaleX = generated.width / frame.width;
+			const scaleY = generated.height / frame.height;
+			result.drawImage(
+				generated,
+				offsetX * scaleX,
+				offsetY * scaleY,
+				width * scaleX,
+				height * scaleY,
+				x,
+				y,
+				w,
+				h
+			);
 			return result.canvas;
 		}
 	};
@@ -195,15 +217,20 @@ export async function generate(
 	box: Rect | null = null
 ) {
 	if (prompt.length > 2000) throw new Error('Shorten the description to 2,000 characters.');
-	report(signal, 'Connecting to FLUX', 'Loopback');
+	report(signal, 'Connecting to the creative model', 'Loopback');
 	const status = await call('/status', signal);
 	if (!status.ready || status.busy) throw new Error('The image engine is busy or still loading.');
+	const ideogram = status.model_id === 'ideogram';
+	const backend = status.backend === 'cpu' ? 'CPU' : 'CUDA';
+	const model = typeof status.model === 'string' ? status.model : 'Creative model';
+	const detail = model + ' · ' + backend;
 	report(
 		signal,
 		source ? 'Preparing reference' : 'Preparing generation',
-		status.backend.toUpperCase()
+		detail
 	);
-	const ref = source ? reference(source, box) : undefined;
+	const limit = ideogram && backend === 'CPU' ? 512 : 1024;
+	const ref = source ? reference(source, box, ideogram, limit) : undefined;
 	const body = { prompt, reference: ref?.image };
 	// Finish obtaining the job ID even during a cancellation so it can be released.
 	signal.throwIfAborted();
@@ -225,7 +252,7 @@ export async function generate(
 				report(
 					signal,
 					'Sampling',
-					'FLUX.2 Klein · ' + status.backend.toUpperCase(),
+					detail,
 					samplingSteps,
 					samplingSteps
 				);
@@ -246,7 +273,7 @@ export async function generate(
 			report(
 				signal,
 				job.stage || 'Running image model',
-				'FLUX.2 Klein · ' + status.backend.toUpperCase(),
+				detail,
 				job.done,
 				job.total
 			);

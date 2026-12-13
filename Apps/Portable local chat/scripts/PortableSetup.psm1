@@ -171,6 +171,7 @@ function New-PortableChatKit {
             cache_type = 'f16'
             runtime_backend = 'cpu'
             creative_enabled = $false
+            creative_model = 'flux'
             selected_model = ''
             selected_projector = ''
             documents_folder = ''

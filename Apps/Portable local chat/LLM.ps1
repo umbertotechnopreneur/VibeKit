@@ -21,7 +21,7 @@ status never send inference requests. All engine data stays under the portable r
 param(
     [ValidateSet('Menu', 'Start', 'Stop', 'Restart', 'Select', 'Download', 'Settings', 'Api', 'Logs', 'Chat', 'Folder', 'Hardware', 'Documents', 'Setup', 'Status', 'Help')]
     [string]$Action = 'Menu',
-    [ValidateSet('Menu','Status','Cpu','Cuda','Vision','Repair','Flux','Enable','Disable','Export','Ocr')]
+    [ValidateSet('Menu','Status','Cpu','Cuda','Vision','Repair','Flux','Ideogram','Enable','Disable','Export','Ocr')]
     [string]$Component = 'Menu',
     [string]$Destination,
     [string]$Root,
@@ -40,6 +40,7 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $PSScriptRoot }
 Import-Module (Join-Path $PSScriptRoot 'scripts\PortableLLM.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'scripts\ModelGuidance.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'scripts\Creative.psm1') -Force
 if ([string]::IsNullOrWhiteSpace($MenuModulePath)) {
     $MenuModulePath = Join-Path $PSScriptRoot 'scripts\modules\MenuManager\MenuManager.psm1'
 }
@@ -69,7 +70,7 @@ function Show-LLMHelp {
         Write-Host ('  -Action {0,-10} {1}' -f $command.Action, $command.Desc)
     }
     Write-Host '  -Action Status     Show process state; no HTTP probe or inference'
-    Write-Host '  -Action Setup [-Component Status|Cpu|Cuda|Vision|Ocr|Repair|Flux|Enable|Disable|Export]'
+    Write-Host '  -Action Setup [-Component Status|Cpu|Cuda|Vision|Ocr|Repair|Flux|Ideogram|Enable|Disable|Export]'
     Write-Host '  -Action Setup -Component Export -Destination "D:\Portable Chat"'
     Write-Host '  -ModelPath <GGUF>  Relative to the portable root; external absolute paths stay external'
     Write-Host '  -Action Settings [-Backend cpu|cuda] [-Port N] [-ContextSize N] [-ModelAlias NAME] [-GpuLayers auto|all|N] [-CacheType f16|q8_0|q4_0]'
@@ -314,7 +315,10 @@ while ($true) {
     if ($settings.selected_model) { $selected = [IO.Path]::GetFileName([string]$settings.selected_model) }
     Write-Host ('  Next model    ' + $selected) -ForegroundColor White
     if ($settings.selected_projector) { Write-Host ('  Next vision   ' + [IO.Path]::GetFileName([string]$settings.selected_projector)) -ForegroundColor White }
-    if ($settings.creative_enabled) { Write-Host ('  Next FLUX     Local image editing on port ' + ([int]$settings.port + 1)) -ForegroundColor Green }
+    if ($settings.creative_enabled) {
+        $creative = Get-CreativeModelName -Model $settings.creative_model
+        Write-Host ('  Next image    {0} at port {1}' -f $creative, ([int]$settings.port + 1)) -ForegroundColor Green
+    }
     elseif (-not $settings.selected_model) { Write-Host '  New PC? Choose 13 for runtimes, models and optional PNG tools.' -ForegroundColor Cyan }
     if ($settings.documents_folder) { Write-Host ('  Documents     ' + $settings.documents_folder) -ForegroundColor Yellow }
     Write-Host ('  {0}  |  Port {1}  |  Context {2}  |  Cache {3}' -f $settings.runtime_backend.ToUpperInvariant(), $settings.port, $settings.context_size, $settings.cache_type) -ForegroundColor DarkGray

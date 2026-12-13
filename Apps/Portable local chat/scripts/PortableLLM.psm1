@@ -53,8 +53,14 @@ function Get-LLMSettings {
         $settings | Add-Member -NotePropertyName creative_enabled -NotePropertyValue $false
     }
     if ($settings.creative_enabled -isnot [bool]) { throw 'Use true or false for creative_enabled.' }
+    if ($null -eq $settings.PSObject.Properties['creative_model']) {
+        $settings | Add-Member -NotePropertyName creative_model -NotePropertyValue 'flux'
+    }
+    if ($settings.creative_model -isnot [string] -or $settings.creative_model -notin @('flux', 'ideogram')) {
+        throw 'Use flux or ideogram for creative_model.'
+    }
     if ($settings.creative_enabled -and [int]$settings.port -eq 65535) {
-        throw 'FLUX needs the next port. Choose a chat port between 1024 and 65534.'
+        throw 'The creative model needs the next port. Choose a chat port between 1024 and 65534.'
     }
     return $settings
 }
@@ -318,10 +324,11 @@ function Start-LLMImageService {
     if (-not $Settings.creative_enabled) { return }
     try {
         Import-Module (Join-Path $PSScriptRoot 'Creative.psm1') -ErrorAction Stop
-        Start-CreativeServer -Root $Root -ChatPid $ChatPid -ChatPort $Settings.port -Backend $Settings.runtime_backend
+        Start-CreativeServer -Root $Root -ChatPid $ChatPid -ChatPort $Settings.port `
+            -Backend $Settings.runtime_backend -Model $Settings.creative_model
     }
     catch {
-        Write-Warning "Chat started without FLUX. $($_.Exception.Message) See LLM.cmd -Action Setup."
+        Write-Warning "Chat started without the creative model. $($_.Exception.Message) See LLM.cmd -Action Setup."
     }
 }
 

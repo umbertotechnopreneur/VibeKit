@@ -52,6 +52,17 @@ function Show-ChatSetupHardware {
     catch { Write-Host '  Free storage     Unavailable' }
 }
 
+function Get-SetupCreativeBackends {
+    param([string]$Root, [string]$Model)
+    foreach ($backend in @('cpu','cuda')) {
+        try {
+            $null = Get-CreativePaths -Root $Root -Backend $backend -Model $Model
+            $backend.ToUpperInvariant()
+        }
+        catch { continue }
+    }
+}
+
 function Show-ChatSetupStatus {
     param([string]$Root, [switch]$Hardware)
 
@@ -60,15 +71,13 @@ function Show-ChatSetupStatus {
     $server = @('llama-server.exe','llama-server-impl.dll','llama.dll','ggml.dll','ggml-cpu-x64.dll')
     $cuda = $server + @('ggml-cuda.dll','cublas64_12.dll','cublasLt64_12.dll','cudart64_12.dll')
     $repair = @('ort.js','ort-wasm-simd-threaded.wasm','lama.onnx')
-    $flux = foreach ($backend in @('cpu','cuda')) {
-        try {
-            $null = Get-CreativePaths -Root $Root -Backend $backend
-            $backend.ToUpperInvariant()
-        }
-        catch { continue }
-    }
-    $next = if ($settings.creative_enabled) { 'Enabled' } else { 'Disabled' }
-    $live = if ($worker.Running) { "Running on $($worker.Backend) at 127.0.0.1:$($worker.Port)" } else { 'Stopped' }
+    $flux = @(Get-SetupCreativeBackends $Root 'flux')
+    $ideogram = @(Get-SetupCreativeBackends $Root 'ideogram')
+    $name = Get-CreativeModelName -Model $settings.creative_model
+    $next = if ($settings.creative_enabled) { $name } else { "Disabled ($name selected)" }
+    $live = if ($worker.Running) {
+        "$(Get-CreativeModelName -Model $worker.Model) on $($worker.Backend) at 127.0.0.1:$($worker.Port)"
+    } else { 'Stopped' }
     $rows = [ordered]@{
         'Web editor' = Get-SetupFileState $Root @('artifacts\web-ui\index.html')
         'CPU runtime' = Get-SetupFileState (Join-Path $Root 'runtime\cpu') $server
@@ -79,8 +88,9 @@ function Show-ChatSetupStatus {
         'LaMa repair' = Get-SetupFileState (Join-Path $Root 'artifacts\web-ui\repair') $repair
         'PP-OCRv5 Latin' = Get-SetupFileState (Join-Path $Root 'artifacts\web-ui\ocr') @('det.onnx','rec.onnx','dict.json','ort.js','ort-wasm-simd-threaded.wasm')
         'FLUX files' = if ($flux) { $flux -join ', ' } else { 'Missing or incomplete' }
-        'FLUX next start' = $next
-        'FLUX service' = $live
+        'Ideogram files' = if ($ideogram) { $ideogram -join ', ' } else { 'Missing or incomplete' }
+        'Creative model' = $next
+        'Image service' = $live
     }
 
     Write-Host ''
@@ -91,8 +101,9 @@ function Show-ChatSetupStatus {
     foreach ($row in $rows.GetEnumerator()) {
         Write-Host ('  {0,-17}{1}' -f $row.Key, $row.Value)
     }
-    if ($settings.creative_enabled -and $settings.runtime_backend -notin @($flux)) {
-        Write-Host '  Install FLUX for the selected chat backend or disable it before starting.' -ForegroundColor Yellow
+    $available = if ($settings.creative_model -eq 'ideogram') { $ideogram } else { $flux }
+    if ($settings.creative_enabled -and $settings.runtime_backend -notin $available) {
+        Write-Host "  $name is missing files for $($settings.runtime_backend)." -ForegroundColor Yellow
     }
     Write-Host ''
 }
@@ -109,16 +120,18 @@ function Invoke-SetupInstaller {
 }
 
 function Set-ChatImageService {
-    param([string]$Root, [bool]$Enabled)
+    param([string]$Root, [bool]$Enabled, [ValidateSet('flux','ideogram')][string]$Model)
 
     $settings = Get-LLMSettings -Root $Root
+    if (-not $Model) { $Model = $settings.creative_model }
     if ($Enabled) {
-        if ([int]$settings.port -gt 65534) { throw 'FLUX uses the next port. Set the chat port between 1024 and 65534.' }
-        $null = Get-CreativePaths -Root $Root -Backend $settings.runtime_backend
+        if ([int]$settings.port -gt 65534) { throw 'The creative model uses the next port. Set the chat port between 1024 and 65534.' }
+        $null = Get-CreativePaths -Root $Root -Backend $settings.runtime_backend -Model $Model
     }
     try {
-        if ($settings.creative_enabled -ne $Enabled) {
+        if ($settings.creative_enabled -ne $Enabled -or $settings.creative_model -ne $Model) {
             $settings.creative_enabled = $Enabled
+            $settings.creative_model = $Model
             Save-LLMSettings -Root $Root -Settings $settings
         }
     }
@@ -127,18 +140,54 @@ function Set-ChatImageService {
         if (-not $Enabled) { Stop-CreativeServer -Root $Root }
     }
     if ($Enabled) {
-        Write-Host "FLUX will start with the next chat session on 127.0.0.1:$([int]$settings.port + 1)." -ForegroundColor Green
+        $name = Get-CreativeModelName -Model $Model
+        Write-Host "$name will start with the next chat session on 127.0.0.1:$([int]$settings.port + 1)." -ForegroundColor Green
         Write-Host 'Restart chat when you are ready to apply the change.'
     }
     else {
-        Write-Host 'FLUX is disabled. Chat and the downloaded files are unchanged.' -ForegroundColor Green
+        Write-Host 'Image service disabled.' -ForegroundColor Green
     }
+}
+
+function Select-ChatImageModel {
+    param([string]$Root, [ValidateSet('flux','ideogram')][string]$Model)
+    $settings = Get-LLMSettings -Root $Root
+    $name = Get-CreativeModelName -Model $Model
+    if ($settings.creative_enabled -and $settings.creative_model -eq $Model) {
+        Write-Host "$name is selected." -ForegroundColor Green
+        return
+    }
+    if ((Read-Host "Type YES to use $name on the next chat start [keep current selection]") -ceq 'YES') {
+        Set-ChatImageService -Root $Root -Enabled $true -Model $Model
+    }
+}
+
+function Show-IdeogramSetup {
+    param([string]$Root)
+    $backend = (Get-LLMSettings -Root $Root).runtime_backend
+    $paths = Get-CreativePaths -Root $Root -Backend $backend -Model ideogram -AllowMissing
+    Write-Host "Ideogram 4.6 Dev ($backend)" -ForegroundColor Cyan
+    $missing = $false
+    foreach ($component in $paths.PSObject.Properties) {
+        $state = if ([IO.File]::Exists($component.Value)) { 'Present' } else { $missing = $true; 'Missing' }
+        Write-Host ('  {0,-10} {1,-8} {2}' -f $component.Name, $state, $component.Value)
+    }
+    if ($missing) {
+        Write-Host '  Use a Windows x64 stable-diffusion.cpp release with Ideogram 4.6 support (2026-12-10 or newer).'
+        Write-Host '  Runtime     https://github.com/leejet/stable-diffusion.cpp/releases'
+        Write-Host '  Model       https://huggingface.co/ideogram-ai/Ideogram-4.6-dev'
+        Write-Host '  GGUF        https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF'
+        Write-Host '  Encoder     https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF'
+        Write-Host '  See the Ideogram section in README.md for file placement and the VAE.'
+        return
+    }
+    Select-ChatImageModel -Root $Root -Model ideogram
 }
 
 function Show-ChatSetupMenu {
     param([string]$Root)
 
-    $actions = @('Cpu','Cuda','Vision','Repair','Flux','Enable','Disable','Export','Ocr')
+    $actions = @('Cpu','Cuda','Vision','Repair','Flux','Enable','Disable','Export','Ocr','Ideogram')
     $first = $true
     while ($true) {
         Show-ChatSetupStatus -Root $Root -Hardware:$first
@@ -150,18 +199,19 @@ function Show-ChatSetupMenu {
         Write-Host ''
         Write-Host '  Optional image tools' -ForegroundColor Cyan
         Write-Host '  4  LaMa repair       Fill a selected area using nearby pixels'
-        Write-Host '  5  FLUX.2 Klein      Install for the selected chat backend'
-        Write-Host '  6  Enable FLUX       Start with the next chat session'
-        Write-Host '  7  Disable FLUX      Stop the image service and keep its files'
+        Write-Host '  5  FLUX.2 Klein      Install or select the local model'
+        Write-Host '  6  Enable images     Start the selected model with the next chat session'
+        Write-Host '  7  Disable images    Stop the image service'
         Write-Host ''
         Write-Host '  8  Export a clean kit to a new folder'
         Write-Host '  9  PP-OCRv5 Latin    Read printed text locally, including Italian and Vietnamese'
+        Write-Host ' 10  Ideogram 4.6 Dev  Show required files or select the local model'
         Write-Host '  H  Hardware and model guidance     0  Back'
         $choice = Read-Host 'Choose a component [0]'
         if ([string]::IsNullOrWhiteSpace($choice) -or $choice -eq '0') { return }
         try {
             if ($choice -eq 'H') { Show-LLMHardwareGuidance -Root $Root }
-            elseif ($choice -match '^[1-9]$') {
+            elseif ($choice -match '^(?:[1-9]|10)$') {
                 $action = $actions[[int]$choice - 1]
                 $folder = ''
                 if ($action -eq 'Export') {
@@ -170,7 +220,7 @@ function Show-ChatSetupMenu {
                 }
                 Invoke-ChatSetup -Root $Root -Component $action -Destination $folder
             }
-            else { Write-Host 'Choose a number from 0 to 9 or H.' -ForegroundColor Yellow; continue }
+            else { Write-Host 'Choose a number from 0 to 10 or H.' -ForegroundColor Yellow; continue }
         }
         catch { Write-Host $_.Exception.Message -ForegroundColor Red }
         $null = Read-Host 'Press Enter to return to setup'
@@ -181,7 +231,7 @@ function Invoke-ChatSetup {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Root,
-        [ValidateSet('Menu','Status','Cpu','Cuda','Vision','Repair','Flux','Enable','Disable','Export','Ocr')]
+        [ValidateSet('Menu','Status','Cpu','Cuda','Vision','Repair','Flux','Ideogram','Enable','Disable','Export','Ocr')]
         [string]$Component = 'Menu',
         [string]$Destination = ''
     )
@@ -207,7 +257,7 @@ function Invoke-ChatSetup {
             Write-Host 'For PNG artwork, choose 4 for Qwen3-VL 8B Instruct.' -ForegroundColor Cyan
             Write-Host 'The defaults pair a Q4_K_M model with a Q8_0 projector (about 5.8 GB).'
             Write-Host 'For less memory, choose 5 for Gemma 3 4B or 6 for Qwen2.5-VL 3B Instruct.'
-            Write-Host 'Attach an image in chat and describe the change. OCR reads text and FLUX handles visual changes.'
+            Write-Host 'Attach an image in chat and describe the change. OCR reads text and the creative model handles visual changes.'
             Write-Host 'After downloading, run LLM.cmd -Action Select and choose both files.'
             Invoke-LLMDownloader -Root $Root
         }
@@ -227,12 +277,9 @@ function Invoke-ChatSetup {
                 try { $null = Get-CreativePaths -Root $Root -Backend $backend }
                 catch { Write-Host "FLUX for $backend is unavailable. Settings unchanged." -ForegroundColor Yellow; return }
             }
-            if (-not (Get-LLMSettings -Root $Root).creative_enabled) {
-                if ((Read-Host 'Type YES to enable FLUX on the next chat start [keep disabled]') -ceq 'YES') {
-                    Set-ChatImageService -Root $Root -Enabled $true
-                }
-            }
+            Select-ChatImageModel -Root $Root -Model flux
         }
+        'Ideogram' { Show-IdeogramSetup -Root $Root }
         'Enable' { Set-ChatImageService -Root $Root -Enabled $true }
         'Disable' { Set-ChatImageService -Root $Root -Enabled $false }
         'Export' {

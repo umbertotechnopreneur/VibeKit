@@ -45,7 +45,7 @@ flowchart TB
     end
     subgraph Loopback["Local services · model weights stay on this PC"]
         Model["Selected llama.cpp model · plan, select and review"]
-        Flux["Optional FLUX service · creative edits"]
+        Creative["Optional image service · FLUX or Ideogram"]
     end
     Chat -->|Message and images| Host
     Host -->|Prompt, previews or paired close-ups| Model
@@ -56,8 +56,8 @@ flowchart TB
     Paint -->|Paper tile and stroke mask| LaMa
     LaMa -->|Inferred paper| Paint
     Paint -->|Local pixels| Draft
-    Host -->|Visual request and reference| Flux
-    Flux -->|Redrawn region| Draft
+    Host -->|Visual request and reference| Creative
+    Creative -->|Redrawn region| Draft
     Draft -->|Candidate for review| Host
     Host -->|Question, answer or final PNG| Chat
 ```
@@ -82,7 +82,7 @@ flowchart TD
     I --> J[Return the PNG with a notice if unconfirmed]
 ```
 
-The app supplies each available function with a description and a parameter schema. The model can call `inspect_image` to zoom and `read_text` to get OCR lines. A read-only request has no editing tools. For each change the model can choose `replace_text`, `insert_table_row`, `remove_object` (LaMa) or `edit_image` (FLUX), depending on local components. If the local template lacks native function calling, the same model can submit the same function and arguments as JSON.
+The app supplies each available function with a description and a parameter schema. The model can call `inspect_image` to zoom and `read_text` to get OCR lines. A read-only request has no editing tools. For each change the model can choose `replace_text`, `insert_table_row`, `remove_object` (LaMa) or `edit_image` (the creative model selected in Setup), depending on local components. If the local template lacks native function calling, the same model can submit the same function and arguments as JSON.
 
 Text replacements share the same original OCR reading. The app combines replacements on the same line before drawing it. Visual changes run first and table insertions run last so the new rows do not shift the original text targets. The app keeps intermediate images private and flags inconclusive results under the final PNG.
 
@@ -106,11 +106,11 @@ The synthetic **Cartiera del Borgo** sample lives in `artifacts/samples/cartiera
 | Cambiami l’ora | The assistant asks for the time. Reply with **14:30**. |
 | Change the date to 25 MAY | The vision model locates the original text and OCR checks it. |
 | Add a row with Penne, PE101, 5, D08 to the table | The app locates the table and inserts a row when it can confirm the layout. |
-| Cambia lo sfondo in una spiaggia | The optional local FLUX engine redraws the image using the attachment as reference. |
+| Cambia lo sfondo in una spiaggia | The selected creative model redraws the image using the attachment as reference. |
 
 For exact text edits, give the new value. If the same text appears more than once, include the original value and enough context to identify it. The local reader uses PP-OCRv5 Latin. Recognition, fonts and background matching are estimates. Review the result at full size. Edits have no automatic highlights or watermarks.
 
-FLUX uses a reduced reference of up to 1,024 pixels per side on CUDA or 512 on CPU. It can change the entire image, including printed text. The local image service listens on the chat port plus one for the matching loopback origin. It starts with chat when enabled and loads weights during image requests. Text replacement works independently of FLUX.
+FLUX and Ideogram process references up to 1,024 pixels per side on CUDA or 512 on CPU. A creative edit can change text within its target region. The selected model starts with chat when enabled. It loads weights during image requests on the local service at the chat port plus one. Exact text replacement uses the separate document tools.
 
 The original file stays unchanged. The browser stores the attached image and the edited PNG in local chat history. Image limits are 100 MiB, 40 megapixels and 8,192 pixels per side. Metadata and color profiles may change. Keep personal data out of shared conversations and exported kits.
 
@@ -132,17 +132,31 @@ On the new PC run the commands you need from inside the new folder. Internet acc
 |---|---|---|
 | Inspect | `LLM.cmd -Action Setup -Component Status` | Lists local files and current hardware. Use menu 11 for model estimates. |
 | Install chat | `LLM.cmd -Action Setup -Component Cpu` | Default on an unknown Windows x64 machine. |
-| Use NVIDIA instead | `LLM.cmd -Action Setup -Component Cuda` then `LLM.cmd -Action Settings -Backend cuda` | Requires a compatible NVIDIA driver. Install FLUX after selecting the backend. |
+| Use NVIDIA instead | `LLM.cmd -Action Setup -Component Cuda` then `LLM.cmd -Action Settings -Backend cuda` | Requires a compatible NVIDIA driver. Select the backend before configuring a creative model. |
 | Download a model | `LLM.cmd -Action Setup -Component Vision` | Option 4 suggests Qwen3-VL 8B Q4_K_M with Q8_0 projector, around 5.8 GB. Options 5 and 6 offer smaller vision models. Menu 5 includes text-only alternatives. |
 | Select files | `LLM.cmd -Action Select` | Select the GGUF and the matching projector from the same release. |
 | Read printed text | `LLM.cmd -Action Setup -Component Ocr` | Choose 9 in Setup. Around 13 MB, plus ONNX Runtime Web if missing. Works independently of the vision model and Windows OCR. |
 | Restore textures | `LLM.cmd -Action Setup -Component Repair` | Optional, around 240 MB of downloads. |
-| Generate and redraw | `LLM.cmd -Action Setup -Component Flux` | Optional, up to 8 GB. Reuses a compatible verified Qwen3 4B encoder if present. |
-| Enable FLUX | `LLM.cmd -Action Setup -Component Enable` | Takes effect at the next server start. Disable stops the companion and keeps its files. |
-| Disable FLUX | `LLM.cmd -Action Setup -Component Disable` | Text replacement remains available. |
+| Select FLUX.2 Klein | `LLM.cmd -Action Setup -Component Flux` | Optional, up to 8 GB. Reuses a compatible verified Qwen3 4B encoder if present. |
+| Select Ideogram 4.6 Dev | `LLM.cmd -Action Setup -Component Ideogram` | Option 10 in Setup. Lists required local files and enables the model when they are present. |
+| Enable image service | `LLM.cmd -Action Setup -Component Enable` | Starts the selected creative model on the next chat start. |
+| Disable image service | `LLM.cmd -Action Setup -Component Disable` | Stops the creative worker. |
 | Start | `LLM.cmd -Action Start` | Once the model loads, open the browser with menu 9. |
 
 The clean kit carries the compiled interface. On a development PC with the UI checkout and its local Node.js dependencies already present, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Publish-WebUI.ps1`. This builds the interface from source and keeps the installed LaMa and OCR files across updates.
+
+### Ideogram 4.6 Dev
+
+Open **LLM.cmd → 13 / Setup → 10 / Ideogram 4.6 Dev** to see the file locations for the selected CPU or CUDA backend. The official repository requires Hugging Face sign-in and acceptance of the model terms for access to its weights. Review the same [model terms](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev) before using the quantized weights.
+
+| Component | Location inside the kit |
+|---|---|
+| [stable-diffusion.cpp Windows x64 release with Ideogram 4.6 support](https://github.com/leejet/stable-diffusion.cpp/releases) | Place `sd-cli.exe` with its companion DLLs in `runtime/creative/ideogram/cpu/` or `runtime/creative/ideogram/cuda/` according to the downloaded backend. |
+| [Ideogram 4.6 Dev Q4_K_M GGUF](https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF) | `runtime/creative/models/ideogram_4.6-Q4_K_M.gguf` (about 5.81 GB). |
+| [Qwen3-VL 8B Instruct Q4_K_M encoder](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) | `runtime/creative/models/Qwen3VL-8B-Instruct-Q4_K_M.gguf`. Setup also finds the existing kit download of the same file under `models/`. |
+| [FLUX.2 VAE](https://github.com/leejet/stable-diffusion.cpp/blob/master/docs/models/ideogram4.md#model-files) | `runtime/creative/models/flux2_ae.safetensors`, shared with FLUX.2 Klein. |
+
+Run a targeted Microsoft Defender scan of newly downloaded archives and extracted files before using them. Once the files are in place, use option 10 to select Ideogram and restart chat. Generation and editing use the local files offline. Choose option 5 to return to FLUX. The size of the GGUF file describes disk usage. Inference also needs memory for the encoder, VAE, sampling and the active chat model.
 
 ## Document editing
 

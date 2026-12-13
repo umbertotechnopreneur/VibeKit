@@ -33,7 +33,7 @@ const tools = {
 	insert: tool('insert_table_row', 'Add all requested records to one table, including filling existing blank grid rows. Call once per group. The app reads the original values and aligns columns.'),
 	handwrite: tool('append_handwriting', 'Add a new handwritten paragraph below a passage on lined paper. The host reads the source and follows the user instruction to compose a continuation or copy dictated text. Leave the original paragraph untouched.'),
 	remove: tool('remove_object', 'Remove one isolated object and reconstruct the background. Enclose just the object.', { box }),
-	edit: tool('edit_image', 'Apply the clarified visual change using FLUX. Omit box for a whole-image change. Never use for exact text, numbers or table changes.', { box }, []),
+	edit: tool('edit_image', 'Apply the clarified visual change using the creative model selected in the launcher. Omit box for a whole-image change. Never use for exact text, numbers or table changes.', { box }, []),
 	ask: tool('ask_clarification', 'Ask one short question if a required value or the target is ambiguous.', {
 		question: text('Question in the language of the user.', 400)
 	}),

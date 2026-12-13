@@ -1,0 +1,78 @@
+.document-tools {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	font-size: 13px;
+	min-width: 0;
+}
+.document-tools :is(input, select, button) {
+	accent-color: var(--primary);
+	min-width: 0;
+	max-width: 100%;
+}
+.document-tools input:not([type='range'], [type='checkbox']),
+.document-tools select,
+.document-tools button {
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	min-height: 36px;
+	padding: 6px 8px;
+	background: var(--background);
+	color: var(--foreground);
+}
+.document-tools button {
+	cursor: pointer;
+	display: flex;
+	gap: 5px;
+	justify-content: center;
+	align-items: center;
+	font-weight: 550;
+}
+.document-tools button:hover {
+	background: var(--muted);
+}
+.document-tools button:disabled {
+	opacity: 0.46;
+	cursor: default;
+}
+.document-tools button.primary,
+.document-tools button[aria-pressed='true'] {
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+.document-tools label {
+	font-size: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	font-weight: 500;
+}
+.document-tools label:has(input[type='checkbox']) {
+	flex-direction: row;
+	align-items: center;
+}
+.document-tools p {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--muted-foreground);
+	overflow-wrap: anywhere;
+}
+.document-tools .pair {
+	display: flex;
+	gap: 7px;
+	align-items: center;
+}
+.document-tools .pair > :is(label, button, select) {
+	flex: 1;
+}
+.document-tools input[type='number'] {
+	width: 70px;
+}
+.document-tools input[type='color'] {
+	width: 38px;
+	flex: none;
+}
+.document-tools input[type='range'] {
+	width: 100%;
+}

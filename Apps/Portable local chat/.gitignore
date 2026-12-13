@@ -1,0 +1,10 @@
+desktop.ini
+/settings.json
+models/
+logs/
+cache/
+temp/
+runtime/
+downloads/
+artifacts/
+_staging/

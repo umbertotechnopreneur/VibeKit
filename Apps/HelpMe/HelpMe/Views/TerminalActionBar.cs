@@ -32,27 +32,29 @@ internal static class TerminalActionBar
     #region Methods
 
     /// <summary>Places actions in one open row and optionally omits each button's brackets.</summary>
-    internal static IRenderable Create(IReadOnlyList<TerminalAction> actions, bool showBrackets = true)
+    internal static IRenderable Create(IReadOnlyList<TerminalAction> actions, bool showBrackets = true, int preferredIndent = 0)
     {
         ArgumentNullException.ThrowIfNull(actions);
+        ArgumentOutOfRangeException.ThrowIfNegative(preferredIndent);
 
         if (actions.Count == 0)
         {
             throw new ArgumentException("An action bar needs at least one action.", nameof(actions));
         }
 
-        return new ActionRow(actions, showBrackets);
+        return new ActionRow(actions, showBrackets, preferredIndent);
     }
 
     /// <summary>Renders a row of menu actions with the active theme's semantic colors.</summary>
-    internal static IRenderable Create<T>(IReadOnlyList<TerminalMenuChoice<T>> choices, int selected, bool numbered = false) =>
+    internal static IRenderable Create<T>(IReadOnlyList<TerminalMenuChoice<T>> choices, int selected, bool numbered = false,
+        int preferredIndent = 0) =>
         Create(choices.Select((choice, index) => new TerminalAction(
             (numbered ? $"{index}  " : string.Empty) + choice.Label, choice.Tone switch
             {
                 TerminalMenuTone.Positive => TerminalTheme.PositiveAction,
                 TerminalMenuTone.Negative => TerminalTheme.NegativeAction,
                 _ => TerminalChoiceMenu.Color(choice.Tone)
-            }, index == selected)).ToArray(), showBrackets: false);
+            }, index == selected)).ToArray(), showBrackets: false, preferredIndent: preferredIndent);
 
     /// <summary>Moves focus across the row while retaining the existing vertical shortcuts.</summary>
     internal static int MoveFocus(ConsoleKeyInfo key, int selected, int count, int firstAction = 0) => key.Key switch
@@ -72,13 +74,13 @@ internal static class TerminalActionBar
     #region Types
 
     /// <summary>Fits all buttons into a single terminal row and keeps focus visible.</summary>
-    private sealed class ActionRow(IReadOnlyList<TerminalAction> actions, bool showBrackets) : IRenderable
+    private sealed class ActionRow(IReadOnlyList<TerminalAction> actions, bool showBrackets, int preferredIndent) : IRenderable
     {
         private readonly string[] _labels = actions.Select(action => showBrackets ? $"[ {action.Label} ]" : action.Label).ToArray();
 
         /// <summary>Accepts the available width without requesting a wrapped action row.</summary>
         public Measurement Measure(RenderOptions options, int maxWidth) =>
-            new(0, Math.Min(_labels.Sum(TerminalText.Width) + 4 * actions.Count - 2, Math.Max(0, maxWidth)));
+            new(0, Math.Min(_labels.Sum(TerminalText.Width) + 4 * actions.Count - 2 + preferredIndent, Math.Max(0, maxWidth)));
 
         /// <summary>Shares the available cells among the buttons, giving unused cells to longer labels.</summary>
         public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
@@ -107,6 +109,9 @@ internal static class TerminalActionBar
                 if (remaining == previous) break;
             }
 
+            // Reduce indentation before shortening either label on a narrow terminal.
+            var indent = Math.Min(preferredIndent, remaining);
+            if (indent > 0) yield return new Segment(new string(' ', indent));
             var separator = new Segment(new string(' ', gap));
             for (var index = 0; index < actions.Count; index++)
             {

@@ -165,7 +165,7 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
             var footer = new List<IRenderable>();
             if (question is not null) footer.Add(new Text(question, Style.Parse(TerminalTheme.Primary)));
             if (choices.Count > 1)
-                footer.Add(TerminalActionBar.Create(choices, selected));
+                footer.Add(TerminalActionBar.Create(choices, selected, preferredIndent: question is null ? 0 : 4));
             else
                 footer.Add(new Text(text.Text("Command.ReviewBack", choices[0].Label), Style.Parse(TerminalTheme.Muted)));
             if (question is not null && Height >= 10)
@@ -283,9 +283,11 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
         var frame = new List<Segment[]> { heading.ToArray() };
         var bottom = ParentWidth > 0 && height >= 10 ? _session.TurnBorder?.Bottom(console) : null;
         if (bottom is not null) height--;
-        var actions = footer.SelectMany(row => InlineTerminalRegion.Lines(row, options, width))
+        var actions = footer.SelectMany((item, group) => InlineTerminalRegion.Lines(item, options, width)
+                .Select(row => (Group: group, Cells: row)))
             .TakeLast(Math.Max(1, height - 5)).ToArray();
         var lines = InlineTerminalRegion.Lines(body, options, width).ToArray();
+        var gaps = new List<int>(7);
         var available = Math.Max(1, height - actions.Length - 3);
         if (pinned is not null)
         {
@@ -294,6 +296,8 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
             {
                 foreach (var row in summary) frame.Add([rail, .. row]);
                 available -= summary.Length;
+                if (summary.Length > 0 && lines.Length > 0 && lines[0].Any(cell => !string.IsNullOrWhiteSpace(cell.Text)))
+                    gaps.Add(frame.Count);
             }
             else lines = [.. InlineTerminalRegion.Lines(pinned, options, width), .. lines];
         }
@@ -310,8 +314,25 @@ internal sealed class InlineCommandView(IAnsiConsole console, ILocalizationServi
             frame.Add([rail, new Segment(TerminalText.Clip(hint, width), Style.Parse(TerminalTheme.Muted))]);
         }
 
+        var divider = frame.Count;
         frame.Add([rail, .. ((IRenderable)new ThemeSeparator(width: width)).Render(options, width)]);
-        foreach (var row in actions) frame.Add([rail, .. row]);
+        for (var i = 0; i < actions.Length; i++)
+        {
+            if (i > 0 && actions[i].Group != actions[i - 1].Group) gaps.Add(frame.Count);
+            frame.Add([rail, .. actions[i].Cells]);
+        }
+
+        // Spend only spare rows on spacing, keeping wrapped text and paging independent of padding.
+        var spare = height - frame.Count - 1;
+        if (spare > 0 && !_scrollable)
+        {
+            gaps.Add(divider);
+            gaps.Add(divider + 1);
+            gaps.Add(1);
+            gaps.Add(frame.Count);
+            foreach (var index in gaps.Distinct().Take(spare).OrderDescending())
+                frame.Insert(index, [rail]);
+        }
         var fade = Math.Max(0, ruleWidth - TerminalText.Width(title + " ")) / 2;
         frame.Add([new Segment(options.Unicode ? "╰" : "+", edge),
             .. ((IRenderable)new ThemeSeparator(null, color, fade, true)).Render(options, fade)]);

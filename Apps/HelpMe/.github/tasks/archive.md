@@ -4,9 +4,9 @@
 
 # Latest completed task
 
-## 2026-12-13 — Inline command selection and review
+## 2026-12-14 — Inline command spacing
 
-Chat shows one command at a time inside the turn it belongs to. You can inspect the risk, edit, copy or stage the command, and confirm a single manual run when automatic execution stops. The command stays above its output. Failed commands offer local recovery actions and fresh review before a retry. The editor handles multiline Windows paste records and keeps the active card in place during resize.
+The command card leaves an empty row between sections when the terminal has enough room. The confirmation buttons sit four columns in from the question. As the window shrinks, the layout gives up blank rows and reduces the indent before shortening the button labels.
 
 > **File name** `archive.md`<br>
 > **Full path** `E:\vibekit\Apps\HelpMe\.github\tasks\archive.md`<br>

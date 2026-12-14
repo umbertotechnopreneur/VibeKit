@@ -10,6 +10,7 @@ public sealed partial class MainWindow
     private readonly Grid costTable = new() { RowSpacing = 5 };
     private readonly Grid costHeader = new();
     private readonly TextBlock costHeading = CostLabel("Model costs", 20, primary: true);
+    private readonly HyperlinkButton costTableRates = OfficialModelRatesLink();
     private readonly TextBlock referenceLabel = CostLabel(CostReference, 15);
     private readonly ScrollViewer costScroll = new()
     {
@@ -28,7 +29,7 @@ public sealed partial class MainWindow
         costTable.RowDefinitions.Add(new() { Height = GridLength.Auto });
         costHeader.ColumnDefinitions.Add(new());
         costHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        costHeader.Children.Add(costHeading);
+        costHeader.Children.Add(CostTitleWithRates(costHeading, costTableRates));
         collapseCosts = CostDisclosure(referenceLabel, true);
         Grid.SetColumn(collapseCosts, 1);
         costHeader.Children.Add(collapseCosts);
@@ -50,6 +51,7 @@ public sealed partial class MainWindow
         bool small = columnWidth < 370;
         costHeading.FontSize = small ? 15 : 20;
         referenceLabel.FontSize = small ? 12 : 15;
+        FitRatesLink(costTableRates, width - 310);
         costHeader.Measure(new(width, double.PositiveInfinity));
         costScroll.MaxHeight = Math.Max(32, heightLimit - costHeader.DesiredSize.Height - costTable.RowSpacing);
         var next = (dpi, split, stacked, small);

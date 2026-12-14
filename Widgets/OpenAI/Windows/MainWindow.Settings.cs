@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Animation;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Windows.ApplicationModel;
 
 namespace OpenAIUsage.Windows;
@@ -18,6 +19,16 @@ public sealed partial class MainWindow
     private TextBlock? voucherDetails;
 
     private void CloseSettings() => settingsWindow?.Close();
+
+    private void SetOwnerFor(Window window)
+    {
+        const int windowOwnerIndex = -8; // GWLP_HWNDPARENT
+        nint handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        nint owner = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (SetWindowLongPtr(handle, windowOwnerIndex, owner) == 0 &&
+            Marshal.GetLastPInvokeError() is not 0 and var error)
+            Diagnostics.Record("window.owner.failed", $"{window.Title} ({error})");
+    }
 
     private void SyncOwnedWindowZOrder(Window? window)
     {
@@ -113,15 +124,7 @@ public sealed partial class MainWindow
             ApplyOpacity(next.WindowOpacityPercent);
 
         settings = next;
-        if (next.TimeZoneId != previous.TimeZoneId)
-        {
-            localRead?.Cancel();
-            localRead = null;
-            nextLocalRead = default;
-            localTokens = null;
-            UpdateLocalHistory();
-            RefreshUsageWindows();
-        }
+        ApplyTokenHistorySettings(previous);
         settingsWriter.Queue(next);
         ApplyTaskbarVisibility();
         ApplyTopmost();
@@ -274,6 +277,13 @@ public sealed partial class MainWindow
         var alert20 = Switch("20% remaining", settings.Alert20);
         var alert5 = Switch("5% remaining", settings.Alert5);
         var alertSound = Switch("Play a sound for alerts", settings.AlertSound);
+        int[] sampleChoices = [3, 5, 10];
+        var tokenSampling = new ComboBox
+        {
+            ItemsSource = sampleChoices.Select(minutes => $"{minutes} min").ToArray(),
+            SelectedIndex = Array.IndexOf(sampleChoices, settings.TokenSampleMinutes)
+        };
+        var spikeAlerts = Switch("Token spike alerts", settings.TokenSpikeAlerts);
         var creditsThreshold = new TextBox
         {
             PlaceholderText = "Example: 1000",
@@ -333,6 +343,12 @@ public sealed partial class MainWindow
         notifications.Children.Add(SettingsRow("Credit alert threshold", creditsThreshold,
             "Alert me when my balance falls to this amount or less. Leave blank to turn off."));
         notifications.Children.Add(thresholdError);
+
+        var tokenHistory = Section("Token history", "Local sampling and activity alerts", "\uE9D2");
+        tokenHistory.Children.Add(SettingsRow("Sampling interval", tokenSampling,
+            "The chart and spike alerts use this interval. The 7- and 30-day views show daily totals."));
+        tokenHistory.Children.Add(SettingsRow("Token spike alerts", spikeAlerts,
+            "Show an alert when a completed interval reaches at least three times the usual activity on this PC."));
 
         var connection = Section("Codex connection", "Executable and time zone", "\uE753");
         connection.Children.Add(SettingsRow("Codex executable", executable, "Uses your existing Codex ChatGPT sign-in."));
@@ -397,6 +413,11 @@ public sealed partial class MainWindow
             if (opacity.SelectedIndex >= 0)
                 Apply(next => next.WindowOpacityPercent = WindowOpacityOptions[opacity.SelectedIndex]);
         };
+        tokenSampling.SelectionChanged += (_, _) =>
+        {
+            if (tokenSampling.SelectedIndex >= 0)
+                Apply(next => next.TokenSampleMinutes = sampleChoices[tokenSampling.SelectedIndex]);
+        };
         labelPosition.SelectionChanged += (_, _) =>
         {
             if (labelPosition.SelectedIndex >= 0)
@@ -415,6 +436,7 @@ public sealed partial class MainWindow
         BindCheck(alert20, (next, value) => next.Alert20 = value);
         BindCheck(alert5, (next, value) => next.Alert5 = value);
         BindCheck(alertSound, (next, value) => next.AlertSound = value);
+        BindCheck(spikeAlerts, (next, value) => next.TokenSpikeAlerts = value);
         fields.Children.Add(BuildModuleList(Apply));
         var surface = new Grid { RowSpacing = 8 };
         surface.RowDefinitions.Add(new() { Height = new(44) });
@@ -469,8 +491,7 @@ public sealed partial class MainWindow
             presenter.PreferredMinimumWidth = Math.Min(area.Width, (int)Math.Ceiling(480 * dpi));
             presenter.PreferredMinimumHeight = Math.Min(area.Height, (int)Math.Ceiling(320 * dpi));
         }
-        const int ownerIndex = -8;
-        SetWindowLongPtr(WinRT.Interop.WindowNative.GetWindowHandle(window), ownerIndex, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        SetOwnerFor(window);
         int width = Math.Min((int)Math.Round(660 * dpi), (int)(area.Width * .94));
         int height = Math.Min((int)Math.Round(800 * dpi), (int)(area.Height * .94));
         window.AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));

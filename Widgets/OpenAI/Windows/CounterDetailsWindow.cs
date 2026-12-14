@@ -20,6 +20,7 @@ internal sealed partial class CounterDetailsWindow : Window
     private static readonly SolidColorBrush Screen = Green(2, 12, 5);
     private readonly TextBlock period = Text("", 29);
     private readonly TextBlock status = Text("", 15);
+    private readonly TextBlock peakLabel;
     private readonly TextBlock peakSource = Text("Highest interval", 21, mono: true);
     private readonly TextBlock newInput = Value(), cached = Value(), output = Value();
     private readonly TextBlock total = Value(), withoutCache = Value(), peak = Value();
@@ -62,13 +63,13 @@ internal sealed partial class CounterDetailsWindow : Window
         Row("Output", Field("output_tokens"), output);
         Row("All tokens", Field("total_tokens"), total);
         Row("Excl. cache", Field("New input + output"), withoutCache);
-        Row("Peak / 10 min", peakSource, peak);
+        peakLabel = Row("Peak / 10 min", peakSource, peak);
         ToolTipService.SetToolTip(newInput, "Input processed without a cache hit. Cached input is already included in input tokens.");
         ToolTipService.SetToolTip(cached, "Input reused from cache. This is part of All tokens.");
         ToolTipService.SetToolTip(output, "Output reported by Codex. Reasoning tokens are already included.");
         ToolTipService.SetToolTip(total, "Sum of the increases in total_tokens for each local session during the selected period.");
         ToolTipService.SetToolTip(withoutCache, "All tokens minus cached_input_tokens for the selected period.");
-        ToolTipService.SetToolTip(peak, "Largest recorded ten-minute count in the period, using the filter from Token history.");
+        ToolTipService.SetToolTip(peak, "Largest recorded count for one interval, using the filter from Token history.");
 
         status.Margin = new(5, 0, 5, 0);
         status.Height = 32;
@@ -101,7 +102,7 @@ internal sealed partial class CounterDetailsWindow : Window
             screen.Children.Add(band);
         }
 
-        void Row(string name, TextBlock source, TextBlock value, bool header = false)
+        TextBlock Row(string name, TextBlock source, TextBlock value, bool header = false)
         {
             var row = Band(header ? 53 : 48, 31, 41, 28);
             row.BorderBrush = header ? Phosphor : Rule;
@@ -112,29 +113,40 @@ internal sealed partial class CounterDetailsWindow : Window
             Cell(row, 1, source);
             Cell(row, 2, value, right: true);
             Add(row);
+            return label;
         }
     }
 
-    internal void Present(LocalTokenHistory? history, int hours, TimeZoneInfo zone, string notice, bool excludeCache)
+    internal void Present(LocalTokenHistory? history, int hours, TimeZoneInfo zone, string notice, bool excludeCache,
+        int samplingMinutes = 10)
     {
-        period.Text = $"Period {hours} h";
-        peakSource.Text = excludeCache ? "Highest excl. cache" : "Highest interval";
+        bool daily = hours > 24;
+        int minutes = history?.IntervalMinutes ?? samplingMinutes;
+        period.Text = daily ? $"Period {hours / 24} d" : $"Period {hours} h";
+        peakLabel.Text = daily ? "Peak / day" : $"Peak / {minutes} min";
+        peakSource.Text = excludeCache ? "Highest excl. cache" : daily ? "Highest day" : "Highest interval";
         TokenInterval? sum = null;
         long? high = null;
         string? bounds = null;
         if (history is not null)
         {
-            var end = TimeZoneInfo.ConvertTime(history.Through, zone);
-            var start = TimeZoneInfo.ConvertTime(history.Through.AddHours(-hours), zone);
-            bounds = $"{start:dd MMM HH:mm zzz} – {end:dd MMM HH:mm zzz}";
-            int count = Math.Min(history.Intervals.Length, hours * 60 / LocalTokenHistory.Minutes);
             try
             {
-                foreach (var entry in history.Intervals.AsSpan(history.Intervals.Length - count))
+                if (daily)
                 {
-                    if (entry is not { } sample) continue;
-                    sum = sum.GetValueOrDefault() + sample;
-                    high = Math.Max(high.GetValueOrDefault(), sample.Value(excludeCache));
+                    var days = history.Days.TakeLast(hours / 24).ToArray();
+                    if (days.Length > 0)
+                        bounds = $"{days[0].Day:dd MMM yyyy} – {days[^1].Day:dd MMM yyyy} · {zone.Id}";
+                    foreach (var day in days) AddSample(day.Tokens);
+                }
+                else
+                {
+                    var end = TimeZoneInfo.ConvertTime(history.Through, zone);
+                    var start = TimeZoneInfo.ConvertTime(history.Through.AddHours(-hours), zone);
+                    bounds = $"{start:dd MMM HH:mm zzz} – {end:dd MMM HH:mm zzz}";
+                    int count = Math.Min(history.Intervals.Length, hours * 60 / minutes);
+                    foreach (var entry in history.Intervals.AsSpan(history.Intervals.Length - count))
+                        AddSample(entry);
                 }
             }
             catch (OverflowException)
@@ -155,6 +167,13 @@ internal sealed partial class CounterDetailsWindow : Window
         total.Text = Number(sum?.Total);
         withoutCache.Text = Number(sum?.Value(true));
         peak.Text = Number(high);
+
+        void AddSample(TokenInterval? entry)
+        {
+            if (entry is not { } sample) return;
+            sum = sum.GetValueOrDefault() + sample;
+            high = Math.Max(high.GetValueOrDefault(), sample.Value(excludeCache));
+        }
     }
 
     private static string Number(long? value) => value?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";

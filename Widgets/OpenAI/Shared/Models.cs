@@ -62,6 +62,9 @@ public sealed class WidgetSettings
     public string[] FieldOrder { get; set; } = [];
     public bool AlertSound { get; set; } = true;
     public int? CreditsAlertThreshold { get; set; }
+    public int TokenSampleMinutes { get; set; } = LocalTokenHistory.Minutes;
+    public bool TokenSpikeAlerts { get; set; }
+    public DateTimeOffset? TokenSpikeMutedUntilUtc { get; set; }
     public int? CreditBudget { get; set; }
     public WidgetSettings Copy() => (WidgetSettings)MemberwiseClone();
     public void Validate()
@@ -74,6 +77,8 @@ public sealed class WidgetSettings
             throw new ArgumentException("Choose a screen edge or a floating widget.");
         if (CreditsAlertThreshold is < 0)
             throw new ArgumentException("Choose a nonnegative credits alert threshold.");
+        if (TokenSampleMinutes is not (3 or 5 or 10))
+            throw new ArgumentException("Choose a token sampling interval of 3, 5, or 10 minutes.");
         if (CreditBudget is <= 0)
             throw new ArgumentException("Enter a positive credit budget or leave it blank.");
     }

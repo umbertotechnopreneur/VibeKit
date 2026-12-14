@@ -18,7 +18,7 @@ The widget shows the selected allowance remaining, **Remaining Credits**, **Esti
 
 The shared generated icon is used by the executable, window/header, About, Start/app-menu entries and packages. Metrics use monospace typography. Text gradients use the system accent and adjust their lightness to the system theme: native WinUI gradient brushes on Windows and native Pango/Cairo snapshots on GTK. Toolbar controls show only their icons at rest.
 
-On Windows, the top-right toolbar has shortcuts for token history and sources, followed by field reordering and the widget menu. Reordering appears when at least two fields are visible. The menu also offers both token windows.
+On Windows, the shortcuts for token history and sources are stacked next to field reordering and the widget menu. Reordering appears when at least two fields are visible. The menu also offers both token windows, links to Codex usage, model rates and API usage, and the public status of Codex in ChatGPT Desktop. The status refreshes at most once every ten minutes while the menu is in use.
 
 Both interfaces are native. No HTML, JavaScript UI, WebView or WebGPU renderer is used. Windows App SDK brings three WebView2 binaries transitively; they are present in the package but are not instantiated by this app. Their disk presence is distinct from a browser runtime running in memory.
 
@@ -26,12 +26,14 @@ Both interfaces are native. No HTML, JavaScript UI, WebView or WebGPU renderer i
 
 | Toolbar icon | Independent window | What it shows |
 | --- | --- | --- |
-| Teal pulse | **Token history** | A paper strip with one sample per completed 10 minutes. Choose 1, 6 or 24 hours and include or exclude cached input. Move the pen to inspect an interval, its time and exact count. |
+| Teal pulse | **Token history** | A paper strip with 1-, 6- and 24-hour views and daily views for 7 or 30 days. Select an interval for a breakdown by project. Export a CSV of the displayed aggregates. |
 | Green table | **Token sources** | Six counters, their source fields or calculations, and their values. The period and peak follow the chart settings. |
 
-Open either window directly. Select its icon again to bring it to the front. Both windows share one local reader, which refreshes after each ten-minute boundary while either window is open.
+Choose **3, 5 or 10 minutes** under **Settings → Token history → Sampling interval**. The chart and spike alerts share this interval. The two token windows share one local reader, which refreshes after each completed sample while either window is open or alerts are enabled.
 
-The reader uses `token_count` events from saved and archived Codex sessions under `CODEX_HOME` (by default `%USERPROFILE%\.codex`). A fresh widget installation can show up to 24 hours of existing activity on this PC. Missing intervals appear as gaps. The reader makes no additional requests to OpenAI and cannot recover ChatGPT conversations or sessions stored only on other devices.
+The reader uses `token_count` events from saved and archived Codex sessions under `CODEX_HOME` (by default `%USERPROFILE%\.codex`). The current logs supply up to 30 days of recorded activity, depending on what is available. When the reader is active, it saves numeric totals for closed days whose records it could read. The local totals can fill gaps after the original session logs disappear. Missing readings appear as gaps. Token history and alerts make no additional requests to OpenAI.
+
+**Token spike alerts** are off by default. When enabled, they compare the most recent completed sample with the median of previous active samples from the last 24 hours. The alert needs at least six previous samples and triggers at three times the median or more. **View interval** opens that sample in the chart. **Mute for 1 h** pauses alerts, including across a widget restart.
 
 **All counts are indicative.** A local profile can contain activity from more than one account. For account usage, follow the [official OpenAI usage link](https://chatgpt.com/codex/settings/usage) in the windows.
 

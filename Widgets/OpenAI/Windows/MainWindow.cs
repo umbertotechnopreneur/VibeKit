@@ -45,6 +45,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        tokenReader = new LocalTokenReader(storage.DirectoryPath);
         SettingsForEditing editableSettings;
         try { editableSettings = storage.LoadSettingsForEditing(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

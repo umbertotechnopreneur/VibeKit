@@ -7,6 +7,67 @@
    <TextBlock Text="{Binding DisplayName}" FontFamily="{Binding Typeface}"
               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
   </DataTemplate>
+  <Style x:Key="TokenHistorySegmentGroupStyle" TargetType="Border">
+   <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseAltBrush}" />
+   <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorSecondaryBrush}" />
+   <Setter Property="BorderThickness" Value="1" />
+   <Setter Property="CornerRadius" Value="7" />
+   <Setter Property="Padding" Value="2" />
+   <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="TokenHistorySegmentStyle" TargetType="RadioButton">
+   <Setter Property="MinWidth" Value="38" />
+   <Setter Property="MinHeight" Value="30" />
+   <Setter Property="Padding" Value="10,0" />
+   <Setter Property="FontSize" Value="14" />
+   <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+   <Setter Property="HorizontalAlignment" Value="Stretch" />
+   <Setter Property="UseSystemFocusVisuals" Value="True" />
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="RadioButton">
+      <Grid Background="Transparent">
+       <VisualStateManager.VisualStateGroups>
+        <VisualStateGroup x:Name="CommonStates">
+         <VisualState x:Name="Normal" />
+         <VisualState x:Name="PointerOver">
+          <VisualState.Setters>
+           <Setter Target="Interaction.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+          </VisualState.Setters>
+         </VisualState>
+         <VisualState x:Name="Pressed">
+          <VisualState.Setters>
+           <Setter Target="Interaction.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+          </VisualState.Setters>
+         </VisualState>
+         <VisualState x:Name="Disabled">
+          <VisualState.Setters>
+           <Setter Target="SegmentContent.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+          </VisualState.Setters>
+         </VisualState>
+        </VisualStateGroup>
+        <VisualStateGroup x:Name="CheckStates">
+         <VisualState x:Name="Unchecked" />
+         <VisualState x:Name="Checked">
+          <VisualState.Setters>
+           <Setter Target="Selection.Opacity" Value="1" />
+          </VisualState.Setters>
+         </VisualState>
+        </VisualStateGroup>
+       </VisualStateManager.VisualStateGroups>
+       <Border x:Name="Selection" CornerRadius="4" Opacity="0" BorderThickness="1"
+               Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
+               BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" />
+       <Border x:Name="Interaction" CornerRadius="4" Margin="1" />
+       <ContentPresenter x:Name="SegmentContent" Content="{TemplateBinding Content}"
+                         Margin="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}"
+                         FontSize="{TemplateBinding FontSize}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+      </Grid>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <!-- Keep the native header and accessibility parts. Settings animates the space
        occupied by each section instead of sliding content over a full-height gap. -->
   <ControlTemplate x:Key="SettingsExpanderTemplate" TargetType="Expander">

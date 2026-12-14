@@ -55,6 +55,7 @@ public sealed partial class MainWindow
     private readonly Grid modelCostArea = new() { Margin = new(6, 12, 6, 0) };
     private readonly Grid costSummary = new();
     private readonly TextBlock costTitle = CostLabel("Model cost", 16);
+    private readonly HyperlinkButton costSummaryRates = OfficialModelRatesLink();
     private readonly FlipTile costRoller = new("Model", 240, 20, SecondaryText,
         sizingCharacters: OrderedCosts.Max(c => c.Name.Length), digitDelay: new FlipTile.DigitDelay(0, 85), fixedColumns: true);
     private readonly StackPanel costSelector = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -95,7 +96,7 @@ public sealed partial class MainWindow
         costSummary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         costSummary.ColumnDefinitions.Add(new());
         costSummary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        costSummary.Children.Add(costTitle);
+        costSummary.Children.Add(CostTitleWithRates(costTitle, costSummaryRates));
 
         costRoller.SetLabelPosition("hidden");
         costSelector.Children.Add(Arrow("\uE76B", "Previous model", -1));
@@ -119,6 +120,19 @@ public sealed partial class MainWindow
             arrow.Click += (_, _) => SelectCost((costIndex + step + OrderedCosts.Length) % OrderedCosts.Length);
             return arrow;
         }
+    }
+
+    private static StackPanel CostTitleWithRates(TextBlock heading, HyperlinkButton rates) =>
+        new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { heading, rates } };
+
+    // Reserve the roller, prices and disclosure first. The full link is always available in the menu.
+    private static double FitRatesLink(HyperlinkButton link, double space)
+    {
+        bool full = space >= 170;
+        link.Visibility = space >= 78 ? Visibility.Visible : Visibility.Collapsed;
+        string caption = full ? "Official model rates ↗" : "Rates ↗";
+        if (!Equals(link.Content, caption)) link.Content = caption;
+        return full ? 170 : space >= 78 ? 78 : 0;
     }
 
     private Button CostDisclosure(TextBlock label, bool expanded)
@@ -236,7 +250,8 @@ public sealed partial class MainWindow
         double width = Math.Max(1, availableWidth - modelCostArea.Margin.Left - modelCostArea.Margin.Right);
         bool wrap = width < 780;
         bool narrow = width < 490;
-        costSummary.ColumnSpacing = wrap ? 6 : Math.Clamp((width - 740) / 4, 10, 48);
+        double ratesWidth = FitRatesLink(costSummaryRates, width - (wrap ? 490 : 790));
+        costSummary.ColumnSpacing = wrap ? 6 : Math.Clamp((width - 740 - ratesWidth) / 4, 10, 48);
         costSummary.RowSpacing = wrap ? 5 : 0;
         costTitle.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         costRoller.FitWidth(narrow ? Math.Clamp(width - 72, 140, 256) : Math.Clamp(width * .26, 188, 300), 20);

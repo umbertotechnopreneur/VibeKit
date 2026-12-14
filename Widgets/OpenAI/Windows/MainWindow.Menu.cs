@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush historyInk = new(), sourcesInk = new();
     private readonly List<(FontIcon Icon, uint Light, uint Dark)> menuIcons = [];
     private readonly Flyout widgetMenu = new() { ShouldConstrainToRootBounds = false };
-    private readonly StackPanel commands = new() { Spacing = 2, Width = 228 };
+    private readonly StackPanel commands = new() { Spacing = 2 };
     private readonly Expander dockSection = new() { HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 36, Padding = new(8, 4, 8, 4) };
     private readonly TextBlock dockStatus = Text("", 12);
@@ -36,8 +36,15 @@ public sealed partial class MainWindow
         menuButton.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetAutomationId(menuButton, "WidgetMenu");
         menuButton.Flyout = widgetMenu;
-        widgetMenu.Content = commands;
+        var scroll = new ScrollViewer
+        {
+            Content = commands, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        widgetMenu.Content = scroll;
 
+        AddOpenAILinks();
         commands.Children.Add(MenuCommand("Settings", MenuIcon("\uE713", 0x2167A5, 0x8CCCFF), () => _ = ShowSettingsAsync()));
         commands.Children.Add(MenuCommand("Token history", TokenHistoryWindow.CreatePulse(historyInk), ShowTokenHistory));
         commands.Children.Add(MenuCommand("Token sources", SourcesIcon(), ShowCounterDetails));
@@ -68,8 +75,14 @@ public sealed partial class MainWindow
 
         widgetMenu.Opening += (_, _) =>
         {
+            var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,
+                Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+            double scale = root.XamlRoot?.RasterizationScale ?? 1;
+            scroll.Width = Math.Min(326, area.Width / scale * .9);
+            scroll.MaxHeight = area.Height / scale * .86;
+            if (scroll.IsLoaded) scroll.ChangeView(null, 0, null, true);
             RefreshMenuState();
-            UpdateMenuStatus();
+            UpdateMenuStatus(opening: true);
         };
         widgetMenu.Closed += (_, _) => dockSection.IsExpanded = false;
         ApplyMenuTheme(root.RequestedTheme == ElementTheme.Dark);
@@ -170,9 +183,12 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private Button MenuCommand(string label, UIElement icon, Action action)
+    private Button MenuCommand(string label, UIElement icon, Action action) =>
+        MenuAction(label, MenuRow(icon, Text(label, 14), null), action);
+
+    private Button MenuAction(string label, Grid content, Action action)
     {
-        var button = Button(MenuRow(icon, Text(label, 14), null), label);
+        var button = Button(content, label);
         ToolTipService.SetToolTip(button, null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -185,7 +201,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    private static Grid MenuRow(UIElement icon, TextBlock label, FrameworkElement? trailing)
+    private static Grid MenuRow(UIElement icon, FrameworkElement label, FrameworkElement? trailing)
     {
         var row = new Grid { ColumnSpacing = 10, MinHeight = 36 };
         row.ColumnDefinitions.Add(new() { Width = new(20) });
@@ -226,8 +242,9 @@ public sealed partial class MainWindow
         };
     }
 
-    private void UpdateMenuStatus()
+    private void UpdateMenuStatus(bool opening = false)
     {
+        if (opening || widgetMenu.IsOpen) UpdateCodexStatus();
         string? warning = dockError ?? settingsError ?? (!state.Connected ? state.Status : null);
         if (string.IsNullOrWhiteSpace(warning) && !state.Connected) warning = "Check the Codex connection in Settings.";
         warning ??= "";

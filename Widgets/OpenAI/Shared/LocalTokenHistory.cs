@@ -1,17 +1,46 @@
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace OpenAIUsage;
 
-/// <summary>Completed ten-minute intervals for the local Codex profile, not account billing.</summary>
+public readonly record struct LocalTokenDay(DateOnly Day, TokenInterval? Tokens)
+{
+    public bool FromArchive { get; init; }
+}
+
+/// <summary>Completed intervals for the local Codex profile. Days are local calendar days, oldest first.</summary>
 public sealed record LocalTokenHistory(DateTimeOffset Through, TokenInterval?[] Intervals, bool Partial)
 {
     public const int Minutes = 10;
     public const int Count = 24 * 60 / Minutes;
+    public int IntervalMinutes { get; init; } = Minutes;
+    public LocalTokenDay[] Days { get; init; } = [];
+    public bool ArchiveUnavailable { get; init; }
+    internal IReadOnlyDictionary<string, TokenInterval>?[] Projects { get; init; } = [];
 
-    public static DateTimeOffset Boundary(DateTimeOffset now, TimeZoneInfo zone)
+    public IReadOnlyDictionary<string, TokenInterval> ProjectsAt(DateTimeOffset start)
     {
+        var elapsed = start - Through.AddDays(-1);
+        if (elapsed >= TimeSpan.Zero && start < Through)
+        {
+            int index = (int)(elapsed.Ticks / TimeSpan.FromMinutes(IntervalMinutes).Ticks);
+            if (index < Projects.Length && Projects[index] is { } totals) return totals;
+        }
+        return ReadOnlyDictionary<string, TokenInterval>.Empty;
+    }
+
+    internal static void ValidateInterval(int minutes)
+    {
+        if (minutes is not (3 or 5 or 10)) throw new ArgumentOutOfRangeException(nameof(minutes));
+    }
+
+    public static DateTimeOffset Boundary(DateTimeOffset now, TimeZoneInfo zone, int minutes = Minutes)
+    {
+        ValidateInterval(minutes);
         var local = TimeZoneInfo.ConvertTime(now, zone);
-        return local.AddTicks(-(local.Ticks % TimeSpan.FromMinutes(Minutes).Ticks)).ToUniversalTime();
+        return local.AddTicks(-(local.Ticks % TimeSpan.FromMinutes(minutes).Ticks)).ToUniversalTime();
     }
 }
 
@@ -24,22 +53,30 @@ public readonly record struct TokenInterval(long Total, long Cached, long Output
 }
 
 /// <summary>
-/// Owned by the widget. Read only on demand, on a worker thread. Retain numeric observations and
-/// cursors in memory so reopening the recorder doesn't require replaying gigabytes of JSONL.
+/// Owned by the widget. Read only on demand, on a worker thread. Retain numeric observations,
+/// project labels and cursors in memory so reopening doesn't require replaying gigabytes of JSONL.
 /// </summary>
 public sealed class LocalTokenReader
 {
-    private const int MaxRecords = 100_000;
+    private const int MaxRecords = 300_000;
     private const int MaxFiles = 4096;
     private const int BufferSize = 64 * 1024;
     private const int PrefixSize = 384;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Cursor> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly byte[] block = new byte[BufferSize], line = new byte[BufferSize];
+    private readonly string? stateDirectory;
     private string? profile;
-    private DateTimeOffset? earliest;
+    private int retainedDays;
 
-    private readonly record struct Observation(DateTimeOffset At, TokenInterval Cumulative, TokenInterval Delta);
+    public LocalTokenReader(string? stateDirectory = null) => this.stateDirectory = stateDirectory;
+
+    private sealed record Project(string Label, string Id)
+    {
+        public static readonly Project Unknown = new("Unknown project", "");
+    }
+
+    private readonly record struct Observation(DateTimeOffset At, TokenInterval Cumulative, TokenInterval Delta, Project Project);
     private sealed class Cursor
     {
         public long Position;
@@ -47,11 +84,17 @@ public sealed class LocalTokenReader
         public DateTime Modified;
         public TokenInterval? Previous;
         public DateTimeOffset? LastGap;
+        public DateTimeOffset? LastDiscarded;
+        public Project CurrentProject = Project.Unknown;
         public readonly List<Observation> Observations = [];
     }
 
-    public LocalTokenHistory Read(DateTimeOffset through, CancellationToken cancellation)
+    public LocalTokenHistory Read(DateTimeOffset through, CancellationToken cancellation,
+        int intervalMinutes = LocalTokenHistory.Minutes, TimeZoneInfo? reportingZone = null, int dayCount = 0)
     {
+        LocalTokenHistory.ValidateInterval(intervalMinutes);
+        if (dayCount is < 0 or > 30) throw new ArgumentOutOfRangeException(nameof(dayCount));
+        var zone = reportingZone ?? TimeZoneInfo.Local;
         lock (gate)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -59,27 +102,50 @@ public sealed class LocalTokenReader
             string home = string.IsNullOrWhiteSpace(configured)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex")
                 : Path.GetFullPath(configured);
-            var from = through.AddDays(-1);
-            if (earliest > from || profile != home) files.Clear();
-            earliest = from;
+            if (profile != home)
+            {
+                files.Clear();
+                retainedDays = 0;
+            }
             profile = home;
-            var intervals = new TokenInterval?[LocalTokenHistory.Count];
+            retainedDays = Math.Max(retainedDays, dayCount);
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(through, zone).DateTime);
+            var days = new LocalTokenDay[dayCount];
+            for (int i = 0; i < dayCount; i++) days[i] = new(today.AddDays(1 - dayCount + i), null);
+            var intervals = new TokenInterval?[24 * 60 / intervalMinutes];
+            var intervalStart = through.AddDays(-1);
+            var from = StartOfHistory(today, dayCount, intervalStart, zone);
+            var retainFrom = StartOfHistory(today, retainedDays, intervalStart, zone);
+            var byProject = new Dictionary<Project, TokenInterval>?[intervals.Length];
+            var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            LocalTokenHistory Snapshot(bool incomplete)
+            {
+                bool failed = days.Length > 0 && stateDirectory is not null &&
+                    !LocalTokenDayArchive.Merge(stateDirectory, home, zone, days, incomplete, cancellation);
+                return new(through, intervals, incomplete)
+                {
+                    IntervalMinutes = intervalMinutes, Days = days, ArchiveUnavailable = failed,
+                    Projects = ProjectLabels(byProject, labels)
+                };
+            }
             if (OperatingSystem.IsWindows())
             {
                 if (home.StartsWith(@"\\", StringComparison.Ordinal) ||
                     new DriveInfo(Path.GetPathRoot(home)!).DriveType == DriveType.Network)
-                    return new(through, intervals, true);
+                    return Snapshot(true);
                 var profileDirectory = new DirectoryInfo(home);
                 if (profileDirectory.Exists && (profileDirectory.Attributes & FileAttributes.ReparsePoint) != 0)
-                    return new(through, intervals, true);
+                    return Snapshot(true);
             }
 
-            // Bound cached observations across all files, including the open ten-minute
+            // Bound cached observations across all files, including the open
             // interval. A limit on the displayed buckets alone would not bound the cache.
             int remaining = MaxRecords;
             foreach (var cached in files.Values)
             {
-                cached.Observations.RemoveAll(x => x.At < from);
+                cancellation.ThrowIfCancellationRequested();
+                if (cached.Observations.RemoveAll(x => x.At < retainFrom) > 0)
+                    cached.LastDiscarded = retainFrom.AddTicks(-1);
                 remaining -= cached.Observations.Count;
             }
             bool partial = false;
@@ -88,7 +154,7 @@ public sealed class LocalTokenReader
             // mid-session. Its time and cumulative counters are identical in both.
             var distinct = new HashSet<(DateTimeOffset At, TokenInterval Cumulative)>();
             long windowTotal = 0;
-            long intervalTicks = TimeSpan.FromMinutes(LocalTokenHistory.Minutes).Ticks;
+            long intervalTicks = TimeSpan.FromMinutes(intervalMinutes).Ticks;
             var options = new EnumerationOptions
             {
                 RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
@@ -112,34 +178,54 @@ public sealed class LocalTokenReader
                             cancellation.ThrowIfCancellationRequested();
                             files.TryGetValue(file.Name, out var cursor);
                             // Windows may defer the final modification time until the writer closes.
-                            if (file.LastWriteTimeUtc < from.UtcDateTime &&
+                            if (file.LastWriteTimeUtc < from.UtcDateTime && cursor is null) continue;
+                            if (file.LastWriteTimeUtc < retainFrom.UtcDateTime &&
                                 (cursor is null || (cursor.Length == file.Length && cursor.Observations.Count == 0)))
                                 continue;
                             if (!current.Add(file.Name)) continue;
-                            if (current.Count > MaxFiles) throw new InvalidDataException("Too many active session files.");
+                            if (current.Count > MaxFiles)
+                            {
+                                partial = true;
+                                break;
+                            }
                             try
                             {
-                                if (cursor is null || file.Length < Math.Max(cursor.Length, cursor.Position) ||
+                                if (cursor is null || cursor.LastDiscarded >= from ||
+                                    file.Length < Math.Max(cursor.Length, cursor.Position) ||
                                     (file.Length == cursor.Length && file.LastWriteTimeUtc != cursor.Modified))
                                 {
                                     remaining += cursor?.Observations.Count ?? 0;
                                     files[file.Name] = cursor = new Cursor();
                                 }
                                 if (file.Length > cursor.Length)
-                                    ReadAppend(file, cursor, from, ref remaining, cancellation);
+                                    ReadAppend(file, cursor, retainFrom, through, ref remaining, cancellation);
                                 partial |= cursor.LastGap >= from;
                                 foreach (var item in cursor.Observations)
                                 {
-                                    if (item.At >= through || !distinct.Add((item.At, item.Cumulative))) continue;
+                                    cancellation.ThrowIfCancellationRequested();
+                                    if (item.At < from || item.At >= through || !distinct.Add((item.At, item.Cumulative))) continue;
                                     if (item.Delta.Total > long.MaxValue - windowTotal)
                                     {
                                         partial = true;
                                         continue;
                                     }
                                     windowTotal += item.Delta.Total;
-                                    int index = (int)((item.At - from).Ticks / intervalTicks);
+                                    if (days.Length > 0)
+                                    {
+                                        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(item.At, zone).DateTime);
+                                        int day = date.DayNumber - days[0].Day.DayNumber;
+                                        if ((uint)day < days.Length)
+                                            days[day] = new(date, days[day].Tokens.GetValueOrDefault() + item.Delta);
+                                    }
+                                    if (item.At < intervalStart) continue;
+                                    int index = (int)((item.At - intervalStart).Ticks / intervalTicks);
                                     var old = intervals[index].GetValueOrDefault();
                                     intervals[index] = old + item.Delta;
+                                    var projects = byProject[index] ??= [];
+                                    projects[item.Project] = projects.GetValueOrDefault(item.Project) + item.Delta;
+                                    if (!labels.TryAdd(item.Project.Label, item.Project.Id) &&
+                                        labels[item.Project.Label] != item.Project.Id)
+                                        labels[item.Project.Label] = "*";
                                 }
                             }
                             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -154,7 +240,7 @@ public sealed class LocalTokenReader
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { partial = true; }
                 }
                 foreach (var key in files.Keys.Where(k => !current.Contains(k)).ToArray()) files.Remove(key);
-                return new(through, intervals, partial);
+                return Snapshot(partial);
             }
             finally
             {
@@ -165,7 +251,38 @@ public sealed class LocalTokenReader
         }
     }
 
-    private void ReadAppend(FileInfo file, Cursor cursor, DateTimeOffset from, ref int remaining, CancellationToken cancellation)
+    private static DateTimeOffset StartOfHistory(DateOnly today, int dayCount, DateTimeOffset intervalStart, TimeZoneInfo zone)
+    {
+        if (dayCount == 0) return intervalStart;
+        var midnight = today.AddDays(1 - dayCount).ToDateTime(TimeOnly.MinValue);
+        while (zone.IsInvalidTime(midnight)) midnight = midnight.AddMinutes(1);
+        var offset = zone.IsAmbiguousTime(midnight) ? zone.GetAmbiguousTimeOffsets(midnight).Max() : zone.GetUtcOffset(midnight);
+        var firstInstant = new DateTimeOffset(midnight, offset);
+        return firstInstant < intervalStart ? firstInstant : intervalStart;
+    }
+
+    private static IReadOnlyDictionary<string, TokenInterval>?[] ProjectLabels(
+        Dictionary<Project, TokenInterval>?[] groups, Dictionary<string, string> labels)
+    {
+        var result = new IReadOnlyDictionary<string, TokenInterval>?[groups.Length];
+        for (int index = 0; index < groups.Length; index++)
+        {
+            if (groups[index] is not { } group) continue;
+            var row = new Dictionary<string, TokenInterval>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (project, amount) in group)
+            {
+                // Only disambiguate collisions. Never disclose the parent folder in a label.
+                string name = labels[project.Label] == "*" && project != Project.Unknown
+                    ? $"{project.Label} [{project.Id[..8]}]" : project.Label;
+                row[name] = row.GetValueOrDefault(name) + amount;
+            }
+            result[index] = new ReadOnlyDictionary<string, TokenInterval>(row);
+        }
+        return result;
+    }
+
+    private void ReadAppend(FileInfo file, Cursor cursor, DateTimeOffset from, DateTimeOffset through,
+        ref int remaining, CancellationToken cancellation)
     {
         using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
@@ -188,7 +305,7 @@ public sealed class LocalTokenReader
                     // Most lines fit entirely in this block. Inspect only their envelope;
                     // neither copy nor JSON-decode unrelated messages.
                     var record = block.AsMemory(start, end - start);
-                    if (IsCounter(record.Span)) Parse(record, cursor, from, ref remaining);
+                    ReadRecord(record, false, cursor, from, through, ref remaining);
                 }
                 else
                 {
@@ -197,11 +314,7 @@ public sealed class LocalTokenReader
                     oversized |= copy < end - start;
                     used += copy;
                     if (newline < 0) break;
-                    if (IsCounter(line.AsSpan(0, used)))
-                    {
-                        if (oversized) MarkGap(cursor, from);
-                        else Parse(line.AsMemory(0, used), cursor, from, ref remaining);
-                    }
+                    ReadRecord(line.AsMemory(0, used), oversized, cursor, from, through, ref remaining);
                 }
                 start = end + 1;
                 cursor.Position = stream.Position - length + start;
@@ -214,20 +327,79 @@ public sealed class LocalTokenReader
         cursor.Length = limit;
     }
 
-    private static bool IsCounter(ReadOnlySpan<byte> record)
+    private static void ReadRecord(ReadOnlyMemory<byte> record, bool oversized, Cursor cursor,
+        DateTimeOffset from, DateTimeOffset through, ref int remaining)
     {
-        var prefix = record[..Math.Min(PrefixSize, record.Length)];
-        return prefix.IndexOf("\"event_msg\""u8) >= 0 && prefix.IndexOf("\"token_count\""u8) >= 0;
+        var prefix = record.Span[..Math.Min(PrefixSize, record.Length)];
+        if (prefix.IndexOf("\"event_msg\""u8) >= 0 && prefix.IndexOf("\"token_count\""u8) >= 0)
+        {
+            if (oversized) MarkGap(cursor, through);
+            else Parse(record, cursor, from, through, ref remaining);
+        }
+        else if (prefix.IndexOf("\"session_meta\""u8) >= 0 || prefix.IndexOf("\"turn_context\""u8) >= 0)
+        {
+            // A turn can switch working directory. Only the cwd field is decoded.
+            ReadProject(record.Span, cursor);
+        }
     }
 
-    private static void MarkGap(Cursor cursor, DateTimeOffset from)
+    private static void ReadProject(ReadOnlySpan<byte> bytes, Cursor cursor)
+    {
+        try
+        {
+            // Session metadata can be larger than the buffer. Read its prefix without
+            // constructing a JSON tree or materializing instructions or tool definitions.
+            var reader = new Utf8JsonReader(bytes, isFinalBlock: false, state: default);
+            bool metadata = false, payload = false;
+            while (reader.Read())
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName) continue;
+                if (reader.CurrentDepth == 1 && reader.ValueTextEquals("type"u8))
+                {
+                    if (!reader.Read() || reader.TokenType != JsonTokenType.String) return;
+                    metadata = reader.ValueTextEquals("session_meta"u8) || reader.ValueTextEquals("turn_context"u8);
+                    if (!metadata) return;
+                }
+                else if (reader.CurrentDepth == 1)
+                    payload = reader.ValueTextEquals("payload"u8);
+                else if (metadata && payload && reader.CurrentDepth == 2 && reader.ValueTextEquals("cwd"u8))
+                {
+                    if (!reader.Read() || reader.TokenType != JsonTokenType.String || reader.ValueSpan.Length > 4096)
+                    {
+                        cursor.CurrentProject = Project.Unknown;
+                        return;
+                    }
+                    var path = reader.GetString()!.Replace('\\', '/').TrimEnd('/');
+                    if (path.StartsWith("//?/", StringComparison.Ordinal)) path = path[4..];
+                    string label = path[(path.LastIndexOf('/') + 1)..];
+                    if (string.IsNullOrWhiteSpace(label) || label is "." or ".." ||
+                        label.EndsWith(':') || label.Length > 255 || label.Any(char.IsControl))
+                    {
+                        cursor.CurrentProject = Project.Unknown;
+                        return;
+                    }
+                    if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
+                    string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)).AsSpan(0, 12));
+                    if (cursor.CurrentProject.Id != id) cursor.CurrentProject = new(label, id);
+                    return;
+                }
+            }
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            cursor.CurrentProject = Project.Unknown;
+        }
+    }
+
+    private static void MarkGap(Cursor cursor, DateTimeOffset through)
     {
         // Do not charge an unreadable interval's cumulative difference to the next bucket.
-        cursor.LastGap = from.AddDays(1);
+        cursor.LastGap = through;
         cursor.Previous = null;
     }
 
-    private static void Parse(ReadOnlyMemory<byte> bytes, Cursor cursor, DateTimeOffset from, ref int remaining)
+    private static void Parse(ReadOnlyMemory<byte> bytes, Cursor cursor, DateTimeOffset from, DateTimeOffset through,
+        ref int remaining)
     {
         try
         {
@@ -241,7 +413,12 @@ public sealed class LocalTokenReader
             var total = ReadCounter(info.GetProperty("total_token_usage"));
             var previous = cursor.Previous;
             cursor.Previous = total;
-            if (previous == total || at < from) return;
+            if (at < from)
+            {
+                if (cursor.LastDiscarded is null || at > cursor.LastDiscarded) cursor.LastDiscarded = at;
+                return;
+            }
+            if (previous == total) return;
 
             // Quota-only updates can repeat the previous usage. Never sum cumulative totals or
             // charge a resumed/forked session's inherited prompt to its first observation.
@@ -251,21 +428,21 @@ public sealed class LocalTokenReader
             if (delta.Total > total.Total || delta.Cached > total.Cached || delta.Output > total.Output ||
                 delta.NewInput < 0 || delta.NewInput > total.NewInput)
             {
-                MarkGap(cursor, from);
+                MarkGap(cursor, through);
                 return;
             }
             if (delta.Total == 0) return;
             if (remaining == 0)
             {
-                MarkGap(cursor, from);
+                MarkGap(cursor, through);
                 return;
             }
             remaining--;
-            cursor.Observations.Add(new(at, total, delta));
+            cursor.Observations.Add(new(at, total, delta, cursor.CurrentProject));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
-            MarkGap(cursor, from);
+            MarkGap(cursor, through);
         }
     }
 

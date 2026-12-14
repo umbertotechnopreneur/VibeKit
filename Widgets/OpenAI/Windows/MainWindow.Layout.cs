@@ -19,6 +19,10 @@ public sealed partial class MainWindow
     {
         Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Spacing = 2
     };
+    private readonly StackPanel usageActions = new()
+    {
+        Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Top, Spacing = 2
+    };
     private int costAreaPixels, costExpansionPixels;
     private (int ExpandedY, int SummaryY)? costAnchor;
 
@@ -69,9 +73,13 @@ public sealed partial class MainWindow
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.Children.Add(viewport);
-        WidgetAction(TokenHistoryWindow.CreatePulse(historyInk), "Token history", "OpenTokenHistory", ShowTokenHistory);
-        WidgetAction(SourcesIcon(), "Token sources", "OpenTokenSources", ShowCounterDetails);
+        usageActions.Children.Add(WidgetAction(TokenHistoryWindow.CreatePulse(historyInk),
+            "Token history", "OpenTokenHistory", ShowTokenHistory));
+        usageActions.Children.Add(WidgetAction(SourcesIcon(),
+            "Token sources", "OpenTokenSources", ShowCounterDetails));
         BuildReorderControls();
+        widgetActions.Children.Add(usageActions);
+        widgetActions.Children.Add(reorderButton);
         Grid.SetColumn(widgetActions, 1);
         widgetBody.Children.Add(widgetActions);
         Grid.SetColumn(menuButton, 2);
@@ -87,7 +95,6 @@ public sealed partial class MainWindow
         button.Padding = new(0);
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => open();
-        widgetActions.Children.Add(button);
         return button;
     }
 
@@ -222,7 +229,8 @@ public sealed partial class MainWindow
         fitHeight = false;
 
         var tiles = visibleTiles;
-        widgetActions.Measure(new(double.PositiveInfinity, menuButton.Height));
+        widgetActions.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+        double toolbarHeight = Math.Max(widgetActions.DesiredSize.Height, menuButton.Height);
         double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + viewport.Margin.Right
             + widgetActions.DesiredSize.Width + menuButton.Margin.Left + MenuButtonWidth;
         double gaps = Math.Max(0, tiles.Length - 1) * TileSpacing;
@@ -265,7 +273,7 @@ public sealed partial class MainWindow
         double rowsHeight = rows * rowHeight + Math.Max(0, rows - 1) * TileSpacing;
         int heightLimit = DockedVertically && dockBounds is { } dock ? dock.Height - frameHeight : maxHeight;
         double costHeight = FitModelCosts(clientWidth / dpi - widgetBody.Padding.Left - widgetBody.Padding.Right,
-            heightLimit / dpi - insets - Math.Max(menuButton.Height, rowsHeight * zoom), dpi);
+            heightLimit / dpi - insets - Math.Max(toolbarHeight, rowsHeight * zoom), dpi);
         insets += costHeight;
         int nextArea = (int)Math.Ceiling(costHeight * dpi);
         int delta = costAreaPixels == 0 ? 0 : nextArea - costAreaPixels;
@@ -281,11 +289,10 @@ public sealed partial class MainWindow
         layout.Width = width;
         strip.Measure(new(tileWidth, double.PositiveInfinity));
         double stripHeight = strip.DesiredSize.Height;
-        double menuHeight = menuButton.Height;
         layout.Height = stripHeight;
         layoutView.Width = contentWidth;
         double naturalHeight = stripHeight * zoom;
-        double widgetHeight = Math.Max(naturalHeight, menuHeight) + insets;
+        double widgetHeight = Math.Max(naturalHeight, toolbarHeight) + insets;
         if (autoSizing && !IsDocked && Math.Ceiling(widgetHeight * dpi) > maxHeight && clientWidth < maxWidth)
         {
             requestedSize = new SizeInt32(Math.Min(maxWidth, clientWidth + Math.Max(1, (int)Math.Ceiling(64 * dpi))), 0);
@@ -295,7 +302,7 @@ public sealed partial class MainWindow
         }
         autoSizing = false;
         layoutView.Height = Math.Min(naturalHeight, Math.Max(1, availableHeight / dpi - insets));
-        int minHeight = Math.Min(maxHeight, (int)Math.Ceiling((menuHeight + insets) * dpi));
+        int minHeight = Math.Min(maxHeight, (int)Math.Ceiling((toolbarHeight + insets) * dpi));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             if (presenter.PreferredMinimumWidth != minimum + frameWidth)
@@ -355,8 +362,8 @@ public sealed partial class MainWindow
         int width = (int)Math.Round(root.ActualWidth * dpi), height = (int)Math.Round(root.ActualHeight * dpi);
         var caption = new List<RectInt32> { new(0, 0, width, height) };
         FrameworkElement[] controls = costsExpanded
-            ? [menuButton, widgetActions, collapseCosts, costScroll]
-            : [menuButton, widgetActions, costSelector, allModels];
+            ? [menuButton, usageActions, reorderButton, collapseCosts, costScroll, costTableRates]
+            : [menuButton, usageActions, reorderButton, costSelector, allModels, costSummaryRates];
         foreach (var control in controls)
         {
             if (control.Visibility != Visibility.Visible) continue;

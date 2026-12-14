@@ -11,10 +11,13 @@ using Color = global::Windows.UI.Color;
 
 namespace OpenAIUsage.Windows;
 
-/// <summary>Strip chart of completed ten-minute intervals. A missing interval breaks the trace.</summary>
+/// <summary>Strip chart of completed intervals or calendar days. A missing interval breaks the trace.</summary>
 internal sealed partial class TokenPaper : Grid
 {
-    private const int Minutes = LocalTokenHistory.Minutes;
+    private int minutes;
+    private DateOnly[]? days;
+    private readonly TextBlock speed = Print("", 12);
+    private readonly Line horizontalGuide = Guide(), verticalGuide = Guide();
     private readonly Canvas plot = new()
     {
         Background = new SolidColorBrush(Colors.Transparent), IsTabStop = true, UseSystemFocusVisuals = true,
@@ -45,6 +48,8 @@ internal sealed partial class TokenPaper : Grid
     private DateTimeOffset? pinnedStart;
 
     internal event Action<string, long?>? Selected;
+    internal event Action? PinChanged;
+    internal DateTimeOffset? PinnedStart => pinnedStart;
 
     internal TokenPaper()
     {
@@ -79,7 +84,6 @@ internal sealed partial class TokenPaper : Grid
             StrokeThickness = 1.6, Stroke = Solid(0x694125), VerticalAlignment = VerticalAlignment.Center
         };
         top.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { signal, heading } });
-        var speed = Print("10 MIN / SAMPLE", 12);
         SetColumn(speed, 1);
         top.Children.Add(speed);
         Add(sheet, top, 1);
@@ -101,9 +105,13 @@ internal sealed partial class TokenPaper : Grid
         Add(sheet, bottom, 3);
 
         AutomationProperties.SetAutomationId(plot, "LocalTokenTrace");
-        AutomationProperties.SetHelpText(plot, "Use the left and right arrows to move ten minutes. Home and End select the first and last intervals.");
+        AutomationProperties.SetHelpText(plot, "Use the arrow keys to select a sample. Home and End select the first and last samples. Escape releases the pen.");
         plot.SizeChanged += (_, _) => Draw();
-        plot.PointerMoved += (_, e) => SelectAt(e.GetCurrentPoint(plot).Position.X, e.GetCurrentPoint(plot).Properties.IsLeftButtonPressed);
+        plot.PointerMoved += (_, e) =>
+        {
+            var point = e.GetCurrentPoint(plot);
+            SelectAt(point.Position.X, point.Properties.IsLeftButtonPressed);
+        };
         plot.PointerPressed += (_, e) =>
         {
             plot.Focus(FocusState.Pointer);
@@ -119,6 +127,9 @@ internal sealed partial class TokenPaper : Grid
                 case VirtualKey.Right: resting = Math.Min(samples.Length - 1, selected + 1); break;
                 case VirtualKey.Home: resting = 0; break;
                 case VirtualKey.End: resting = samples.Length - 1; break;
+                case VirtualKey.Enter:
+                case VirtualKey.Space: resting = selected; break;
+                case VirtualKey.Escape: ClearPin(); e.Handled = true; return;
                 default: return;
             }
             e.Handled = true;
@@ -127,8 +138,13 @@ internal sealed partial class TokenPaper : Grid
         };
     }
 
-    internal void Set(long?[] values, DateTimeOffset? through, TimeZoneInfo zone, bool excludeCache)
+    internal void Set(long?[] values, DateTimeOffset? through, TimeZoneInfo zone, bool excludeCache,
+        int intervalMinutes, DateOnly[]? calendarDays, DateTimeOffset? requestedStart)
     {
+        if (calendarDays is not null || minutes != intervalMinutes) pinnedStart = null;
+        if (requestedStart is not null) pinnedStart = requestedStart;
+        days = calendarDays;
+        minutes = intervalMinutes;
         samples = values;
         reportingZone = zone;
         end = through;
@@ -136,15 +152,17 @@ internal sealed partial class TokenPaper : Grid
         // rest on the newest recorded sample, even after a period of inactivity.
         resting = Array.FindLastIndex(values, v => v.HasValue);
         if (resting < 0) resting = values.Length - 1;
+        if (through is null) pinnedStart = null;
         if (pinnedStart is { } pinned && through is { } until)
         {
             var elapsed = until - pinned;
-            long bucket = TimeSpan.FromMinutes(Minutes).Ticks;
+            long bucket = TimeSpan.FromMinutes(minutes).Ticks;
             if (elapsed.Ticks > 0 && elapsed.Ticks % bucket == 0 && elapsed.Ticks / bucket <= values.Length)
                 resting = values.Length - (int)(elapsed.Ticks / bucket);
             else pinnedStart = null;
         }
         heading.Text = excludeCache ? "STRIP RECORDER / EXCL. CACHE" : "STRIP RECORDER / ALL TOKENS";
+        speed.Text = days is null ? $"{minutes} MIN / SAMPLE" : "1 DAY / SAMPLE";
         ceiling = ScaleLimit(samples.Length == 0 ? 0 : samples.Max() ?? 0);
         range.Text = $"Range   0 – {Analytics.Compact(ceiling)}";
         selected = -1;
@@ -163,7 +181,7 @@ internal sealed partial class TokenPaper : Grid
     }
 
     private DateTimeOffset LocalTime(int boundary) => end is { } through
-        ? TimeZoneInfo.ConvertTime(through.AddMinutes((boundary - samples.Length) * Minutes), reportingZone)
+        ? TimeZoneInfo.ConvertTime(through.AddMinutes((boundary - samples.Length) * minutes), reportingZone)
         : default;
 
     private Point Position(int i) => new(
@@ -172,7 +190,7 @@ internal sealed partial class TokenPaper : Grid
 
     private void SelectAt(double x, bool pin)
     {
-        if (samples.Length == 0 || plot.ActualWidth <= 0) return;
+        if (samples.Length == 0 || plot.ActualWidth <= 0 || (!pin && pinnedStart.HasValue)) return;
         int i = Math.Clamp((int)(samples.Length * x / plot.ActualWidth), 0, samples.Length - 1);
         if (pin) Pin(i);
         Select(i);
@@ -181,7 +199,22 @@ internal sealed partial class TokenPaper : Grid
     private void Pin(int index)
     {
         resting = index;
-        pinnedStart = index == samples.Length - 1 ? null : end?.AddMinutes((index - samples.Length) * Minutes);
+        if (days is not null || end is null) return;
+        var stamp = end.Value.AddMinutes((index - samples.Length) * minutes);
+        if (pinnedStart == stamp) return;
+        pinnedStart = stamp;
+        MovePen();
+        PinChanged?.Invoke();
+    }
+
+    internal void ClearPin()
+    {
+        pinnedStart = null;
+        resting = Array.FindLastIndex(samples, sample => sample.HasValue);
+        if (resting < 0) resting = samples.Length - 1;
+        Select(resting);
+        MovePen();
+        PinChanged?.Invoke();
     }
 
     private void Select(int index)
@@ -190,16 +223,17 @@ internal sealed partial class TokenPaper : Grid
         selected = index;
         var value = samples[index];
         var start = LocalTime(index);
-        string label = end.HasValue ? $"{start:HH:mm}–{LocalTime(index + 1):HH:mm}" : "10 min";
-        date.Text = end.HasValue ? $"{start:dd MMM} · {label}" : "";
+        string label = end.HasValue ? $"{start:HH:mm}–{LocalTime(index + 1):HH:mm}" : $"{minutes} min";
+        date.Text = days is not null ? days[index].ToString("dd MMM yyyy") : end.HasValue ? $"{start:dd MMM} · {label}" : "";
         amount.Text = value is long count ? $"{count:N0} tokens" : end.HasValue ? "No recorded events" : "No data";
         AutomationProperties.SetName(plot, $"{heading.Text}, {date.Text}, {amount.Text}");
-        Selected?.Invoke(label, value);
+        if (days is null) Selected?.Invoke(label, value);
         MovePen();
     }
 
     private void MovePen()
     {
+        horizontalGuide.Visibility = verticalGuide.Visibility = Visibility.Collapsed;
         if (selected < 0 || samples[selected] is null)
         {
             pen.Visibility = Visibility.Collapsed;
@@ -210,7 +244,20 @@ internal sealed partial class TokenPaper : Grid
         pen.Height = Math.Min(39, point.Y + 12);
         Canvas.SetLeft(pen, point.X - pen.Width / 2);
         Canvas.SetTop(pen, point.Y - pen.Height);
+        if (pinnedStart is null) return;
+        horizontalGuide.Y1 = horizontalGuide.Y2 = point.Y;
+        horizontalGuide.X2 = point.X;
+        verticalGuide.X1 = verticalGuide.X2 = point.X;
+        verticalGuide.Y1 = point.Y;
+        verticalGuide.Y2 = plot.ActualHeight;
+        horizontalGuide.Visibility = verticalGuide.Visibility = Visibility.Visible;
     }
+
+    private static Line Guide() => new()
+    {
+        IsHitTestVisible = false, Stroke = Solid(0x342111), StrokeThickness = 1.1,
+        StrokeDashArray = new DoubleCollection { 3, 3 }
+    };
 
     private void Draw()
     {
@@ -220,7 +267,7 @@ internal sealed partial class TokenPaper : Grid
         // Draw two grid geometries instead of hundreds of XAML line controls.
         var fine = new GeometryGroup();
         var heavy = new GeometryGroup();
-        int columns = samples.Length == 6 ? 12 : 36;
+        int columns = days is not null ? samples.Length : samples.Length <= 12 ? 12 : 36;
         int subdivisions = Math.Clamp((int)(w / columns / 3.5), 2, 5);
         for (int i = 1; i < columns * subdivisions; i++)
         {
@@ -238,13 +285,21 @@ internal sealed partial class TokenPaper : Grid
         Stroke(new RectangleGeometry { Rect = new Rect(0, 0, w, h) }, Solid(0x634121), 1.7);
         for (int i = 0; i <= 4; i++)
             Axis(Analytics.Compact(ceiling * (4 - i) / 4), -65, h * i / 4 - 9, TextAlignment.Right, 59);
+        if (days is not null)
+        {
+            DrawDays(days, w, h);
+            plot.Children.Add(pen);
+            MovePen();
+            return;
+        }
         if (end.HasValue)
         {
             int ticks = w < 480 ? 3 : 6;
             for (int i = 0; i <= ticks; i++)
             {
-                string time = LocalTime(i * samples.Length / ticks).ToString("HH:mm");
-                double x = Math.Clamp(i * w / ticks - 25, 0, w - 50);
+                var instant = end.Value.AddMinutes((i - ticks) * samples.Length * minutes / (double)ticks);
+                string time = TimeZoneInfo.ConvertTime(instant, reportingZone).ToString("HH:mm");
+                double x = Math.Clamp(i * w / ticks - 25, 0, Math.Max(0, w - 50));
                 Axis(time, x, h + 5, i == 0 ? TextAlignment.Left : i == ticks ? TextAlignment.Right : TextAlignment.Center, 50);
             }
         }
@@ -260,8 +315,48 @@ internal sealed partial class TokenPaper : Grid
                 trace.Children.Add(Segment(p.X - 1, p.Y, p.X + 1, p.Y));
         }
         Stroke(trace, Solid(0x49301F), 1.95);
+        plot.Children.Add(horizontalGuide);
+        plot.Children.Add(verticalGuide);
         plot.Children.Add(pen);
         MovePen();
+    }
+
+    private void DrawDays(DateOnly[] dates, double width, double height)
+    {
+        double step = width / dates.Length;
+        double bar = Math.Min(52, step * .6);
+        var gaps = new GeometryGroup();
+        var bars = new GeometryGroup();
+        for (int i = 0; i < dates.Length; i++)
+        {
+            var point = Position(i);
+            if (samples[i].HasValue)
+            {
+                // A recorded zero leaves a baseline mark. Unknown days are hatched.
+                double top = Math.Min(point.Y, height - 2);
+                bars.Children.Add(new RectangleGeometry { Rect = new(point.X - bar / 2, top, bar, height - top) });
+                continue;
+            }
+            int first = i;
+            while (i + 1 < dates.Length && samples[i + 1] is null) i++;
+            double left = first * step, right = (i + 1) * step;
+            for (double x = left - height; x < right; x += 8)
+            {
+                double a = Math.Max(left, x), b = Math.Min(right, x + height);
+                gaps.Children.Add(Segment(a, height - (a - x), b, height - (b - x)));
+            }
+            if (right - left > 110)
+                Axis("No local data", left, height / 2 - 9, TextAlignment.Center, right - left);
+        }
+        Stroke(gaps, Solid(0x8C6234, 88), .8);
+        plot.Children.Add(new InkPath { Data = bars, Fill = Solid(0x49301F), IsHitTestVisible = false });
+        int skip = dates.Length == 7 ? (width < 470 ? 2 : 1) : 7;
+        for (int i = 0; i < dates.Length; i++)
+        {
+            if (i != dates.Length - 1 && (i % skip != 0 || (dates.Length - 1 - i) * step < 62)) continue;
+            double x = Math.Clamp((i + .5) * step - 30, 0, Math.Max(0, width - 60));
+            Axis(dates[i].ToString("dd MMM"), x, height + 5, TextAlignment.Center, 60);
+        }
     }
 
     private void Axis(string text, double x, double y, TextAlignment alignment, double width)

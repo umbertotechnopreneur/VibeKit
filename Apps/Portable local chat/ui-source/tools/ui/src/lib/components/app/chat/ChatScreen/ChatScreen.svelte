@@ -25,8 +25,10 @@
 		serverStore,
 		settingsStore
 	} from '$lib/stores';
+	import type { ImageGenerationOptions } from '$lib/types/chat';
 	import { parseFilesToMessageExtras } from '$lib/utils/browser-only';
 	import { onDestroy, onMount, tick } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	let { showCenteredEmpty = false } = $props();
 
@@ -38,6 +40,7 @@
 	let mobileScrollDownHintLockedUntil = $state(0);
 	let emptyFileNames = $state<string[]>([]);
 	let initialMessage = $state('');
+	let imageGeneration = $state(false);
 	let showDeleteDialog = $state(false);
 	let showEmptyFileDialog = $state(false);
 	let isEmpty = $derived(
@@ -62,6 +65,7 @@
 	const activeModel = useChatScreenActiveModel();
 	const fileUpload = useChatScreenFileUpload({
 		activeModelId: () => activeModel.activeModelId,
+		imageGeneration: () => imageGeneration,
 		capabilities: () => ({
 			hasAudio: activeModel.hasAudioModality,
 			hasVideo: activeModel.hasVideoModality,
@@ -102,7 +106,12 @@
 		showDeleteDialog = false;
 	}
 
-	async function handleSendMessage(message: string, files?: ChatUploadedFile[]): Promise<boolean> {
+	async function handleSendMessage(
+		message: string,
+		files?: ChatUploadedFile[],
+		imageOptions?: ImageGenerationOptions
+	): Promise<boolean> {
+		const target = chatStore.captureSendTarget();
 		const plainFiles = files ? $state.snapshot(files) : undefined;
 		const result = plainFiles
 			? await parseFilesToMessageExtras(plainFiles, activeModel.activeModelId ?? undefined)
@@ -123,11 +132,14 @@
 			return false;
 		}
 
+		if (imageOptions && plainFiles?.length && result?.extras.length !== plainFiles.length) {
+			toast.error('Could not read the attached image. Remove it and attach it again.');
+			return false;
+		}
+
 		handleSendLikeScroll();
 
-		await chatStore.sendMessage(message, result?.extras);
-
-		return true;
+		return await chatStore.sendMessage(message, result?.extras, imageOptions, target);
 	}
 
 	let lastScrolledConversationId: string | null = null;
@@ -352,6 +364,7 @@
 			</div>
 
 			<ChatScreenForm
+				bind:imageGeneration
 				bind:uploadedFiles={fileUpload.uploadedFiles}
 				class="pointer-events-auto conversation-chat-form"
 				disabled={hasPropsError || chatStore.isEditing()}

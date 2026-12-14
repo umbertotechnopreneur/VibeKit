@@ -8,10 +8,7 @@ let processed = false;
 const OUTPUT_DIR = process.env.LLAMA_UI_OUT_DIR ?? BUILD_CONFIG.OUTPUT_DIR;
 
 /**
- * Write build.json with the llama.cpp release build number.
- *
- * LLAMA_BUILD_NUMBER is passed from CMake -> npm -> vite via env var.
- * Used for display of the current llama-server release (e.g. "b1234").
+ * Write a UI build identifier independent of the bundled llama.cpp version.
  */
 export function buildInfoPlugin(): Plugin {
 	return {
@@ -23,7 +20,8 @@ export function buildInfoPlugin(): Plugin {
 
 					processed = true;
 
-					const buildNumber = process.env.LLAMA_BUILD_NUMBER || 'b0000';
+					const buildId = process.env.PORTABLE_CHAT_UI_BUILD ||
+						new Date().toISOString().replace(/[-:.TZ]/g, '');
 					const outDir = resolve(OUTPUT_DIR);
 					const indexPath = resolve(outDir, 'index.html');
 
@@ -31,8 +29,8 @@ export function buildInfoPlugin(): Plugin {
 
 					const buildJsonPath = resolve(outDir, 'build.json');
 
-					writeFileSync(buildJsonPath, JSON.stringify({ version: buildNumber }), 'utf-8');
-					console.log(`Created build.json (version: ${buildNumber})`);
+					writeFileSync(buildJsonPath, JSON.stringify({ version: buildId }), 'utf-8');
+					console.log(`Created build.json (UI build: ${buildId})`);
 				} catch (error) {
 					console.error('Failed to write build.json:', error);
 				}

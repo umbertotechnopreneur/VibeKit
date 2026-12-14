@@ -68,8 +68,10 @@ export function filterByLeafNodeId(
 
 	// Traverse from leaf to root, collecting messages
 	let currentNode: DatabaseMessage | undefined = startNode;
+	const visited = new Set<string>();
 
-	while (currentNode) {
+	while (currentNode && currentNode.convId === startNode?.convId && !visited.has(currentNode.id)) {
+		visited.add(currentNode.id);
 		// Include message if it's not root, or if we want to include root
 		if (currentNode.type !== 'root' || includeRoot) {
 			result.push(currentNode);
@@ -109,10 +111,12 @@ function findLeafNodeInMap(
 	leafCache?: Map<string, string>
 ): string {
 	const path: string[] = [];
+	const visited = new Set<string>();
 
 	let currentNode: DatabaseMessage | undefined = nodeMap.get(messageId);
 
-	while (currentNode && currentNode.children.length > 0) {
+	while (currentNode && currentNode.children.length > 0 && !visited.has(currentNode.id)) {
+		visited.add(currentNode.id);
 		// Follow the last child (most recent branch)
 		const cached = leafCache?.get(currentNode.id);
 
@@ -123,9 +127,18 @@ function findLeafNodeInMap(
 		}
 
 		path.push(currentNode.id);
-		const lastChildId = currentNode.children[currentNode.children.length - 1];
-
-		currentNode = nodeMap.get(lastChildId);
+		const parentId: string = currentNode.id;
+		const conversationId: string = currentNode.convId;
+		let next: DatabaseMessage | undefined;
+		for (let index = currentNode.children.length - 1; index >= 0; index--) {
+			const child = nodeMap.get(currentNode.children[index]);
+			if (child?.parent === parentId && child.convId === conversationId && !visited.has(child.id)) {
+				next = child;
+				break;
+			}
+		}
+		if (!next) break;
+		currentNode = next;
 	}
 
 	const leafId = currentNode?.id ?? messageId;
@@ -156,30 +169,59 @@ export function findDescendantMessages(
 	messages: readonly DatabaseMessage[],
 	messageId: string
 ): string[] {
-	const nodeMap = new Map<string, DatabaseMessage>();
-
-	// Build node map for quick lookups
+	const origin = messages.find((message) => message.id === messageId);
+	if (!origin) return [];
+	const childrenByParent = new Map<string, string[]>();
 	for (const msg of messages) {
-		nodeMap.set(msg.id, msg);
+		if (msg.convId !== origin.convId || msg.parent === null) continue;
+		const children = childrenByParent.get(msg.parent);
+		if (children) children.push(msg.id);
+		else childrenByParent.set(msg.parent, [msg.id]);
 	}
 
-	const descendants: string[] = [];
 	const queue: string[] = [messageId];
-
-	while (queue.length > 0) {
-		const currentId = queue.shift()!;
-		const currentNode = nodeMap.get(currentId);
-
-		if (currentNode) {
-			// Add all children to the queue and descendants list
-			for (const childId of currentNode.children) {
-				descendants.push(childId);
-				queue.push(childId);
-			}
+	const visited = new Set(queue);
+	for (let index = 0; index < queue.length; index++) {
+		for (const childId of childrenByParent.get(queue[index]) ?? []) {
+			if (visited.has(childId)) continue;
+			visited.add(childId);
+			queue.push(childId);
 		}
 	}
 
-	return descendants;
+	return queue.slice(1);
+}
+
+/** Rebuild relationships from parent IDs and reject malformed imported graphs. */
+export function normalizeImportedMessageTree(
+	convId: string,
+	messages: readonly DatabaseMessage[]
+): DatabaseMessage[] {
+	const byId = new Map<string, DatabaseMessage>();
+	for (const message of messages) {
+		if (message.convId !== convId || byId.has(message.id)) {
+			throw new Error('An imported message has a duplicate ID or belongs to another conversation.');
+		}
+		byId.set(message.id, { ...message, children: [] });
+	}
+	const queue: DatabaseMessage[] = [];
+	for (const message of byId.values()) {
+		if (message.type === 'root' && (message.parent !== null || message.role !== MessageRole.SYSTEM)) {
+			throw new Error('The imported conversation has an invalid root message.');
+		}
+		if (message.parent === null) {
+			queue.push(message);
+			continue;
+		}
+		const parent = byId.get(message.parent);
+		if (!parent) throw new Error('An imported message refers to a parent outside its conversation.');
+		parent.children.push(message.id);
+	}
+	for (let index = 0; index < queue.length; index++) {
+		for (const id of queue[index].children) queue.push(byId.get(id)!);
+	}
+	if (queue.length !== byId.size) throw new Error('The imported conversation contains a message cycle.');
+	return [...byId.values()];
 }
 
 /**
@@ -214,7 +256,7 @@ export function getMessageSiblings(
 
 	const parentNode = nodeMap.get(message.parent);
 
-	if (!parentNode) {
+	if (!parentNode || parentNode.convId !== message.convId) {
 		// Parent not found - treat as single message
 		return {
 			currentIndex: 0,
@@ -225,7 +267,11 @@ export function getMessageSiblings(
 	}
 
 	// Get all sibling IDs (including self)
-	const siblingIds = parentNode.children;
+	const siblingIds = parentNode.children.filter((id) => {
+		const sibling = nodeMap.get(id);
+		return sibling?.parent === parentNode.id && sibling.convId === message.convId;
+	});
+	if (!siblingIds.includes(messageId)) siblingIds.push(messageId);
 	// Convert sibling message IDs to their corresponding leaf node IDs
 	// This allows navigation between different conversation branches
 	const siblingLeafIds = siblingIds.map((siblingId: string) =>

@@ -11,6 +11,7 @@ import { MessageRole } from '$lib/enums';
 import type { McpServerOverride } from '$lib/types/database';
 import type { ExportedConversation } from '$lib/types/database';
 import { filterByLeafNodeId, findDescendantMessages, uuid } from '$lib/utils';
+import { normalizeImportedMessageTree } from '$lib/utils/branching';
 import Dexie, { type EntityTable } from 'dexie';
 
 class LlamaUiDatabase extends Dexie {
@@ -25,6 +26,8 @@ class LlamaUiDatabase extends Dexie {
 }
 
 const db = new LlamaUiDatabase();
+
+type CursorOptions = { expectedCurrentNode?: string | null };
 
 export class DatabaseService {
 	/**
@@ -131,14 +134,14 @@ export class DatabaseService {
 	 */
 	static async createConversation(
 		name: string,
-		fields?: Partial<Omit<DatabaseConversation, 'id' | 'name' | 'lastModified'>>
+		fields?: Partial<Omit<DatabaseConversation, 'id' | 'name' | 'lastModified' | 'currNode'>>
 	): Promise<DatabaseConversation> {
 		const conversation: DatabaseConversation = {
-			currNode: '',
 			id: uuid(),
 			lastModified: Date.now(),
 			name,
-			...fields
+			...fields,
+			currNode: null
 		};
 
 		await db[IDXDB_TABLES.conversations].add(conversation);
@@ -148,7 +151,8 @@ export class DatabaseService {
 
 	/**
 	 * Creates a new message branch by adding a message and updating parent/child relationships.
-	 * Also updates the conversation's currNode to point to the new message.
+	 * Advances the cursor by default. Background work may opt out or require
+	 * an exact previous cursor so completion never moves a different branch.
 	 *
 	 * @param message - Message to add (without id)
 	 * @param parentId - Parent message ID to attach to
@@ -156,19 +160,18 @@ export class DatabaseService {
 	 */
 	static async createMessageBranch(
 		message: Omit<DatabaseMessage, 'id'>,
-		parentId: string | null
+		parentId: string | null,
+		options: CursorOptions & { advanceCursor?: boolean } = {}
 	): Promise<DatabaseMessage> {
 		return await db.transaction(
 			'rw',
 			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
 			async () => {
-				// Handle null parent (root message case)
-				if (parentId !== null) {
-					const parentMessage = await db[IDXDB_TABLES.messages].get(parentId);
-
-					if (!parentMessage) {
-						throw new Error(`Parent message ${parentId} not found`);
-					}
+				const conversation = await db[IDXDB_TABLES.conversations].get(message.convId);
+				if (!conversation) throw new Error('The conversation no longer exists.');
+				const parent = parentId === null ? undefined : await db[IDXDB_TABLES.messages].get(parentId);
+				if (parentId !== null && parent?.convId !== message.convId) {
+					throw new Error('The parent message does not belong to this conversation.');
 				}
 
 				const newMessage: DatabaseMessage = {
@@ -181,14 +184,15 @@ export class DatabaseService {
 
 				await db[IDXDB_TABLES.messages].add(newMessage);
 
-				// Update parent's children array if parent exists
-				if (parentId !== null) {
-					await this.addChildToParent(parentId, newMessage.id);
+				if (parent) {
+					await db[IDXDB_TABLES.messages].update(parent.id, {
+						children: [...parent.children, newMessage.id]
+					});
 				}
 
-				await this.updateConversation(message.convId, {
-					currNode: newMessage.id
-				});
+				if (options.advanceCursor !== false && cursorMatches(conversation, options)) {
+					await db[IDXDB_TABLES.conversations].update(message.convId, { currNode: newMessage.id });
+				}
 
 				return newMessage;
 			}
@@ -203,21 +207,31 @@ export class DatabaseService {
 	 * @returns The created root message
 	 */
 	static async createRootMessage(convId: string): Promise<string> {
-		const rootMessage: DatabaseMessage = {
-			children: [],
-			content: '',
-			convId,
-			id: uuid(),
-			parent: null,
-			role: MessageRole.SYSTEM,
-			timestamp: Date.now(),
-			toolCalls: '',
-			type: 'root'
-		};
-
-		await db[IDXDB_TABLES.messages].add(rootMessage);
-
-		return rootMessage.id;
+		return await db.transaction(
+			'rw',
+			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			async () => {
+				if (!(await db[IDXDB_TABLES.conversations].get(convId))) {
+					throw new Error('The conversation no longer exists.');
+				}
+				const existing = await db[IDXDB_TABLES.messages].where('convId').equals(convId)
+					.filter((message) => message.type === 'root' && message.parent === null).first();
+				if (existing) return existing.id;
+				const rootMessage: DatabaseMessage = {
+					children: [],
+					content: '',
+					convId,
+					id: uuid(),
+					parent: null,
+					role: MessageRole.SYSTEM,
+					timestamp: Date.now(),
+					toolCalls: '',
+					type: 'root'
+				};
+				await db[IDXDB_TABLES.messages].add(rootMessage);
+				return rootMessage.id;
+			}
+		);
 	}
 
 	/**
@@ -240,29 +254,15 @@ export class DatabaseService {
 			throw new Error('Cannot create system message with empty content');
 		}
 
-		return await db.transaction('rw', db[IDXDB_TABLES.messages], async () => {
-			const parentMessage = await db[IDXDB_TABLES.messages].get(parentId);
-
-			if (!parentMessage) {
-				throw new Error(`Parent message ${parentId} not found`);
-			}
-
-			const systemMessage: DatabaseMessage = {
-				children: [],
-				content: trimmedPrompt,
-				convId,
-				id: uuid(),
-				parent: parentId,
-				role: MessageRole.SYSTEM,
-				timestamp: Date.now(),
-				type: MessageRole.SYSTEM
-			};
-
-			await db[IDXDB_TABLES.messages].add(systemMessage);
-			await this.addChildToParent(parentId, systemMessage.id);
-
-			return systemMessage;
-		});
+		return await this.createMessageBranch({
+			children: [],
+			content: trimmedPrompt,
+			convId,
+			parent: parentId,
+			role: MessageRole.SYSTEM,
+			timestamp: Date.now(),
+			type: MessageRole.SYSTEM
+		}, parentId, { advanceCursor: false });
 	}
 
 	/**
@@ -282,6 +282,7 @@ export class DatabaseService {
 					// Recursively collect all descendant IDs
 					const idsToDelete: string[] = [];
 					const queue = [id];
+					const visited = new Set(queue);
 
 					while (queue.length > 0) {
 						const parentId = queue.pop()!;
@@ -290,6 +291,8 @@ export class DatabaseService {
 							.toArray();
 
 						for (const child of children) {
+							if (visited.has(child.id)) continue;
+							visited.add(child.id);
 							idsToDelete.push(child.id);
 							queue.push(child.id);
 						}
@@ -315,12 +318,13 @@ export class DatabaseService {
 	 * @param messageId - ID of the message to delete
 	 */
 	static async deleteMessage(messageId: string): Promise<void> {
-		await db.transaction('rw', db[IDXDB_TABLES.messages], async () => {
+		await db.transaction('rw', [db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]], async () => {
 			const message = await db[IDXDB_TABLES.messages].get(messageId);
 
 			if (!message) return;
 
 			await this.removeChildFromParent(messageId);
+			await this.moveCursorBeforeDelete(message, [messageId]);
 
 			await db[IDXDB_TABLES.messages].delete(messageId);
 		});
@@ -338,7 +342,9 @@ export class DatabaseService {
 		conversationId: string,
 		messageId: string
 	): Promise<string[]> {
-		return await db.transaction('rw', db[IDXDB_TABLES.messages], async () => {
+		return await db.transaction('rw', [db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]], async () => {
+			const message = await db[IDXDB_TABLES.messages].get(messageId);
+			if (message?.convId !== conversationId) return [];
 			// Get all messages in the conversation to find descendants
 			const allMessages = await db[IDXDB_TABLES.messages]
 				.where('convId')
@@ -348,6 +354,7 @@ export class DatabaseService {
 			const allToDelete = [messageId, ...descendants];
 
 			await this.removeChildFromParent(messageId);
+			await this.moveCursorBeforeDelete(message, allToDelete);
 
 			// Delete all messages in the branch
 			await db[IDXDB_TABLES.messages].bulkDelete(allToDelete);
@@ -384,6 +391,9 @@ export class DatabaseService {
 					.where('convId')
 					.equals(sourceConvId)
 					.toArray();
+				if (!allMessages.some((message) => message.id === atMessageId)) {
+					throw new Error('The branch point does not belong to this conversation.');
+				}
 				const pathMessages = filterByLeafNodeId(
 					allMessages,
 					atMessageId,
@@ -521,16 +531,24 @@ export class DatabaseService {
 	 * @returns The conversations written to the database and the ones skipped
 	 */
 	static async importConversations(
-		data: { conv: DatabaseConversation; messages: DatabaseMessage[] }[]
+		data: ExportedConversation | ExportedConversation[]
 	): Promise<{ imported: DatabaseConversation[]; skipped: DatabaseConversation[] }> {
 		const imported: DatabaseConversation[] = [];
 		const skipped: DatabaseConversation[] = [];
+		const sessions = Array.isArray(data) ? data : [data];
+		const checked = sessions.map(({ conv, messages }) => ({
+			conv, messages: normalizeImportedMessageTree(conv.id, messages)
+		}));
+		if (new Set(checked.map(({ conv }) => conv.id)).size !== checked.length) {
+			throw new Error('The import contains duplicate conversations.');
+		}
 
 		return await db.transaction(
 			'rw',
 			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
 			async () => {
-				for (const item of data) {
+				const forkParents = await readImportedForkParents(checked.map(({ conv }) => conv));
+				for (const item of checked) {
 					const { conv, messages } = item;
 					const existing = await db[IDXDB_TABLES.conversations].get(conv.id);
 
@@ -540,12 +558,30 @@ export class DatabaseService {
 						continue;
 					}
 
-					await db[IDXDB_TABLES.conversations].add(conv);
-					for (const msg of messages) {
-						await db[IDXDB_TABLES.messages].put(msg);
+					const collisions = await db[IDXDB_TABLES.messages].bulkGet(messages.map((msg) => msg.id));
+					const assigned = new Map<string, string>();
+					for (let index = 0; index < messages.length; index++) {
+						const id = messages[index].id;
+						assigned.set(id, collisions[index] ? uuid() : id);
 					}
+					const lastLeaf = messages.reduce<DatabaseMessage | undefined>((leaf, message) =>
+						message.children.length === 0 && (!leaf || message.timestamp >= leaf.timestamp) ? message : leaf,
+					undefined);
+					const cursor = assigned.get(conv.currNode ?? '') ?? (lastLeaf ? assigned.get(lastLeaf.id) : null);
+					const importedConversation: DatabaseConversation = {
+						...conv,
+						currNode: cursor ?? null,
+						forkedFromConversationId: forkParents.get(conv.id)
+					};
+					await db[IDXDB_TABLES.conversations].add(importedConversation);
+					await db[IDXDB_TABLES.messages].bulkAdd(messages.map((message) => ({
+						...message,
+						id: assigned.get(message.id)!,
+						parent: message.parent === null ? null : assigned.get(message.parent)!,
+						children: message.children.map((id) => assigned.get(id)!)
+					})));
 
-					imported.push(conv);
+					imported.push(importedConversation);
 				}
 
 				return { imported, skipped };
@@ -583,8 +619,9 @@ export class DatabaseService {
 	 */
 	static async updateConversation(
 		id: string,
-		updates: Partial<Omit<DatabaseConversation, 'id'>>
+		updates: Partial<Omit<DatabaseConversation, 'id' | 'currNode'>>
 	): Promise<void> {
+		if ('currNode' in updates) throw new Error('Use updateCurrentNode to move the conversation cursor.');
 		await db[IDXDB_TABLES.conversations].update(id, updates);
 	}
 
@@ -595,10 +632,19 @@ export class DatabaseService {
 	 * @param convId - Conversation ID
 	 * @param nodeId - Message ID to set as current node
 	 */
-	static async updateCurrentNode(convId: string, nodeId: string): Promise<void> {
-		await this.updateConversation(convId, {
-			currNode: nodeId
-		});
+	static async updateCurrentNode(convId: string, nodeId: string, options: CursorOptions = {}): Promise<boolean> {
+		return await db.transaction(
+			'rw',
+			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			async () => {
+				const conversation = await db[IDXDB_TABLES.conversations].get(convId);
+				if (!conversation || !cursorMatches(conversation, options)) return false;
+				const target = await db[IDXDB_TABLES.messages].get(nodeId);
+				if (target?.convId !== convId) return false;
+				await db[IDXDB_TABLES.conversations].update(convId, { currNode: nodeId });
+				return true;
+			}
+		);
 	}
 
 	/**
@@ -615,17 +661,12 @@ export class DatabaseService {
 		await db[IDXDB_TABLES.messages].update(id, updates);
 	}
 
-	/**
-	 * Appends a child id to a parent message's children array.
-	 */
-	private static async addChildToParent(parentId: string, childId: string): Promise<void> {
-		const parent = await db[IDXDB_TABLES.messages].get(parentId);
-
-		if (!parent) return;
-
-		await db[IDXDB_TABLES.messages].update(parentId, {
-			children: [...parent.children, childId]
-		});
+	private static async moveCursorBeforeDelete(message: DatabaseMessage, deleting: readonly string[]) {
+		const conversation = await db[IDXDB_TABLES.conversations].get(message.convId);
+		if (!conversation?.currNode || !deleting.includes(conversation.currNode)) return;
+		const parent = message.parent === null ? undefined : await db[IDXDB_TABLES.messages].get(message.parent);
+		const fallback = parent?.convId === message.convId && !deleting.includes(parent.id) ? parent.id : null;
+		await db[IDXDB_TABLES.conversations].update(message.convId, { currNode: fallback });
 	}
 
 	/**
@@ -638,7 +679,7 @@ export class DatabaseService {
 
 		const parent = await db[IDXDB_TABLES.messages].get(message.parent);
 
-		if (!parent) return;
+		if (parent?.convId !== message.convId) return;
 
 		parent.children = parent.children.filter((childId: string) => childId !== messageId);
 		await db[IDXDB_TABLES.messages].put(parent);
@@ -702,4 +743,34 @@ export class DatabaseService {
 
 		await db[IDXDB_TABLES.conversations].bulkPut(updates);
 	}
+}
+
+function cursorMatches(conversation: DatabaseConversation, options: CursorOptions): boolean {
+	return options.expectedCurrentNode === undefined ||
+		(conversation.currNode || null) === (options.expectedCurrentNode || null);
+}
+
+/** Validate new fork links while keeping existing conversation rows unchanged. */
+async function readImportedForkParents(conversations: DatabaseConversation[]) {
+	const result = new Map<string, string>();
+	if (!conversations.some((conversation) => conversation.forkedFromConversationId)) return result;
+
+	const previous = await db[IDXDB_TABLES.conversations].toArray();
+	const byId = new Map(previous.map((conversation) => [conversation.id, conversation] as const));
+	const added = conversations.filter((conversation) => !byId.has(conversation.id));
+	for (const conversation of added) byId.set(conversation.id, conversation);
+	const checked = new Set<string>();
+	for (const conversation of added) {
+		const trail = new Set<string>();
+		let current: DatabaseConversation | undefined = conversation;
+		while (current && !checked.has(current.id)) {
+			if (trail.has(current.id)) throw new Error('The archive contains a conversation fork cycle.');
+			trail.add(current.id);
+			current = current.forkedFromConversationId ? byId.get(current.forkedFromConversationId) : undefined;
+		}
+		for (const id of trail) checked.add(id);
+		const parentId = conversation.forkedFromConversationId;
+		if (parentId && byId.has(parentId)) result.set(conversation.id, parentId);
+	}
+	return result;
 }

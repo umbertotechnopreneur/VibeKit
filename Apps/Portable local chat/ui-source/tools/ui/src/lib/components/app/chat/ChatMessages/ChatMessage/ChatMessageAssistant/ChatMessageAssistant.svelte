@@ -50,6 +50,7 @@
 
 	let displayedModel = $derived(message.model ?? null);
 	const editedImage = $derived(message.imageEdit === 'result' ? message.extra?.[0] : undefined);
+	const imageProgress = $derived(chatStore.chatStreamingStates.get(message.convId)?.imageProgress);
 
 	let isCurrentlyLoading = $derived(chatStore.isLoading);
 	let isStreaming = $derived(chatStore.isStreaming());
@@ -157,7 +158,7 @@
 		{/if}
 	{/if}
 
-	{#if !isAgentic}
+	{#if !isAgentic || imageProgress || message.imageEdit === 'result' || message.imageEdit === 'failed'}
 		<ChatMessageResponseProgress active={showProcessingInfo} {message} {modelLoadProgress} />
 	{:else if showProcessingInfo}
 		<ChatMessageAssistantProcessingInfo {modelLoadingText} position="bottom" {processingState} />

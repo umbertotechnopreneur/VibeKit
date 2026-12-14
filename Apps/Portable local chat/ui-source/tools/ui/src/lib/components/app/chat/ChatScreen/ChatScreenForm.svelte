@@ -3,17 +3,24 @@
 	import { page } from '$app/state';
 	import { ChatForm } from '$lib/components/app';
 	import { useDraftMessages } from '$lib/hooks/use-draft-messages.svelte';
-	import { deviceStore } from '$lib/stores';
+	import { conversationsStore, deviceStore } from '$lib/stores';
+	import type { ImageGenerationOptions } from '$lib/types/chat';
 	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	interface Props {
 		class?: string;
 		disabled?: boolean;
+		imageGeneration?: boolean;
 		initialMessage?: string;
 		isLoading?: boolean;
 		onFileRemove?: (fileId: string) => void;
 		onFileUpload?: (files: File[]) => void;
-		onSend?: (message: string, files?: ChatUploadedFile[]) => Promise<boolean>;
+		onSend?: (
+			message: string,
+			files?: ChatUploadedFile[],
+			imageOptions?: ImageGenerationOptions
+		) => Promise<boolean>;
 		onStop?: () => void;
 		onSystemPromptAdd?: (draft: { message: string; files: ChatUploadedFile[] }) => void;
 		uploadedFiles?: ChatUploadedFile[];
@@ -22,6 +29,7 @@
 	let {
 		class: className,
 		disabled = false,
+		imageGeneration = $bindable(false),
 		initialMessage = '',
 		isLoading = false,
 		onFileRemove,
@@ -33,6 +41,7 @@
 	}: Props = $props();
 
 	let chatFormRef: ChatForm | undefined = $state(undefined);
+	let imageStrengthPercent = $state(55);
 
 	let formWrapperEl: HTMLDivElement | undefined = $state();
 	let chatId = $derived(page.params.id as string | undefined);
@@ -62,6 +71,9 @@
 		};
 	});
 	let hasLoadingAttachments = $derived(uploadedFiles.some((f) => f.isLoading));
+	let allowImageOnly = $derived(
+		conversationsStore.activeMessages.at(-1)?.imageEdit === 'clarification'
+	);
 	let message = $derived(initialMessage);
 	let previousIsLoading = $derived(isLoading);
 	let previousInitialMessage = $derived(initialMessage);
@@ -83,10 +95,16 @@
 		if ((!message.trim() && uploadedFiles.length === 0) || disabled || hasLoadingAttachments)
 			return;
 
-		if (!chatFormRef?.checkModelSelected()) return;
+		if (imageGeneration) {
+			if (isLoading || (!message.trim() && !allowImageOnly)) return;
+		} else if (!chatFormRef?.checkModelSelected()) return;
 
+		const submittedChat = chatId;
 		const messageToSend = message.trim();
 		const filesToSend = [...uploadedFiles];
+		const imageOptions = imageGeneration
+			? { strength: filesToSend.length ? imageStrengthPercent / 100 : undefined }
+			: undefined;
 
 		message = '';
 		uploadedFiles = [];
@@ -94,9 +112,13 @@
 
 		chatFormRef?.resetTextareaHeight();
 
-		const success = await onSend?.(messageToSend, filesToSend);
-
-		if (!success) {
+		let success = false;
+		try {
+			success = (await onSend?.(messageToSend, filesToSend, imageOptions)) ?? false;
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Could not send the message.');
+		}
+		if (!success && chatId === submittedChat && !message && uploadedFiles.length === 0) {
 			message = messageToSend;
 			uploadedFiles = filesToSend;
 		}
@@ -150,12 +172,16 @@
 <div bind:this={formWrapperEl} class="chat-screen-form-wrapper">
 	<ChatForm
 		bind:this={chatFormRef}
+		bind:imageStrengthPercent
 		bind:uploadedFiles
 		bind:value={message}
 		class="mx-auto max-w-3xl {className}"
 		{disabled}
+		{imageGeneration}
+		{allowImageOnly}
 		{isLoading}
 		onFilesAdd={handleFilesAdd}
+		onImageGenerationToggle={() => (imageGeneration = !imageGeneration)}
 		{onStop}
 		onSubmit={() => handleSubmit()}
 		onSystemPromptClick={handleSystemPromptClick}

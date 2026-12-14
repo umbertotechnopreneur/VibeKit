@@ -5,7 +5,7 @@ import { literal, readVisionJson } from './draft-engine';
 import { documentPreview } from './document-reader';
 import { creativeAvailable } from './engines';
 import type { ImageContext, ImagePlan, ImageStep } from './image-request';
-import { recognizeLines, type OcrLine } from './ocr-lines';
+import { recognizeLines, type OcrLine, type OcrSession } from './ocr-lines';
 import type { Rect } from './precision';
 
 const box = {
@@ -176,7 +176,8 @@ function printedLines(lines: OcrLine[], canvas: HTMLCanvasElement) {
 
 export async function chooseImageTools(
 	context: ImageContext, plan: ImagePlan, canvas: HTMLCanvasElement, model: string,
-	signal: AbortSignal, preview: (id: number) => Promise<string>, status: (text: string) => void
+	signal: AbortSignal, preview: (id: number) => Promise<string>, status: (text: string) => void,
+	ocrSession: OcrSession
 ): Promise<Selection> {
 	const catalogTools = await catalog(plan, signal);
 	const page = documentPreview(canvas, null);
@@ -186,7 +187,7 @@ export async function chooseImageTools(
 	let lines: OcrLine[] | undefined;
 	let ocr: ReturnType<typeof printedLines> | undefined;
 	async function read() {
-		lines ??= await recognizeLines(canvas, null, signal);
+		lines ??= await recognizeLines(canvas, null, signal, { session: ocrSession });
 		ocr ??= printedLines(lines, canvas);
 	}
 	const ask = (text: string): Decision => ({ name: 'ask_clarification', text });
@@ -204,8 +205,8 @@ export async function chooseImageTools(
 			(!step.tableRows || t === tools.inspect || t === tools.ask || t === tools.insert || t === tools.read) &&
 			(!step.replacement || t === tools.inspect || t === tools.ask || t === tools.replace));
 		if (step.replacement && !available.includes(tools.replace))
-			return ask(it ? 'La lettura del testo non è disponibile. Controlla OCR in LLM.cmd.'
-				: 'Text recognition is unavailable. Check OCR in LLM.cmd.');
+			return ask(it ? 'La lettura del testo non è disponibile. Installa PP-OCRv5 Latin in Setup → OCR and background repair.'
+				: 'Text recognition is unavailable. Install PP-OCRv5 Latin under Setup → OCR and background repair.');
 		const observations: Record<string, unknown> = {
 			excerpts: context.turns.flatMap(t => t.excerpts), printedLines: ocr
 		};

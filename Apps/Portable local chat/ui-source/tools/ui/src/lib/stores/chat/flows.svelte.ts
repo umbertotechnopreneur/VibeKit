@@ -46,7 +46,7 @@ export interface ChatFlowsHost {
 	cancelPreEncode(): void;
 	clearChatStreaming(convId: string, messageId?: string): void;
 	cleanupStreaming(convId: string): void;
-	createAssistantMessage(parentId?: string): Promise<DatabaseMessage>;
+	createAssistantMessage(convId: string, parentId: string, expectedCurrentNode?: string | null): Promise<DatabaseMessage>;
 	getApiOptions(): Record<string, unknown>;
 	getOrCreateAbortController(convId: string): AbortController;
 	isChatLoadingInternal(convId: string): boolean;
@@ -117,7 +117,7 @@ export class ChatMessageFlows {
 			// internal converter preserves tool_calls and extras when present.
 			// Reconstructing a bare {role, content} here would drop those fields
 			// and break continue_final_message for messages with tool calls.
-			const contextWithContinue = conversationsStore.activeMessages.slice(0, idx + 1);
+			const contextWithContinue = [...filterByLeafNodeId(allMessages, messageId, false)];
 
 			let appendedContent = '';
 			let appendedReasoning = '';
@@ -280,18 +280,19 @@ export class ChatMessageFlows {
 						sibling.timestamp > latest.timestamp ? sibling : latest
 					);
 
-					await conversationsStore.updateCurrentNode(findLeafNode(allMessages, latestSibling.id));
+					await conversationsStore.updateCurrentNode(activeConv.id, findLeafNode(allMessages, latestSibling.id));
 				} else if (messageToDelete.parent) {
 					await conversationsStore.updateCurrentNode(
+						activeConv.id,
 						findLeafNode(allMessages, messageToDelete.parent)
 					);
 				}
 			}
 
 			await DatabaseService.deleteMessageCascading(activeConv.id, messageId);
-			await conversationsStore.refreshActiveMessages();
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 
-			conversationsStore.updateConversationTimestamp();
+			conversationsStore.updateConversationTimestamp(activeConv.id);
 		} catch (error) {
 			console.error('Failed to delete message:', error);
 		}
@@ -328,15 +329,15 @@ export class ChatMessageFlows {
 					msg.parent!
 				);
 
-				await conversationsStore.updateCurrentNode(newMessage.id);
+				await conversationsStore.updateCurrentNode(activeConv.id, newMessage.id);
 			} else {
 				await DatabaseService.updateMessage(msg.id, { content: newContent });
-				conversationsStore.updateMessageAtIndex(idx, { content: newContent });
+				conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), { content: newContent });
 			}
 
-			conversationsStore.updateConversationTimestamp();
+			conversationsStore.updateConversationTimestamp(activeConv.id);
 
-			await conversationsStore.refreshActiveMessages();
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 		} catch (error) {
 			console.error('Failed to edit assistant message:', error);
 		}
@@ -385,7 +386,7 @@ export class ChatMessageFlows {
 				};
 
 				await DatabaseService.updateMessage(msg.id, updates);
-				conversationsStore.updateMessageAtIndex(idx, updates);
+				conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), updates);
 				messageIdForResponse = msg.id;
 			} else {
 				// Has children - create a new branch as sibling
@@ -399,6 +400,7 @@ export class ChatMessageFlows {
 						content: newContent,
 						convId: msg.convId,
 						extra: extrasToUse,
+						imageGeneration: msg.imageGeneration,
 						model: msg.model,
 						role: msg.role,
 						timestamp: Date.now(),
@@ -408,19 +410,19 @@ export class ChatMessageFlows {
 					parentId
 				);
 
-				await conversationsStore.updateCurrentNode(newMessage.id);
+				await conversationsStore.updateCurrentNode(activeConv.id, newMessage.id);
 				messageIdForResponse = newMessage.id;
 			}
 
-			conversationsStore.updateConversationTimestamp();
+			conversationsStore.updateConversationTimestamp(activeConv.id);
 
 			if (isFirstUserMessage && newContent.trim())
 				await conversationsStore.applyTitleFromContent(activeConv.id, newContent);
 
-			await conversationsStore.refreshActiveMessages();
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 
 			if (msg.role === MessageRole.USER)
-				await this.generateResponseForMessage(messageIdForResponse);
+				await this.generateResponseForMessage(activeConv.id, messageIdForResponse);
 		} catch (error) {
 			console.error('Failed to edit message with branching:', error);
 		}
@@ -535,27 +537,20 @@ export class ChatMessageFlows {
 
 		if (!result) return;
 
-		const { index: messageIndex } = result;
+		const { index: messageIndex, message } = result;
+		const parentMessageId = message.parent;
+		if (!parentMessageId) return;
+		const conversationPath = conversationsStore.activeMessages.slice(0, messageIndex);
+		this.host.setChatLoading(activeConv.id, true);
+		this.host.clearChatStreaming(activeConv.id);
 
 		try {
-			const messagesToRemove = conversationsStore.activeMessages.slice(messageIndex);
-
-			await DatabaseService.deleteMessageCascading(activeConv.id, messagesToRemove[0].id);
-			conversationsStore.sliceActiveMessages(messageIndex);
-			conversationsStore.updateConversationTimestamp();
-			this.host.setChatLoading(activeConv.id, true);
-			this.host.clearChatStreaming(activeConv.id);
-			const parentMessageId =
-				conversationsStore.activeMessages.length > 0
-					? conversationsStore.activeMessages[conversationsStore.activeMessages.length - 1].id
-					: undefined;
-			const assistantMessage = await this.host.createAssistantMessage(parentMessageId);
-
-			conversationsStore.addMessageToActive(assistantMessage);
-			await this.host.streamChatCompletion(
-				conversationsStore.activeMessages.slice(0, -1),
-				assistantMessage
-			);
+			await DatabaseService.deleteMessageCascading(activeConv.id, message.id);
+			const current = await DatabaseService.getConversation(activeConv.id);
+			const assistantMessage = await this.host.createAssistantMessage(activeConv.id, parentMessageId, current?.currNode === parentMessageId ? parentMessageId : null);
+			conversationsStore.updateConversationTimestamp(activeConv.id);
+			await conversationsStore.refreshActiveMessages(activeConv.id);
+			await this.host.streamChatCompletion(conversationPath, assistantMessage);
 		} catch (error) {
 			if (!isAbortError(error)) console.error('Failed to regenerate message:', error);
 
@@ -599,9 +594,8 @@ export class ChatMessageFlows {
 				parentMessage.id
 			);
 
-			await conversationsStore.updateCurrentNode(newAssistantMessage.id);
-			conversationsStore.updateConversationTimestamp();
-			await conversationsStore.refreshActiveMessages();
+			conversationsStore.updateConversationTimestamp(activeConv.id);
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 			const conversationPath = filterByLeafNodeId(
 				allMessages,
 				parentMessage.id,
@@ -637,33 +631,30 @@ export class ChatMessageFlows {
 
 		const { index: messageIndex, message: messageToUpdate } = result;
 		const originalContent = messageToUpdate.content;
+		const nextMessageId = conversationsStore.activeMessages[messageIndex + 1]?.id;
+		const conversationPath = conversationsStore.activeMessages.slice(0, messageIndex + 1);
 
 		try {
 			const allMessages = await conversationsStore.getConversationMessages(activeConv.id);
 			const rootMessage = allMessages.find((m) => m.type === 'root' && m.parent === null);
 			const isFirstUserMessage = rootMessage && messageToUpdate.parent === rootMessage.id;
 
-			conversationsStore.updateMessageAtIndex(messageIndex, { content: newContent });
+			conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(messageId), { content: newContent });
 			await DatabaseService.updateMessage(messageId, { content: newContent });
 
 			if (isFirstUserMessage && newContent.trim())
 				await conversationsStore.applyTitleFromContent(activeConv.id, newContent);
 
-			const messagesToRemove = conversationsStore.activeMessages.slice(messageIndex + 1);
-
-			if (messagesToRemove.length > 0)
-				await DatabaseService.deleteMessageCascading(activeConv.id, messagesToRemove[0].id);
-
-			conversationsStore.sliceActiveMessages(messageIndex + 1);
-			conversationsStore.updateConversationTimestamp();
+			if (nextMessageId) await DatabaseService.deleteMessageCascading(activeConv.id, nextMessageId);
+			conversationPath[conversationPath.length - 1] = { ...messageToUpdate, content: newContent };
+			conversationsStore.updateConversationTimestamp(activeConv.id);
 			this.host.setChatLoading(activeConv.id, true);
 			this.host.clearChatStreaming(activeConv.id);
-			const assistantMessage = await this.host.createAssistantMessage();
-
-			conversationsStore.addMessageToActive(assistantMessage);
-			await conversationsStore.updateCurrentNode(assistantMessage.id);
+			const current = await DatabaseService.getConversation(activeConv.id);
+			const assistantMessage = await this.host.createAssistantMessage(activeConv.id, messageId, current?.currNode === messageId ? messageId : null);
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 			await this.host.streamChatCompletion(
-				conversationsStore.activeMessages.slice(0, -1),
+				conversationPath,
 				assistantMessage,
 				undefined,
 				() => {
@@ -721,9 +712,8 @@ export class ChatMessageFlows {
 				anchorMessage.id
 			);
 
-			await conversationsStore.updateCurrentNode(newAssistantMessage.id);
-			conversationsStore.updateConversationTimestamp();
-			await conversationsStore.refreshActiveMessages();
+			conversationsStore.updateConversationTimestamp(activeConv.id);
+			await conversationsStore.refreshActiveMessages(activeConv.id);
 			const conversationPath = filterByLeafNodeId(
 				allMessages,
 				anchorMessage.id,
@@ -738,42 +728,27 @@ export class ChatMessageFlows {
 		}
 	}
 
-	private async generateResponseForMessage(userMessageId: string): Promise<void> {
-		const activeConv = conversationsStore.activeConversation;
-
-		if (!activeConv) return;
-
-		this.host.showErrorDialog(null);
-		this.host.setChatLoading(activeConv.id, true);
-		this.host.clearChatStreaming(activeConv.id);
+	private async generateResponseForMessage(convId: string, userMessageId: string): Promise<void> {
+		if (conversationsStore.activeConversation?.id === convId) this.host.showErrorDialog(null);
+		this.host.setChatLoading(convId, true);
+		this.host.clearChatStreaming(convId);
 
 		try {
-			const allMessages = await conversationsStore.getConversationMessages(activeConv.id);
+			const allMessages = await conversationsStore.getConversationMessages(convId);
+			if (!findMessageById(allMessages, userMessageId)) throw new Error('The message is no longer available.');
 			const conversationPath = filterByLeafNodeId(
 				allMessages,
 				userMessageId,
 				false
 			) as DatabaseMessage[];
-			const assistantMessage = await DatabaseService.createMessageBranch(
-				{
-					children: [],
-					content: '',
-					convId: activeConv.id,
-					model: null,
-					role: MessageRole.ASSISTANT,
-					timestamp: Date.now(),
-					toolCalls: '',
-					type: MessageType.TEXT
-				},
-				userMessageId
-			);
+			const assistantMessage = await this.host.createAssistantMessage(convId, userMessageId);
 
 			conversationsStore.addMessageToActive(assistantMessage);
 
 			await this.host.streamChatCompletion(conversationPath, assistantMessage);
 		} catch (error) {
 			console.error('Failed to generate response:', error);
-			this.host.setChatLoading(activeConv.id, false);
+			this.host.setChatLoading(convId, false);
 		}
 	}
 

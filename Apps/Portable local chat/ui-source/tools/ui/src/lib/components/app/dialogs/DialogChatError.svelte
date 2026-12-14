@@ -61,7 +61,7 @@
 		{#if isContextOverflow}
 			<div class="space-y-2 text-sm">
 				<p>Start a new chat and attach the image again.</p>
-				<p>To keep more conversation history, open LLM.cmd and increase Context tokens under Engine settings. For example, try 16,384 tokens if the computer has enough memory. Restart the server to apply the setting.</p>
+				<p>To keep more conversation history, increase Context tokens under Settings in the Portable Local Chat launcher. Restart the server to apply the setting.</p>
 				<p class="text-muted-foreground">Closing this message leaves the existing conversation available.</p>
 			</div>
 		{/if}

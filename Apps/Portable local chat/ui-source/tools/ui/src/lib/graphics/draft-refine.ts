@@ -6,6 +6,7 @@ import type { Quality } from './draft-quality';
 import type { DocumentDraft, DraftStyle } from './draft-engine';
 import { printPickList, printVariant } from './print-pick-list';
 import { report } from './progress';
+import type { OcrSession } from './ocr-lines';
 
 export type Trial = {
 	loop: number;
@@ -31,6 +32,7 @@ interface PrintJob {
 	quality: Quality;
 	limit: number;
 	timeout: AbortSignal;
+	ocr?: OcrSession;
 	enabled: () => boolean;
 	onStart: (loop: number) => void;
 	onResult: (trial: Trial, best?: Blob) => void;
@@ -67,7 +69,7 @@ export async function refineDraft(job: PrintJob) {
 			try {
 				size = canvas.width + ' × ' + canvas.height;
 				report(signal, 'Encoding PNG', size + ' px');
-				png = await exportGraphic(canvas, 'png');
+				png = await exportGraphic(canvas);
 			} finally {
 				canvas.width = canvas.height = 0;
 			}
@@ -78,7 +80,7 @@ export async function refineDraft(job: PrintJob) {
 			throw new Error(it ? 'Testo troppo lungo per la distinta.' : 'Text too long for the pick list.');
 		}
 		signal.throwIfAborted();
-		const check = await checkPrint(png, sheet, cells, model, it, signal, timeout);
+		const check = await checkPrint(png, sheet, cells, model, it, signal, timeout, job.ocr);
 		signal.throwIfAborted();
 		const score = readbackScore(check);
 		// Prefer the least altered print on ties. Never replace the user's fields.

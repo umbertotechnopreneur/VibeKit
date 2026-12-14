@@ -75,15 +75,6 @@ function availableFamilies() {
 
 export const fontFamilies = availableFamilies();
 
-type Edit = {
-	kind: 'text' | 'erase' | 'logo';
-	text: string;
-	style: TextStyle;
-	logo?: HTMLCanvasElement;
-	background?: string;
-	cleaned?: HTMLCanvasElement;
-};
-
 function surface(width: number, height: number, read = false) {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
@@ -481,53 +472,4 @@ export function printedGlyphs(
 	} finally {
 		ctx.canvas.width = ctx.canvas.height = 0;
 	}
-}
-
-/** Reuse the working copy for a batch, sampling every edit from the unchanged source. */
-export function paintEdit(source: HTMLCanvasElement, region: Rect, edit: Edit, destination?: HTMLCanvasElement): HTMLCanvasElement {
-	const box = bounds(source, region);
-	const { x, y, width, height } = box;
-	const { cleaned, background, logo, text, style } = edit;
-	const ctx = destination ? destination.getContext('2d') : surface(source.width, source.height);
-	if (!ctx || source === destination) throw new Error('A separate drawing surface is required.');
-	if (!destination) ctx.drawImage(source, 0, 0);
-	ctx.save();
-	ctx.beginPath();
-	ctx.rect(x, y, width, height);
-	ctx.clip();
-	if (background !== 'original') ctx.clearRect(x, y, width, height);
-	if (cleaned) {
-		if (cleaned.width !== source.width || cleaned.height !== source.height) {
-			throw new Error('The cleaned image must match the original dimensions.');
-		}
-		ctx.drawImage(cleaned, x, y, width, height, x, y, width, height);
-	} else if (background !== 'original') {
-		if (background) ctx.fillStyle = background;
-		else {
-			const [r, g, b, a] = sampleBackground(source, box);
-			ctx.fillStyle = `rgba(${r},${g},${b},${a / 255})`;
-		}
-		ctx.fillRect(x, y, width, height);
-	}
-	if (edit.kind === 'logo') {
-		if (!logo?.width || !logo.height) throw new Error('Select a replacement logo.');
-		const scale = Math.min(width / logo.width, height / logo.height);
-		const w = logo.width * scale;
-		const h = logo.height * scale;
-		ctx.imageSmoothingQuality = 'high';
-		ctx.drawImage(logo, x + (width - w) / 2, y + (height - h) / 2, w, h);
-	} else if (edit.kind === 'text' && text.trim()) {
-		setFont(ctx, style);
-		ctx.fillStyle = style.color;
-		const m = measure(ctx, text);
-		const pad = Math.min(width / 6, height / 6, Math.max(1, Math.round(height * 0.035)));
-		const scale = Math.min(1, (height - 2 * pad) / m.height, (width - 2 * pad) / m.width);
-		const align = style.align === 'left' ? 0 : style.align === 'right' ? 1 : 0.5;
-		const dx = pad + (width - 2 * pad - m.width * scale) * align;
-		ctx.translate(x + dx, y + (height - m.height * scale) / 2);
-		ctx.scale(scale, scale);
-		ctx.fillText(text, m.left, m.top);
-	}
-	ctx.restore();
-	return ctx.canvas;
 }

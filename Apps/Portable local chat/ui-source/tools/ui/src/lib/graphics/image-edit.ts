@@ -1,15 +1,15 @@
-import { AttachmentType } from '$lib/enums';
-import type { DatabaseMessage, DatabaseMessageExtraImageFile } from '$lib/types';
+import type { DatabaseMessage } from '$lib/types';
 import { createDraft, literal, matchField, readVisionJson } from './draft-engine';
-import { loadQuality } from './draft-quality';
+import { documentQuality } from './draft-quality';
 import { refineDraft } from './draft-refine';
 import { documentPreview } from './document-reader';
 import { generate, repair, RepairSession } from './engines';
 import { exportGraphic, loadGraphic } from './files';
 import { appendHandwriting } from './handwriting';
+import { imageResult, readImageAttachment } from './image-media';
 import type { ImageContext, ImagePlan, ImageStep } from './image-request';
 import { chooseImageTools, type WriteAction } from './image-tools';
-import { recognizeLines, type OcrLine } from './ocr-lines';
+import { OcrSession, recognizeLines, type OcrLine } from './ocr-lines';
 import { readPickList, updatePickList, writePickList } from './pick-list';
 import { preparePrintedText, type Rect } from './precision';
 import { prepareSurface } from './printed-surface';
@@ -17,26 +17,18 @@ import { prepareSurface } from './printed-surface';
 type Reply = Pick<DatabaseMessage, 'content' | 'extra' | 'imageEdit' | 'imageSource' | 'imageReview'>;
 type Output = { png: Blob; confirmed: boolean; printReview?: 'fallback' | 'uncertain' };
 
-async function readSource(source: DatabaseMessageExtraImageFile, it: boolean, signal: AbortSignal) {
-	// Never fetch a remote URL from a saved or imported conversation.
-	if (source.base64Url.length > 140_000_000 || !/^data:image\/(?:png|jpeg|webp);base64,/i.test(source.base64Url))
-		throw new Error(it ? 'Allega un PNG, JPEG o WebP fino a 100 MiB.' : 'Attach a PNG, JPEG or WebP up to 100 MiB.');
-	const blob = await (await fetch(source.base64Url, { signal })).blob();
-	return new File([blob], source.name, { type: blob.type });
-}
-
 async function printDocument(
-	file: File, task: ImagePlan, model: string, signal: AbortSignal, step: ImageStep
+	file: File, task: ImagePlan, model: string, signal: AbortSignal, step: ImageStep, ocr: OcrSession
 ): Promise<Output> {
 	const it = task.italian;
-	const quality = loadQuality();
+	const quality = documentQuality;
 	const timeout = AbortSignal.timeout(quality.seconds * 1000);
 	let reading = 1;
 	const plan = await createDraft(file, {
 		kind: 'table', instruction: step.instruction, userText: task.userText, italian: it, needsPoint: false,
 		expectedRows: step.tableRows, fillBlank: step.fillBlank
 	}, null, model, signal, {
-		limit: quality.loops, timeout, enabled: () => true, onRead: n => reading = n
+		limit: quality.loops, timeout, ocr, enabled: () => true, onRead: n => reading = n
 	});
 	const original = plan.draft.kind === 'table' && plan.draft.grid ? null : await readPickList(file);
 	const sheet = original && updatePickList(original, plan.draft);
@@ -45,7 +37,7 @@ async function printDocument(
 		: 'I could not place the new row. Attach a clearer image of the table.');
 	let output: Output | undefined;
 	await refineDraft({
-		file, plan, sheet, model, it, signal, quality, timeout,
+		file, plan, sheet, model, it, signal, quality, timeout, ocr,
 		limit: quality.loops - reading + 1, enabled: () => true, onStart: () => {},
 		onResult: (trial, best) => {
 			if (best) output = { png: best, confirmed: trial.score === 2 * trial.check.total };
@@ -101,13 +93,39 @@ function prepareLines(
 	return edits;
 }
 
-async function verifyLines(result: HTMLCanvasElement, edits: LineEdit[], signal: AbortSignal) {
+function findUnchangedLines(edits: LineEdit[], current: OcrLine[]): LineEdit[] | null {
+	const verified: LineEdit[] = [];
+	const claimed = new Set<number>();
+	for (const edit of edits) {
+		const original = edit.line.box;
+		const text = edit.line.text.normalize('NFC');
+		const candidates = current.filter(line => {
+			if (line.text.normalize('NFC') !== text) return false;
+			const actual = line.box;
+			const horizontal = Math.min(original.x + original.width, actual.x + actual.width) -
+				Math.max(original.x, actual.x);
+			const vertical = Math.min(original.y + original.height, actual.y + actual.height) -
+				Math.max(original.y, actual.y);
+			return horizontal >= 0.65 * Math.max(original.width, actual.width) &&
+				vertical >= 0.6 * Math.max(original.height, actual.height);
+		});
+		if (candidates.length !== 1 || claimed.has(candidates[0].id)) return null;
+		const line = candidates[0];
+		claimed.add(line.id);
+		verified.push({ line, draft: { ...edit.draft, lines: current, lineId: line.id } });
+	}
+	return verified;
+}
+
+async function verifyLines(
+	result: HTMLCanvasElement, edits: LineEdit[], signal: AbortSignal, ocr: OcrSession
+) {
 	const check = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
 	try {
 		const { x, y, width, height } = edits[0].line.box;
 		const margin = Math.ceil(height * 0.25);
 		const area = { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin };
-		const rows = await recognizeLines(result, edits.length === 1 ? area : null, check);
+		const rows = await recognizeLines(result, edits.length === 1 ? area : null, check, { session: ocr, progress: signal });
 		const normalize = (s: string) => s.normalize('NFC').trim().replace(/\s+/gu, ' ');
 		return edits.every(({ line, draft }) => {
 			const b = line.box;
@@ -167,7 +185,7 @@ async function refinePrint(
 	const faces = [layout.style, ...(layout.style.alternatives ?? [])];
 	const reference = detail(source, surface.area);
 	const seen = new Set<string>();
-	const limit = loadQuality().loops;
+	const limit = documentQuality.loops;
 	let best: { trial: PrintTrial; pixels: ImageData; score: number } | undefined;
 	let trial: PrintTrial = { face: 0, fold: 1, stroke: 0 };
 	for (let n = 0; n < limit; n++) {
@@ -236,11 +254,12 @@ async function execute(
 	const { canvas } = await loadGraphic(file);
 	let working = canvas;
 	let painted: HTMLCanvasElement | undefined;
+	const ocr = new OcrSession();
 	const previews = new Map<number, string>();
 	async function reference(id: number) {
 		const cached = previews.get(id);
 		if (cached) return cached;
-		const detail = await readSource(context.images[id], it, signal);
+		const detail = await readImageAttachment(context.images[id], it, signal);
 		const { canvas: crop } = await loadGraphic(detail);
 		try {
 			const url = documentPreview(crop, null);
@@ -251,7 +270,7 @@ async function execute(
 		}
 	}
 	try {
-		const selection = await chooseImageTools(context, task, canvas, model, signal, reference, status);
+		const selection = await chooseImageTools(context, task, canvas, model, signal, reference, status, ocr);
 		signal.throwIfAborted();
 		if ('text' in selection) return selection.name === 'answer'
 			? { content: selection.text }
@@ -265,7 +284,7 @@ async function execute(
 		const visuals = actions.filter(a => a.name === 'edit_image' || a.name === 'remove_object');
 		let edits: LineEdit[] = [];
 		if (changes.length) {
-			const lines = selection.lines ?? await recognizeLines(canvas, null, signal);
+			const lines = selection.lines ?? await recognizeLines(canvas, null, signal, { session: ocr });
 			try {
 				edits = prepareLines(changes, lines, canvas, it);
 			} catch (error) {
@@ -287,6 +306,17 @@ async function execute(
 			working = next;
 		}
 		if (visuals.length) {
+			if (edits.length) {
+				const changedLines = await recognizeLines(working, null, signal, { session: ocr });
+				const verified = findUnchangedLines(edits, changedLines);
+				if (!verified) return {
+					content: it
+						? 'Il ritocco visivo ha reso irriconoscibile una riga da correggere. Puoi indicare una zona che non comprende quella riga?'
+						: 'A line to be edited could not be located after the visual change. Can you choose an area that leaves that line intact?',
+					imageEdit: 'clarification'
+				};
+				edits = verified;
+			}
 			confirmed = await verifyVisual(canvas, working, visuals.map(a => a.step.instruction), model, it, signal);
 			canvas.width = canvas.height = 0;
 		}
@@ -313,7 +343,7 @@ async function execute(
 				}
 				status(it ? 'Rileggo il testo…' : 'Reading back the text…');
 				working.width = working.height = 0;
-				confirmed = await verifyLines(painted, edits, signal) && confirmed && !printReview;
+				confirmed = await verifyLines(painted, edits, signal, ocr) && confirmed && !printReview;
 			}
 			signal.throwIfAborted();
 			for (const paragraph of paragraphs) {
@@ -328,7 +358,7 @@ async function execute(
 				confirmed = confirmed && next.confirmed;
 			}
 			signal.throwIfAborted();
-			let png = await exportGraphic(painted ?? working, 'png');
+			let png = await exportGraphic(painted ?? working);
 			// Source templates may carry the current operator. Never reprint
 			// a whole sheet for a text change or consult sample annotations.
 			if (edits.length === 1 && !visuals.length && !paragraphs.length) {
@@ -354,12 +384,13 @@ async function execute(
 			signal.throwIfAborted();
 			const source = output ? new File([output.png], 'page.png', { type: 'image/png' }) : file;
 			status(it ? 'Leggo la griglia e allineo le righe…' : 'Reading the grid and aligning rows…');
-			const result = await printDocument(source, task, model, signal, step);
+			const result = await printDocument(source, task, model, signal, step, ocr);
 			output = { png: result.png, confirmed: result.confirmed && (output?.confirmed ?? true), printReview: output?.printReview };
 		}
 		if (!output) throw new Error(it ? 'Non riesco a produrre il PNG.' : 'Could not produce the PNG.');
 		return output;
 	} finally {
+		ocr.dispose();
 		if (painted) painted.width = painted.height = 0;
 		if (working !== canvas) working.width = working.height = 0;
 		canvas.width = canvas.height = 0;
@@ -373,31 +404,19 @@ export async function editImage(
 	if (task.mode === 'clarify')
 		return { content: task.instruction, imageEdit: 'clarification', imageSource: task.source };
 	status(it ? 'Leggo l’immagine…' : 'Reading the image…');
-	const file = await readSource(context.images[task.source], it, signal);
+	const file = await readImageAttachment(context.images[task.source], it, signal);
 	const output = await execute(file, context, task, model, signal, status);
 	signal.throwIfAborted();
 	if ('content' in output) return output.imageEdit === 'clarification'
 		? { ...output, imageSource: task.source } : output;
 	const { png, confirmed, printReview } = output;
-	if (png.size > 100 * 1024 * 1024) throw new Error(it
-		? 'Il PNG supera 100 MiB. Usa un’immagine più piccola.'
-		: 'The PNG exceeds 100 MiB. Try a smaller image.');
-	const base64Url = await new Promise<string>((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () => resolve(reader.result as string);
-		reader.onerror = () => reject(reader.error);
-		reader.readAsDataURL(png);
-	});
-	return {
-		content: printReview === 'fallback'
+	const content = printReview === 'fallback'
 			? (it ? 'Ho ricostruito lo sfondo dai pixel vicini senza LaMa. Controlla il testo e le pieghe.'
 				: 'I used nearby pixels to reconstruct the background without LaMa. Check the text and folds.')
 			: printReview === 'uncertain'
 			? (it ? 'Non ho potuto confermare la resa della stampa sulla carta. Controlla il testo e le pieghe.'
 				: 'I could not confirm the print quality on the paper. Check the text and folds.')
 			: confirmed ? (it ? 'Immagine modificata.' : 'Image updated.')
-			: (it ? 'Non ho potuto confermare tutte le modifiche. Controlla l’immagine.' : 'I could not confirm all changes. Review the image.'),
-		imageEdit: 'result', imageReview: !confirmed,
-		extra: [{ type: AttachmentType.IMAGE, base64Url, size: png.size, name: it ? 'immagine.png' : 'image.png' }]
-	};
+			: (it ? 'Non ho potuto confermare tutte le modifiche. Controlla l’immagine.' : 'I could not confirm all changes. Review the image.');
+	return await imageResult(png, content, it, signal, !confirmed);
 }

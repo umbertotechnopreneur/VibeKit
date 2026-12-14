@@ -1,5 +1,5 @@
 import { AttachmentType, ReasoningEffort, ToolSource } from '$lib/enums';
-import type { ChatMessageTimings, ChatMessageType, ChatRole } from '$lib/types/chat';
+import type { ChatMessageTimings, ChatMessageType, ChatRole, ImageGenerationOptions } from '$lib/types/chat';
 
 /**
  * @deprecated Legacy per-conversation MCP server flags. MCP server enabled
@@ -136,8 +136,9 @@ export interface DatabaseMessage {
 	isSynthetic?: boolean;
 	children: string[];
 	extra?: DatabaseMessageExtra[];
-	/** Local image editing turns persist with their conversation branch. */
-	imageEdit?: 'result' | 'clarification' | 'awaiting-time';
+	/** Local image requests and results persist with their conversation branch. */
+	imageGeneration?: ImageGenerationOptions;
+	imageEdit?: 'result' | 'clarification' | 'failed';
 	/** Full-page attachment index within this pending image request. */
 	imageSource?: number;
 	imageReview?: boolean;

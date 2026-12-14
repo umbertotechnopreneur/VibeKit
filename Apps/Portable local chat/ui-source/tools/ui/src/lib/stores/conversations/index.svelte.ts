@@ -65,16 +65,28 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * instead of a linear scan of activeMessages on every token.
 	 */
 	private lastMessageIndex: { id: string; index: number } | null = null;
+	private navigationRevision = 0;
 
 	get preferences() {
 		return this._preferences;
+	}
+
+	get navigationVersion(): number {
+		return this.navigationRevision;
 	}
 
 	/**
 	 * Adds a message to the active messages array
 	 */
 	addMessageToActive(message: DatabaseMessage): void {
+		if (this.activeConversation?.id !== message.convId ||
+			this.activeMessages.some(row => row.id === message.id)) return;
+		const visibleLeaf = this.activeMessages.at(-1);
+		const siblingTool = message.role === MessageRole.TOOL && visibleLeaf?.role === MessageRole.TOOL &&
+			visibleLeaf.parent === message.parent;
+		if (visibleLeaf && visibleLeaf.id !== message.parent && !siblingTool) return;
 		this.activeMessages.push(message);
+		this.activeConversation.currNode = message.id;
 	}
 
 	/**
@@ -240,6 +252,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * Clears the active conversation and messages.
 	 */
 	clearActiveConversation(): void {
+		this.navigationRevision++;
 		this.activeConversation = null;
 		this.activeMessages = [];
 		// reload defaults so new chats inherit persisted state
@@ -262,7 +275,9 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * @param name - Optional name for the conversation
 	 * @returns The ID of the created conversation
 	 */
-	async createConversation(name?: string): Promise<string> {
+	async createConversation(name?: string, expectedNavigation = this.navigationRevision): Promise<string> {
+		const activate = expectedNavigation === this.navigationRevision;
+		const navigation = activate ? ++this.navigationRevision : expectedNavigation;
 		const conversationName = name || `Chat ${new Date().toLocaleString()}`;
 		// The tool policy is seeded from the current defaults: edits made inside
 		// the conversation afterwards live on its row and do not flow back into
@@ -275,9 +290,10 @@ class ConversationsStore implements ConversationsPreferencesHost {
 			...this.preferences.getToolPolicySnapshot()
 		});
 
-		this.preferences.pendingCwd = null;
-
 		this.conversations = [conversation, ...this.conversations];
+		if (!activate || navigation !== this.navigationRevision) return conversation.id;
+
+		this.preferences.pendingCwd = null;
 		this.activeConversation = conversation;
 		this.activeMessages = [];
 
@@ -378,11 +394,12 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * @param convId - The conversation ID to download
 	 */
 	async downloadConversation(convId: string): Promise<void> {
-		const [exportedConversation] = await this.getConversationsForExport([convId]);
-
-		if (!exportedConversation) return;
-
-		ConversationTransferService.downloadConversationFile(exportedConversation);
+		try {
+			const [exportedConversation] = await this.getConversationsForExport([convId]);
+			if (exportedConversation) ConversationTransferService.downloadConversationFile(exportedConversation);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : 'Failed to export the conversation.');
+		}
 	}
 
 	/**
@@ -519,6 +536,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * @returns True if conversation was loaded successfully
 	 */
 	async loadConversation(convId: string): Promise<boolean> {
+		const navigation = ++this.navigationRevision;
 		try {
 			const conversation = await DatabaseService.getConversation(convId);
 
@@ -526,14 +544,12 @@ class ConversationsStore implements ConversationsPreferencesHost {
 				return false;
 			}
 
-			// Drop any cwd the user drafted on the empty new-chat screen -
-			// it doesn't belong to this conversation.
-			this.preferences.pendingCwd = null;
-
 			const allMessages = await DatabaseService.getConversationMessages(convId);
+			if (navigation !== this.navigationRevision) return false;
 
 			// set conversation and messages in one sync block so effects never see
 			// the new conversation with the previous conversation's messages
+			this.preferences.pendingCwd = null;
 			this.lastLoadedMessages = { convId, messages: allMessages };
 			this.activeConversation = conversation;
 			this.activeMessages = conversation.currNode
@@ -562,18 +578,22 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * @param siblingId - The sibling message ID to navigate to
 	 */
 	async navigateToSibling(siblingId: string): Promise<void> {
-		if (!this.activeConversation) return;
+		const convId = this.activeConversation?.id;
+		if (!convId) return;
+		const navigation = ++this.navigationRevision;
 
-		const allMessages = await DatabaseService.getConversationMessages(this.activeConversation.id);
+		const allMessages = await DatabaseService.getConversationMessages(convId);
+		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
 		const rootMessage = allMessages.find((m) => m.type === 'root' && m.parent === null);
 		const currentFirstUserMessage = this.activeMessages.find(
 			(m) => m.role === MessageRole.USER && m.parent === rootMessage?.id
 		);
 		const currentLeafNodeId = findLeafNode(allMessages, siblingId);
 
-		await DatabaseService.updateCurrentNode(this.activeConversation.id, currentLeafNodeId);
-		this.activeConversation.currNode = currentLeafNodeId;
-		await this.refreshActiveMessages();
+		await this.updateCurrentNode(convId, currentLeafNodeId);
+		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
+		await this.refreshActiveMessages(convId);
+		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
 
 		if (rootMessage && this.activeMessages.length > 0) {
 			const newFirstUserMessage = this.activeMessages.find(
@@ -587,7 +607,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 					newFirstUserMessage.id !== currentFirstUserMessage.id ||
 					newFirstUserMessage.content.trim() !== currentFirstUserMessage.content.trim())
 			) {
-				await this.applyTitleFromContent(this.activeConversation.id, newFirstUserMessage.content);
+				await this.applyTitleFromContent(convId, newFirstUserMessage.content);
 			}
 		}
 	}
@@ -614,10 +634,12 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	/**
 	 * Refreshes active messages based on currNode after branch navigation.
 	 */
-	async refreshActiveMessages(): Promise<void> {
-		if (!this.activeConversation) return;
+	async refreshActiveMessages(convId = this.activeConversation?.id): Promise<void> {
+		if (!convId || this.activeConversation?.id !== convId) return;
+		const navigation = this.navigationRevision;
 
-		const allMessages = await DatabaseService.getConversationMessages(this.activeConversation.id);
+		const allMessages = await DatabaseService.getConversationMessages(convId);
+		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
 
 		if (allMessages.length === 0) {
 			this.activeMessages = [];
@@ -717,14 +739,13 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	}
 
 	/**
-	 * Updates the current node of the active conversation
-	 * @param nodeId - The new current node ID
+	 * Selects a branch in a specific conversation.
 	 */
-	async updateCurrentNode(nodeId: string): Promise<void> {
-		if (!this.activeConversation) return;
-
-		await DatabaseService.updateCurrentNode(this.activeConversation.id, nodeId);
-		this.activeConversation.currNode = nodeId;
+	async updateCurrentNode(convId: string, nodeId: string): Promise<void> {
+		const navigation = this.navigationRevision;
+		if (await DatabaseService.updateCurrentNode(convId, nodeId)) {
+			if (navigation === this.navigationRevision) this.applyConversationUpdate(convId, { currNode: nodeId });
+		}
 	}
 
 	/**

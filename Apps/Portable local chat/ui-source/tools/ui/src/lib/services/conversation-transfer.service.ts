@@ -6,14 +6,21 @@
  * DB access and store refreshes stay in conversationsStore.
  */
 
-import { EXPORT_CONV, NEWLINE, ZIP_MAGIC } from '$lib/constants';
+import { EXPORT_CONV, ZIP_MAGIC } from '$lib/constants';
 import {
 	FileExtensionText,
 	MimeTypeApplication,
-	MimeTypeText,
-	SessionRecordType
+	MimeTypeText
 } from '$lib/enums';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strToU8, Unzip, UnzipInflate, unzipSync, zipSync, type UnzipFileInfo } from 'fflate';
+import {
+	HISTORY_LIMITS,
+	readConversationHistory,
+	writeConversationHistory,
+	type HistoryReadBudget
+} from './conversation-history-format';
+
+const ZIP_READ_CHUNK_BYTES = 8 * 1024; // Limit work before each output budget check.
 
 export class ConversationTransferService {
 	/**
@@ -34,6 +41,8 @@ export class ConversationTransferService {
 			filename ?? ConversationTransferService.generateConversationFilename(conversation, msgs);
 		const jsonl = ConversationTransferService.serializeSessionToJsonl(data);
 		const blob = new Blob([jsonl], { type: MimeTypeText.JSONL });
+		if (msgs.length > HISTORY_LIMITS.messages || blob.size > HISTORY_LIMITS.fileBytes)
+			throw new Error('This conversation exceeds the history export limit.');
 
 		ConversationTransferService.triggerDownload(blob, downloadFilename);
 	}
@@ -52,8 +61,14 @@ export class ConversationTransferService {
 
 		const usedNames = new Set<string>();
 		const files: Record<string, Uint8Array> = {};
+		if (data.length > HISTORY_LIMITS.sessions)
+			throw new Error('Select fewer conversations for one export.');
+		let expandedBytes = 0;
+		let messages = 0;
 
 		for (const session of data) {
+			messages += session.messages.length;
+			if (messages > HISTORY_LIMITS.messages) throw new Error('Select fewer conversations for one export.');
 			const baseName = ConversationTransferService.generateConversationFilename(
 				session.conv,
 				session.messages
@@ -71,11 +86,17 @@ export class ConversationTransferService {
 			}
 			usedNames.add(entryName);
 
-			files[entryName] = strToU8(ConversationTransferService.serializeSessionToJsonl(session));
+			const bytes = strToU8(ConversationTransferService.serializeSessionToJsonl(session));
+			expandedBytes += bytes.byteLength;
+			if (bytes.byteLength > HISTORY_LIMITS.entryBytes || expandedBytes > HISTORY_LIMITS.expandedBytes)
+				throw new Error('The selected conversations exceed the history export limit.');
+			files[entryName] = bytes;
 		}
 
 		const archiveName = `${new Date().toISOString().split(EXPORT_CONV.ISO_DATE_TIME_SEPARATOR)[0]}_conversations${FileExtensionText.ZIP}`;
 		const zipped = zipSync(files);
+		if (zipped.byteLength > HISTORY_LIMITS.fileBytes)
+			throw new Error('The archive exceeds the history export limit. Select fewer conversations.');
 		const blob = new Blob([zipped], { type: MimeTypeApplication.ZIP });
 
 		ConversationTransferService.triggerDownload(blob, archiveName);
@@ -98,7 +119,7 @@ export class ConversationTransferService {
 			.substring(0, EXPORT_CONV.NAME_SUFFIX_MAX_LENGTH);
 		// If we have messages, use the timestamp of the newest message
 		const referenceDate = msgs?.length
-			? new Date(Math.max(...msgs.map((m) => m.timestamp)))
+			? new Date(msgs.reduce((latest, message) => Math.max(latest, message.timestamp), 0))
 			: new Date();
 		const iso = referenceDate.toISOString().slice(0, EXPORT_CONV.ISO_TIMESTAMP_SLICE);
 		const formattedDate = iso
@@ -110,48 +131,20 @@ export class ConversationTransferService {
 	}
 
 	/**
-	 * Parses an import file into conversations, accepting the current JSONL and
-	 * ZIP formats as well as the legacy JSON format. The format comes from the
-	 * contents, so an import works whatever the file is named.
+	 * Reads versioned JSONL and ZIP collections, including pre-version JSONL
+	 * exports. All archives share a byte and record budget.
 	 * @param file - The user-selected file
 	 * @returns The parsed conversations with their messages
 	 */
 	static async parseImportFile(file: File): Promise<ExportedConversation[]> {
+		if (!file.size || file.size > HISTORY_LIMITS.fileBytes) {
+			throw new Error('Choose a conversation history file up to 256 MiB.');
+		}
 		const bytes = new Uint8Array(await file.arrayBuffer());
-
-		if (ZIP_MAGIC.every((byte, index) => bytes[index] === byte)) {
-			const entries = unzipSync(bytes);
-			const sessions: ExportedConversation[] = [];
-
-			for (const [entryName, entryBytes] of Object.entries(entries)) {
-				if (!entryName.toLowerCase().endsWith(FileExtensionText.JSONL)) continue;
-
-				sessions.push(...ConversationTransferService.parseSessionsJsonl(strFromU8(entryBytes)));
-			}
-
-			return sessions;
-		}
-
-		const text = strFromU8(bytes);
-
-		if (ConversationTransferService.isSessionsJsonl(text)) {
-			return ConversationTransferService.parseSessionsJsonl(text);
-		}
-
-		// Legacy JSON format: an array of conversations or a single conversation object.
-		const parsed = JSON.parse(text);
-
-		if (Array.isArray(parsed)) {
-			return parsed;
-		}
-
-		if (parsed && typeof parsed === 'object' && 'conv' in parsed && 'messages' in parsed) {
-			return [parsed];
-		}
-
-		throw new Error(
-			'Invalid file format: expected array of conversations or single conversation object'
-		);
+		const budget: HistoryReadBudget = { conversations: new Set(), messageCount: 0 };
+		return ZIP_MAGIC.every((byte, index) => bytes[index] === byte)
+			? readZipHistory(bytes, budget)
+			: readConversationHistory(new TextDecoder('utf-8', { fatal: true }).decode(bytes), budget);
 	}
 
 	/**
@@ -163,43 +156,10 @@ export class ConversationTransferService {
 	 * @returns The parsed conversations with their messages
 	 */
 	static parseSessionsJsonl(text: string): ExportedConversation[] {
-		const sessions: ExportedConversation[] = [];
-
-		let current: ExportedConversation | null = null;
-
-		for (const line of text.split(NEWLINE)) {
-			const trimmed = line.trim();
-
-			if (!trimmed) continue;
-
-			const record = JSON.parse(trimmed);
-
-			if (record.type === SessionRecordType.SESSION) {
-				// Drop the discriminator and harness marker; the rest is the conversation.
-				const conv = { ...record };
-
-				delete conv.type;
-				delete conv.harness;
-				current = { conv: conv as DatabaseConversation, messages: [] };
-				sessions.push(current);
-			} else if (record.type === SessionRecordType.MESSAGE) {
-				if (!current) {
-					throw new Error('Invalid JSONL: message record before any session record');
-				}
-
-				const message = record.message as DatabaseMessage;
-
-				// `toolCalls` is parsed to an array on export; the DB stores it as a string.
-				if (message.toolCalls !== undefined && typeof message.toolCalls !== 'string') {
-					message.toolCalls = JSON.stringify(message.toolCalls);
-				}
-
-				current.messages.push(message);
-			}
-			// Ignore unknown record types for forward compatibility.
+		if (text.length > HISTORY_LIMITS.entryBytes) {
+			throw new Error('The conversation history is too large.');
 		}
-
-		return sessions;
+		return readConversationHistory(text, { conversations: new Set(), messageCount: 0 });
 	}
 
 	/**
@@ -210,40 +170,7 @@ export class ConversationTransferService {
 	 * @returns The JSONL string (one record per line)
 	 */
 	static serializeSessionToJsonl(data: ExportedConversation): string {
-		const { conv, messages } = data;
-		const sessionLine = JSON.stringify({
-			harness: EXPORT_CONV.HARNESS,
-			type: SessionRecordType.SESSION,
-			...conv
-		});
-		const messageLines = messages.map((message: DatabaseMessage) => {
-			// `toolCalls` is stored as a JSON string; drop it when empty, otherwise parse it.
-			const { toolCalls, ...rest } = message;
-			const normalized = toolCalls ? { ...rest, toolCalls: JSON.parse(toolCalls) } : rest;
-
-			return JSON.stringify({ message: normalized, type: SessionRecordType.MESSAGE });
-		});
-
-		return [sessionLine, ...messageLines].join(NEWLINE);
-	}
-
-	/**
-	 * Reports whether the text is the JSONL session format, whose first non-empty
-	 * line is a `SessionRecordType.SESSION` record. A legacy JSON export starts
-	 * with an array or an object that has no such discriminator.
-	 * @param text - The file contents
-	 */
-	private static isSessionsJsonl(text: string): boolean {
-		const trimmed = text.trimStart();
-		const lineEnd = trimmed.indexOf(NEWLINE);
-		const firstLine = lineEnd === -1 ? trimmed : trimmed.slice(0, lineEnd);
-
-		try {
-			return JSON.parse(firstLine).type === SessionRecordType.SESSION;
-		} catch {
-			// Not a standalone JSON record, so not the JSONL format.
-			return false;
-		}
+		return writeConversationHistory(data);
 	}
 
 	/**
@@ -260,4 +187,67 @@ export class ConversationTransferService {
 		document.body.removeChild(a);
 		URL.revokeObjectURL(url);
 	}
+}
+
+function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedConversation[] {
+	const expected = new Map<string, UnzipFileInfo>();
+	let declaredBytes = 0;
+	// Inspect the ZIP directory before allowing even the first entry to inflate.
+	unzipSync(bytes, {
+		filter(entry) {
+			if (!/^[^/\\:\u0000-\u001f]{1,251}\.jsonl$/i.test(entry.name) ||
+				expected.has(entry.name) || expected.size >= HISTORY_LIMITS.sessions ||
+				![0, 8].includes(entry.compression) || !Number.isSafeInteger(entry.originalSize) ||
+				entry.originalSize < 1 || entry.originalSize > HISTORY_LIMITS.entryBytes ||
+				!Number.isSafeInteger(entry.size) || entry.size < 1 || entry.size > bytes.length ||
+				(entry.compression === 0 && entry.size !== entry.originalSize)) {
+				throw new Error('The ZIP contains an invalid, duplicate or oversized history entry.');
+			}
+			declaredBytes += entry.originalSize;
+			if (declaredBytes > HISTORY_LIMITS.expandedBytes) {
+				throw new Error('The ZIP expands beyond the conversation history limit.');
+			}
+			expected.set(entry.name, entry);
+			return false;
+		}
+	});
+	if (!expected.size) throw new Error('The ZIP contains no conversation history.');
+
+	const sessions: ExportedConversation[] = [];
+	const started = new Set<string>();
+	let completed = 0;
+	let expanded = 0;
+	const archive = new Unzip((file) => {
+		const entry = expected.get(file.name);
+		if (!entry || started.has(file.name) || entry.size !== file.size ||
+			entry.originalSize !== file.originalSize || entry.compression !== file.compression) {
+			throw new Error('The ZIP history entry does not match its directory.');
+		}
+		started.add(file.name);
+		const decoder = new TextDecoder('utf-8', { fatal: true });
+		const chunks: string[] = [];
+		let fileBytes = 0;
+		file.ondata = (error, chunk, final) => {
+			if (error) throw error;
+			fileBytes += chunk.length;
+			expanded += chunk.length;
+			if (fileBytes > entry.originalSize || expanded > HISTORY_LIMITS.expandedBytes) {
+				throw new Error('The ZIP expands beyond the conversation history limit.');
+			}
+			chunks.push(decoder.decode(chunk, { stream: !final }));
+			if (final) {
+				if (fileBytes !== entry.originalSize) throw new Error('The ZIP history entry is incomplete.');
+				sessions.push(...readConversationHistory(chunks.join(''), budget));
+				completed++;
+			}
+		};
+		file.start();
+	});
+	archive.register(UnzipInflate);
+	for (let start = 0; start < bytes.length; start += ZIP_READ_CHUNK_BYTES) {
+		const end = Math.min(bytes.length, start + ZIP_READ_CHUNK_BYTES);
+		archive.push(bytes.subarray(start, end), end === bytes.length);
+	}
+	if (completed !== expected.size) throw new Error('The ZIP history is incomplete.');
+	return sessions;
 }

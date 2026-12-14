@@ -158,11 +158,16 @@ export class ChatService {
 			}
 		}
 
-		// The edited PNG is local output. Chat templates expect images on user turns.
+		// Generated PNGs and explicit Image Gen references are handled by the image orchestrator.
+		const imageGenReference =
+			message.role === MessageRole.USER &&
+			message.imageGeneration !== undefined &&
+			!!message.extra?.length &&
+			message.extra.every((extra) => extra.type === AttachmentType.IMAGE);
 		if (!message.extra || message.extra.length === 0 ||
-			(message.role === MessageRole.ASSISTANT && message.imageEdit === 'result')) {
+			(message.role === MessageRole.ASSISTANT && message.imageEdit === 'result') || imageGenReference) {
 			const result: ApiChatMessageData = {
-				content: message.content,
+				content: message.content || (imageGenReference ? 'Attached a reference image for Image Gen.' : ''),
 				role: message.role as MessageRole
 			};
 

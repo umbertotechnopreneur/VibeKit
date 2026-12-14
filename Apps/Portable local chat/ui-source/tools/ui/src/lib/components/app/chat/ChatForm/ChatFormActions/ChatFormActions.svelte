@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { SkipForward, Square } from '@lucide/svelte';
+	import { ImagePlus, SkipForward, Square, WandSparkles } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import {
 		ChatFormActionReasoning,
@@ -23,6 +23,7 @@
 		canSubmit?: boolean;
 		class?: string;
 		disabled?: boolean;
+		imageGeneration?: boolean;
 		isLoading?: boolean;
 		isReasoning?: boolean;
 		isRecording?: boolean;
@@ -30,6 +31,7 @@
 		showModelSelector?: boolean;
 		uploadedFiles?: ChatUploadedFile[];
 		onFileUpload?: () => void;
+		onImageGenerationToggle?: () => void;
 		onMicClick?: () => void;
 		onStop?: () => void;
 		onSystemPromptClick?: () => void;
@@ -40,10 +42,12 @@
 		canSubmit = false,
 		class: className = '',
 		disabled = false,
+		imageGeneration = false,
 		isLoading = false,
 		isReasoning = false,
 		isRecording = false,
 		onFileUpload,
+		onImageGenerationToggle,
 		onMicClick,
 		onStop,
 		onSystemPromptClick,
@@ -155,12 +159,43 @@
 >
 	{#if showAddButton}
 		<div class="mr-auto flex items-center gap-2">
-			<ChatFormActionsAdd />
+			{#if imageGeneration}
+				<Button
+					aria-label="Attach image"
+					class="h-8 w-8 shrink-0 rounded-full p-0 max-md:h-9 max-md:w-9"
+					{disabled}
+					onclick={onFileUpload}
+					title="Attach a PNG, JPEG or WebP image"
+					type="button"
+					variant="secondary"
+				>
+					<ImagePlus aria-hidden="true" class={ICON_CLASS_DEFAULT} />
+				</Button>
+			{:else}
+				<ChatFormActionsAdd />
+			{/if}
+			{#if onImageGenerationToggle}
+				<Button
+					aria-pressed={imageGeneration}
+					class={[
+						'h-8 shrink-0 gap-1.5 rounded-full px-2.5 text-xs max-md:h-9',
+						imageGeneration && 'bg-primary/10 text-primary hover:bg-primary/15'
+					]}
+					disabled={disabled || isLoading}
+					onclick={onImageGenerationToggle}
+					title="Image Gen (Stable Diffusion XL)"
+					type="button"
+					variant="ghost"
+				>
+					<WandSparkles aria-hidden="true" class={ICON_CLASS_DEFAULT} />
+					<span class={imageGeneration ? '' : 'max-[420px]:sr-only'}>Image Gen</span>
+				</Button>
+			{/if}
 		</div>
 	{/if}
 
 	<div class="flex items-center gap-1.5">
-		{#if hasProcessedTokens}
+		{#if !imageGeneration && hasProcessedTokens}
 			<ChatFormContextGauge />
 		{/if}
 
@@ -206,14 +241,14 @@
 				class="h-8 w-8 fill-muted-foreground stroke-muted-foreground group-hover:fill-destructive group-hover:stroke-destructive hover:fill-destructive hover:stroke-destructive"
 			/>
 		</Button>
-	{:else if shouldShowRecordButton}
+	{:else if !imageGeneration && shouldShowRecordButton}
 		<ChatFormActionRecord {disabled} {hasAudioModality} {isLoading} {isRecording} {onMicClick} />
 	{:else}
 		<ChatFormActionSubmit
 			canSend={canSend && (showModelSelector ? hasModelSelected && isSelectedModelInCache : true)}
 			{disabled}
 			showErrorState={showModelSelector && hasModelSelected && !isSelectedModelInCache}
-			tooltipLabel={submitTooltip}
+			tooltipLabel={imageGeneration ? '' : submitTooltip}
 		/>
 	{/if}
 </div>

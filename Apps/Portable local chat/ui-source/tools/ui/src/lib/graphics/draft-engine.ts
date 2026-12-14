@@ -2,7 +2,7 @@ import { API_CHAT } from '$lib/constants/api-endpoints.constants';
 import { getJsonHeaders } from '$lib/utils/api-headers';
 import { documentPreview } from './document-reader';
 import { loadGraphic } from './files';
-import { recognizeLines, type OcrLine } from './ocr-lines';
+import { recognizeLines, type OcrLine, type OcrSession } from './ocr-lines';
 import { report } from './progress';
 import { focusFromLines, mergeLines, printBounds } from './draft-focus';
 import type { Rect } from './precision';
@@ -456,6 +456,7 @@ type ReadOptions = {
 	timeout: AbortSignal;
 	enabled: () => boolean;
 	onRead: (attempt: number, max: number) => void;
+	ocr?: OcrSession;
 };
 
 export async function createDraft(
@@ -483,7 +484,7 @@ export async function createDraft(
 		if (noOcr || scanned.has(JSON.stringify(box))) return;
 		scanned.add(JSON.stringify(box));
 		try {
-			const region = await recognizeLines(canvas, box, signal, undefined, main);
+			const region = await recognizeLines(canvas, box, signal, { progress: main, session: options.ocr });
 			lines = lines ? mergeLines(lines, region) : region;
 		} catch (err) {
 			signal.throwIfAborted();

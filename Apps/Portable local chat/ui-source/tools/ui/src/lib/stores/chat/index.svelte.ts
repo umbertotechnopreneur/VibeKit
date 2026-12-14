@@ -17,8 +17,8 @@ import {
 	ReasoningEffort,
 	StreamConnectionState
 } from '$lib/enums';
-import { editImage } from '$lib/graphics/image-edit';
-import { imageContext, ImageQuestion, planImageRequest } from '$lib/graphics/image-request';
+import { orchestrateImageTurn } from '$lib/graphics/image-orchestrator';
+import { track, type Phase } from '$lib/graphics/progress';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 // direct imports between stores, not via the barrel, to avoid circular deps
@@ -42,7 +42,9 @@ import type {
 	DatabaseMessageExtra,
 	ErrorDialogState
 } from '$lib/types';
+import type { ImageGenerationOptions } from '$lib/types/chat';
 import {
+	filterByLeafNodeId,
 	findMessageById,
 	formatCwdMessage,
 	getConversationModel,
@@ -51,11 +53,19 @@ import {
 } from '$lib/utils';
 import { SvelteMap } from 'svelte/reactivity';
 
+type PendingMessage = {
+	content: string;
+	extras?: DatabaseMessageExtra[];
+	imageGeneration?: ImageGenerationOptions;
+};
+
+type SendTarget = { conversationId: string | null; parentId: string | null; navigationVersion?: number };
+
 class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	chatReasoningStates = new SvelteMap<string, boolean>();
 	chatStreamingStates = new SvelteMap<
 		string,
-		{ response: string; messageId: string; model?: string | null }
+		{ response: string; messageId: string; model?: string | null; imageProgress?: Omit<Phase, 'start'> }
 	>();
 	errorDialogState = $state<ErrorDialogState | null>(null);
 	// true while the active conversation has a local pipe (send, attach or resume-wait)
@@ -76,10 +86,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	private pendingDraftFiles = $state<ChatUploadedFile[]>([]);
 	private pendingDraftMessage = $state<string>('');
 	/** Reactive: queued pending messages for non-agentic streaming */
-	private pendingMessages = new SvelteMap<
-		string,
-		{ content: string; extras?: DatabaseMessageExtra[] }
-	>();
+	private pendingMessages = new SvelteMap<string, PendingMessage>();
 	private preEncodeAbortController: AbortController | null = null;
 
 	// server-side stream sessions: discovery, attach/replay, resume retry, remote sync
@@ -106,59 +113,39 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	 * Stop button already does through stopGenerationForChat.
 	 */
 	async abortCurrentFlow(convId: string): Promise<void> {
+		const controller = this.abortControllers.get(convId);
 		await this.savePartialResponseIfNeeded(convId);
-		const c = this.abortControllers.get(convId);
-
-		if (c) {
-			c.abort();
-			this.abortControllers.delete(convId);
-		}
+		if (this.abortControllers.get(convId) === controller) controller?.abort();
 	}
 
-	async addMessage(
-		role: MessageRole,
+	private async addUserMessage(
+		convId: string,
+		parentId: string,
 		content: string,
-		type: MessageType = MessageType.TEXT,
-		parent: string = '-1',
 		extras?: DatabaseMessageExtra[],
-		isSynthetic?: boolean
+		isSynthetic?: boolean,
+		imageGeneration?: ImageGenerationOptions,
+		expectedCurrentNode: string | null = parentId
 	): Promise<DatabaseMessage> {
-		const activeConv = conversationsStore.activeConversation;
-
-		if (!activeConv) throw new Error('No active conversation');
-
-		let parentId: string | null = null;
-
-		if (parent === '-1') {
-			const am = conversationsStore.activeMessages;
-
-			if (am.length > 0) parentId = am[am.length - 1].id;
-			else {
-				const all = await conversationsStore.getConversationMessages(activeConv.id);
-				const r = all.find((m) => m.parent === null && m.type === 'root');
-
-				parentId = r ? r.id : await DatabaseService.createRootMessage(activeConv.id);
-			}
-		} else parentId = parent;
-
 		const message = await DatabaseService.createMessageBranch(
 			{
 				children: [],
 				content,
-				convId: activeConv.id,
+				convId,
 				extra: extras,
+				imageGeneration,
 				isSynthetic,
-				role,
+				role: MessageRole.USER,
 				timestamp: Date.now(),
 				toolCalls: '',
-				type
+				type: MessageType.TEXT
 			},
-			parentId
+			parentId,
+			{ expectedCurrentNode }
 		);
 
 		conversationsStore.addMessageToActive(message);
-		await conversationsStore.updateCurrentNode(message.id);
-		conversationsStore.updateConversationTimestamp();
+		conversationsStore.updateConversationTimestamp(convId);
 
 		return message;
 	}
@@ -282,9 +269,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return d;
 	}
 
-	consumePendingMessage(
-		convId: string
-	): { content: string; extras?: DatabaseMessageExtra[] } | null {
+	consumePendingMessage(convId: string): PendingMessage | null {
 		const msg = this.pendingMessages.get(convId);
 
 		if (!msg) return null;
@@ -294,27 +279,37 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return msg;
 	}
 
+	private async sendPendingMessage(convId: string, parentId: string): Promise<void> {
+		const pending = this.consumePendingMessage(convId);
+		if (pending) {
+			await this.sendMessage(pending.content, pending.extras, pending.imageGeneration, {
+				conversationId: convId, parentId
+			});
+		}
+	}
+
 	async continueAssistantMessage(messageId: string): Promise<void> {
 		return this.flows.continueAssistantMessage(messageId);
 	}
 
-	async createAssistantMessage(parentId?: string): Promise<DatabaseMessage> {
-		const activeConv = conversationsStore.activeConversation;
-
-		if (!activeConv) throw new Error('No active conversation');
-
+	async createAssistantMessage(
+		convId: string,
+		parentId: string,
+		expectedCurrentNode: string | null = parentId
+	): Promise<DatabaseMessage> {
 		return await DatabaseService.createMessageBranch(
 			{
 				children: [],
 				content: '',
-				convId: activeConv.id,
+				convId,
 				model: null,
 				role: MessageRole.ASSISTANT,
 				timestamp: Date.now(),
 				toolCalls: '',
 				type: MessageType.TEXT
 			},
-			parentId || null
+			parentId,
+			{ expectedCurrentNode }
 		);
 	}
 
@@ -367,7 +362,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return this.activity.loadingConvs;
 	}
 
-	getApiOptions(): Record<string, unknown> {
+	getApiOptions(effort = conversationsStore.preferences.getReasoningEffort()): Record<string, unknown> {
 		const currentConfig = settingsStore.config;
 		const hasValue = (value: unknown): boolean =>
 			value !== undefined && value !== null && value !== '';
@@ -386,8 +381,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		if (currentConfig.excludeReasoningFromContext) apiOptions.excludeReasoningFromContext = true;
 
 		// an explicit reasoning choice overrides the server default, DEFAULT sends nothing
-		const effort = conversationsStore.preferences.getReasoningEffort();
-
 		if (effort !== ReasoningEffort.DEFAULT) {
 			apiOptions.enableThinking = effort !== ReasoningEffort.OFF;
 
@@ -497,8 +490,13 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return this.pendingMessages.has(convId);
 	}
 
-	injectPendingMessage(convId: string, content: string, extras?: DatabaseMessageExtra[]): void {
-		this.pendingMessages.set(convId, { content, extras });
+	injectPendingMessage(
+		convId: string,
+		content: string,
+		extras?: DatabaseMessageExtra[],
+		imageGeneration = this.pendingMessages.get(convId)?.imageGeneration ?? null
+	): void {
+		this.pendingMessages.set(convId, { content, extras, imageGeneration: imageGeneration ?? undefined });
 	}
 
 	isChatLoading(convId: string): boolean {
@@ -526,16 +524,17 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	 * tool messages without a preceding tool call.
 	 */
 	async recordCwdChange(cwd: string | null): Promise<void> {
+		const target = this.captureSendTarget();
+		if (!target.conversationId || !target.parentId) return;
+		const last = conversationsStore.activeMessages.at(-1);
 		const content = cwd
 			? formatCwdMessage(cwd, await toolsStore.resolveServerHome())
 			: CWD_CLEARED_TEXT;
 		// Reuse the trailing cwd row when it is already the last message, so
 		// repeated picks update it in place instead of stacking another row.
-		const last = conversationsStore.activeMessages[conversationsStore.activeMessages.length - 1];
-
 		if (last && last.role === MessageRole.USER && last.isSynthetic === true) {
 			await DatabaseService.updateMessage(last.id, { content, isSynthetic: true });
-			conversationsStore.updateMessageAtIndex(conversationsStore.activeMessages.length - 1, {
+			conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(last.id), {
 				content,
 				isSynthetic: true
 			});
@@ -543,7 +542,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			return;
 		}
 
-		await this.addMessage(MessageRole.USER, content, MessageType.TEXT, '-1', undefined, true);
+		await this.addUserMessage(target.conversationId, target.parentId, content, undefined, true);
 	}
 
 	async regenerateMessage(messageId: string): Promise<void> {
@@ -607,59 +606,72 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		this.pendingDraftMessage = message;
 		this.pendingDraftFiles = [...files];
 	}
-	async sendMessage(content: string, extras?: DatabaseMessageExtra[]): Promise<void> {
-		if (!content.trim() && (!extras || extras.length === 0)) return;
+	captureSendTarget(): SendTarget {
+		const conversation = conversationsStore.activeConversation;
+		return {
+			conversationId: conversation?.id ?? null,
+			parentId: conversation?.currNode ?? null,
+			navigationVersion: conversationsStore.navigationVersion
+		};
+	}
 
-		const activeConv = conversationsStore.activeConversation;
+	async sendMessage(
+		content: string,
+		extras?: DatabaseMessageExtra[],
+		imageGeneration?: ImageGenerationOptions,
+		target = this.captureSendTarget()
+	): Promise<boolean> {
+		if (!content.trim() && !extras?.length) return false;
+
+		const targetId = target.conversationId;
 
 		// If agentic loop is running, inject as a steering message instead of starting a new flow
-		if (activeConv && agenticStore.isRunning(activeConv.id)) {
-			agenticStore.injectSteeringMessage(activeConv.id, content, extras);
+		if (!imageGeneration && targetId && agenticStore.isRunning(targetId)) {
+			agenticStore.injectSteeringMessage(targetId, content, extras);
 
-			return;
+			return true;
 		}
 
 		// If non-agentic streaming is active, queue as a pending message to send after completion
-		if (activeConv && this.isChatLoadingInternal(activeConv.id)) {
-			this.injectPendingMessage(activeConv.id, content, extras);
+		if (targetId && (this.isChatLoadingInternal(targetId) || agenticStore.isRunning(targetId))) {
+			this.injectPendingMessage(targetId, content, extras, imageGeneration ?? null);
 
-			return;
+			return true;
 		}
 
 		// Cancel any in-flight pre-encode request
 		this.cancelPreEncode();
 
 		// Consume MCP resource attachments - converts them to extras and clears the live store
-		const resourceExtras = mcpStore.consumeResourceAttachmentsAsExtras();
+		const resourceExtras = imageGeneration || targetId !== (conversationsStore.activeConversation?.id ?? null)
+			? [] : mcpStore.consumeResourceAttachmentsAsExtras();
 		const allExtras = resourceExtras.length > 0 ? [...(extras || []), ...resourceExtras] : extras;
 
-		let isNewConversation = false;
-
-		if (!activeConv) {
-			await conversationsStore.createConversation();
-			isNewConversation = true;
-		}
-
-		const currentConv = conversationsStore.activeConversation;
-
-		if (!currentConv) return;
-
-		this.showErrorDialog(null);
-		this.setChatLoading(currentConv.id, true);
-		this.clearChatStreaming(currentConv.id);
+		let convId = targetId;
+		let saved = false;
+		let controller: AbortController | undefined;
 		try {
-			let parentIdForUserMessage: string | undefined;
+			const isNewConversation = !convId;
+			convId ??= await conversationsStore.createConversation(undefined, target.navigationVersion);
+			controller = this.getOrCreateAbortController(convId);
+			if (conversationsStore.activeConversation?.id === convId) this.showErrorDialog(null);
+			this.setChatLoading(convId, true);
+			this.clearChatStreaming(convId);
+			const currentConv = await DatabaseService.getConversation(convId);
+			if (!currentConv) throw new Error('This conversation is no longer available.');
 
-			if (isNewConversation) {
-				const rootId = await DatabaseService.createRootMessage(currentConv.id);
-				const currentConfig = settingsStore.config;
-				const systemPrompt = currentConfig.systemMessage?.toString().trim();
-
+			let parentId = target.parentId;
+			let expectedCurrentNode = target.parentId;
+			if (!parentId) {
+				const stored = await conversationsStore.getConversationMessages(convId);
+				const existingRoot = stored.find(message => message.type === 'root' && message.parent === null);
+				const rootId = existingRoot?.id ?? await DatabaseService.createRootMessage(convId);
+				const systemPrompt = isNewConversation ? settingsStore.config.systemMessage?.toString().trim() : undefined;
 				let sysOrRootId = rootId;
 
 				if (systemPrompt) {
 					const systemMessage = await DatabaseService.createSystemMessage(
-						currentConv.id,
+						convId,
 						systemPrompt,
 						rootId
 					);
@@ -672,53 +684,59 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				// chat history before the first user message, so the model sees
 				// it on its first turn. createConversation() has already threaded
 				// the pending pick onto the conversation.
-				if (currentConv.cwd) {
-					const cwdMessage = await this.addMessage(
-						MessageRole.USER,
-						formatCwdMessage(currentConv.cwd, await toolsStore.resolveServerHome()),
-						MessageType.TEXT,
+				if (isNewConversation && currentConv.cwd) {
+					const cwdMessage = await this.addUserMessage(
+						convId,
 						sysOrRootId,
+						formatCwdMessage(currentConv.cwd, await toolsStore.resolveServerHome()),
 						undefined,
-						true
+						true,
+						undefined,
+						null
 					);
 
-					parentIdForUserMessage = cwdMessage.id;
+					parentId = cwdMessage.id;
+					expectedCurrentNode = cwdMessage.id;
 				} else {
-					parentIdForUserMessage = sysOrRootId;
+					parentId = sysOrRootId;
 				}
 			}
 
-			const userMessage = await this.addMessage(
-				MessageRole.USER,
-				content,
-				MessageType.TEXT,
-				parentIdForUserMessage ?? '-1',
-				allExtras
+			const userMessage = await this.addUserMessage(
+				convId, parentId, content, allExtras, undefined, imageGeneration, expectedCurrentNode
 			);
+			saved = true;
+			controller.signal.throwIfAborted();
 
 			if (isNewConversation && content)
-				await conversationsStore.applyTitleFromContent(currentConv.id, content);
+				await conversationsStore.applyTitleFromContent(convId, content);
 
-			const assistantMessage = await this.createAssistantMessage(userMessage.id);
+			const messages = await conversationsStore.getConversationMessages(convId);
+			controller.signal.throwIfAborted();
+			if (!findMessageById(messages, userMessage.id)) throw new Error('The message is no longer in this conversation.');
+			const assistantMessage = await this.createAssistantMessage(convId, userMessage.id);
 
 			conversationsStore.addMessageToActive(assistantMessage);
+			controller.signal.throwIfAborted();
 			await this.streamChatCompletion(
-				conversationsStore.activeMessages.slice(0, -1),
+				[...filterByLeafNodeId(messages, userMessage.id, false)],
 				assistantMessage,
 				undefined,
 				undefined,
 				undefined,
 				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined
 			);
+			return true;
 		} catch (error) {
-			if (isAbortError(error)) {
-				this.setChatLoading(currentConv.id, false);
-
-				return;
+			if (convId && this.abortControllers.get(convId) === controller) {
+				this.abortControllers.delete(convId);
+				this.setChatLoading(convId, false);
+				this.clearChatStreaming(convId);
 			}
+			if (isAbortError(error)) return saved;
 
 			console.error('Failed to send message:', error);
-			this.setChatLoading(currentConv.id, false);
+			if (convId && conversationsStore.activeConversation?.id !== convId) return saved;
 			const dialogType =
 				error instanceof Error && error.name === 'TimeoutError'
 					? ErrorDialogType.TIMEOUT
@@ -732,6 +750,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				message: error instanceof Error ? error.message : 'Unknown error',
 				type: dialogType
 			});
+			return saved;
 		}
 	}
 
@@ -806,6 +825,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		modelOverride?: string | null,
 		firstUserMessageContent?: string
 	): Promise<void> {
+		const convId = assistantMessage.convId;
+		const abortController = this.getOrCreateAbortController(convId);
+		const { signal } = abortController;
 		// the ::model suffix in the stream identity is only for router mode, where it routes to the
 		// owning child. in single-model mode the identity stays the bare conv id so that attach, stop
 		// and reattach all agree, regardless of fresh send vs regenerate passing a resolved model
@@ -821,6 +843,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (!modelsStore.props.getModelProps(effectiveModel))
 				await modelsStore.props.fetchModelProps(effectiveModel);
 		}
+		signal.throwIfAborted();
 
 		// Mutable state for the current message being streamed
 		let currentMessageId = assistantMessage.id;
@@ -828,8 +851,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		let streamedReasoningContent = '';
 		let resolvedModel: string | null = null;
 		let modelPersisted = false;
-
-		const convId = assistantMessage.convId;
 
 		// Tracks the last message created in this flow. Used as the parent for the next
 		// turn's assistant message so createAssistantMessage does not have to read
@@ -882,62 +903,46 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			conversationsStore.updateMessageAtIndex(idx, { content: streamedContent });
 		};
 		const cleanupStreamingState = () => {
+			if (this.abortControllers.get(convId) !== abortController) return;
+			this.abortControllers.delete(convId);
 			this.setChatLoading(convId, false);
 			this.clearChatStreaming(convId, currentMessageId);
 			this.processing.setState(convId, null);
 		};
 
-		this.processing.setActiveConversation(convId);
-		const abortController = this.getOrCreateAbortController(convId);
-		// Handle edits on the normal conversation path, including retries and branches.
-		const context = imageContext(allMessages);
-		if (context) {
-			const { signal } = abortController;
-			const model = effectiveModel ?? modelsStore.activeModelId ?? 'local-model';
-			let it = true;
-			const update = (data: Partial<DatabaseMessage>) => {
-				const index = conversationsStore.findMessageIndex(currentMessageId);
-				conversationsStore.updateMessageAtIndex(index, data);
-			};
-			let reply: Awaited<ReturnType<typeof editImage>> | undefined;
+		if (conversationsStore.activeConversation?.id === convId) this.processing.setActiveConversation(convId);
+		// All sends and retries use the same image orchestrator. Ordinary chat falls through.
+		const untrackProgress = track(signal, (label, detail, done, total) => {
+			const stream = this.chatStreamingStates.get(convId);
+			if (stream?.messageId === currentMessageId)
+				this.chatStreamingStates.set(convId, { ...stream, imageProgress: { label, detail, done, total } });
+		});
+		const imageReply = await orchestrateImageTurn(
+			allMessages, effectiveModel ?? modelsStore.activeModelId ?? 'local-model', signal
+		).finally(untrackProgress);
+		if (imageReply) {
 			try {
-				const plan = await planImageRequest(context, model, signal);
-				signal.throwIfAborted();
-				if (plan) {
-					it = plan.italian;
-					reply = await editImage(context, plan, model, signal, content => update({ content }));
-					signal.throwIfAborted();
-				}
-			} catch (error) {
-				const fallback = it ? 'Non riesco a elaborare l’immagine.' : 'Could not process the image.';
-				if (signal.aborted) reply = { content: it ? 'Operazione interrotta.' : 'Image operation stopped.' };
-				else if (error instanceof ImageQuestion)
-					reply = { content: error.message, imageEdit: 'clarification', imageSource: error.source };
-				else reply = { content: error instanceof Error && !(error instanceof TypeError) ? error.message : fallback };
+				await DatabaseService.updateMessage(currentMessageId, imageReply);
+				conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(currentMessageId), imageReply);
+			} finally {
+				cleanupStreamingState();
 			}
-			// A regular chat request continues below with its original message and tools.
-			if (reply) {
-				try {
-					await DatabaseService.updateMessage(currentMessageId, reply);
-					update(reply);
-					const active = conversationsStore.activeConversation;
-					if (active?.id === convId && conversationsStore.activeMessages.at(-1)?.id === currentMessageId)
-						active.currNode = currentMessageId;
-				} finally {
-					if (this.abortControllers.get(convId) === abortController) {
-						this.abortControllers.delete(convId);
-						cleanupStreamingState();
-					}
-				}
-				if (signal.aborted) return;
-				await onComplete?.(reply.content);
-				if (conversationsStore.activeConversation?.id === convId) {
-					const pending = this.consumePendingMessage(convId);
-					if (pending) await this.sendMessage(pending.content, pending.extras);
-				}
+			if (signal.aborted) {
+				await this.sendPendingMessage(convId, currentMessageId);
 				return;
 			}
+			await onComplete?.(imageReply.content);
+			await this.sendPendingMessage(convId, currentMessageId);
+			return;
 		}
+		if (signal.aborted) {
+			cleanupStreamingState();
+			await this.sendPendingMessage(convId, currentMessageId);
+			return;
+		}
+		const stream = this.chatStreamingStates.get(convId);
+		if (stream?.messageId === currentMessageId && stream.imageProgress)
+			this.chatStreamingStates.set(convId, { ...stream, imageProgress: undefined });
 		const streamCallbacks: ChatStreamCallbacks = {
 			createAssistantMessage: async () => {
 				// Reset streaming state for new message
@@ -955,7 +960,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 						toolCalls: '',
 						type: MessageType.TEXT
 					},
-					lastCreatedInFlow
+					lastCreatedInFlow,
+					{ expectedCurrentNode: lastCreatedInFlow }
 				);
 
 				if (conversationsStore.activeConversation?.id === convId) {
@@ -986,19 +992,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 						toolCwd,
 						type: MessageType.TEXT
 					},
-					currentMessageId
+					currentMessageId,
+					{ expectedCurrentNode: lastCreatedInFlow }
 				);
 
-				// mirror into the active store and move the node pointer only when this
-				// conversation is displayed; otherwise persist the node move straight to
-				// the db for the owning conv so a foreign conv's currNode stays untouched
-				if (conversationsStore.activeConversation?.id === convId) {
-					conversationsStore.addMessageToActive(msg);
-					await conversationsStore.updateCurrentNode(msg.id);
-				} else {
-					await DatabaseService.updateCurrentNode(convId, msg.id);
-				}
-
+				conversationsStore.addMessageToActive(msg);
 				lastCreatedInFlow = msg.id;
 
 				return msg;
@@ -1030,15 +1028,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 				if (resolvedModel) uiUpdate.model = resolvedModel;
 
-				// touch the active ui array and node pointer only when this conversation
-				// is displayed; otherwise persist the node move straight to the db so a
-				// foreign conv's currNode stays untouched
-				if (conversationsStore.activeConversation?.id === convId) {
-					conversationsStore.updateMessageAtIndex(idx, uiUpdate);
-					await conversationsStore.updateCurrentNode(currentMessageId);
-				} else {
-					await DatabaseService.updateCurrentNode(convId, currentMessageId);
-				}
+				conversationsStore.updateMessageAtIndex(idx, uiUpdate);
 			},
 			onAttachments: (messageId: string, extras: DatabaseMessageExtra[]) => {
 				if (!extras.length) return;
@@ -1063,11 +1053,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				if (isAbortError(error)) {
 					cleanupStreamingState();
 					// If aborted with a pending message (e.g. "Send immediately"), re-send it
-					const pending = this.consumePendingMessage(convId);
-
-					if (pending) {
-						this.sendMessage(pending.content, pending.extras);
-					}
+					void this.sendPendingMessage(convId, lastCreatedInFlow);
 
 					return;
 				}
@@ -1173,19 +1159,26 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				await DatabaseService.updateMessage(messageId, updates);
 			}
 		};
+		const scopedConversation = await DatabaseService.getConversation(convId);
+		signal.throwIfAborted();
 		const toolPolicy = {
-			disabledToolCategories: conversationsStore.preferences.getDisabledToolCategories(),
-			disabledTools: conversationsStore.preferences.getDisabledTools()
+			disabledToolCategories: scopedConversation?.disabledToolCategories ?? [],
+			disabledTools: scopedConversation?.disabledTools ?? []
 		};
+		const options = this.getApiOptions(
+			scopedConversation?.reasoningEffort ??
+			(scopedConversation?.thinkingEnabled === false ? ReasoningEffort.OFF : ReasoningEffort.DEFAULT)
+		);
 
 		{
 			const agenticResult = await agenticStore.runAgenticFlow({
 				callbacks: streamCallbacks,
 				conversationId: convId,
 				flowRootMessageId: assistantMessage.id,
+				workingDirectory: scopedConversation?.cwd,
 				messages: allMessages,
 				options: {
-					...this.getApiOptions(),
+					...options,
 					...(effectiveModel ? { model: effectiveModel } : {})
 				},
 				signal: abortController.signal,
@@ -1202,8 +1195,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				const pending = agenticStore.consumePendingSteeringMessage(convId);
 
 				if (pending) {
-					await this.sendMessage(pending.content, pending.extras);
+					await this.sendMessage(pending.content, pending.extras, undefined, {
+						conversationId: convId, parentId: lastCreatedInFlow
+					});
 				}
+				if (!this.isChatLoadingInternal(convId)) await this.sendPendingMessage(convId, lastCreatedInFlow);
 
 				return;
 			}
@@ -1212,7 +1208,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		await ChatService.sendMessage(
 			allMessages,
 			{
-				...this.getApiOptions(),
+				...options,
 				...(effectiveModel ? { model: effectiveModel } : {}),
 				onChunk: streamCallbacks.onChunk,
 				onComplete: async (
@@ -1245,7 +1241,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					if (resolvedModel) uiUpdate.model = resolvedModel;
 
 					conversationsStore.updateMessageAtIndex(idx, uiUpdate);
-					await conversationsStore.updateCurrentNode(currentMessageId);
 					cleanupStreamingState();
 
 					if (onComplete) await onComplete(content);
@@ -1259,11 +1254,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					}
 
 					// Check if there's a pending message queued during streaming
-					const pending = this.consumePendingMessage(convId);
-
-					if (pending) {
-						await this.sendMessage(pending.content, pending.extras);
-					}
+					await this.sendPendingMessage(convId, currentMessageId);
 				},
 				onCompletionId: streamCallbacks.onCompletionId,
 				onConnectionState: (state: StreamConnectionState) => {
@@ -1390,7 +1381,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 		if (!messages.length) return;
 
-		const lastMessage = messages[messages.length - 1];
+		const lastMessage = messages.find(message => message.id === streamingState.messageId);
 
 		if (lastMessage?.role !== MessageRole.ASSISTANT) return;
 

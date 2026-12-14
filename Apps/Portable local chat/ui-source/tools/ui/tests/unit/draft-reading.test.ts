@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDraft, draftRequest, planTable } from '$lib/graphics/draft-engine';
+import { createDraft, planTable, type DraftRequest } from '$lib/graphics/draft-engine';
 import { mergeLines, printBounds } from '$lib/graphics/draft-focus';
 import { track } from '$lib/graphics/progress';
 import { loadGraphic } from '$lib/graphics/files';
@@ -17,7 +17,13 @@ vi.mock('$lib/graphics/ocr-lines', () => ({
 	recognizeLines: (_: unknown, crop: unknown) => crop ? lines : []
 }));
 
-const request = draftRequest('Aggiungi alla tabella una riga con articolo Matite, codice MT123, quantità 15, scaffale B07.')!;
+const request: DraftRequest = {
+	kind: 'table',
+	italian: true,
+	needsPoint: false,
+	expectedRows: 1,
+	instruction: 'Aggiungi alla tabella una riga con articolo Matite, codice MT123, quantità 15, scaffale B07.'
+};
 const answer = {
 	columns: ['Articolo', 'Codice', 'Quantita', 'Scaffale'],
 	rows: [['Carta', 'CA104', '12', 'A12'], ['Nastro', 'NA208', '6', 'B07']],
@@ -37,8 +43,7 @@ const options = () => ({limit: 4, timeout: new AbortController().signal, enabled
 beforeEach(() => {
 	vi.stubGlobal('fetch', fetchMock.mockReset());
 	vi.mocked(loadGraphic).mockResolvedValue({
-		canvas: {width: 5100, height: 7020} as HTMLCanvasElement,
-		pages: 1, pageWidth: 5100, pageHeight: 7020
+		canvas: {width: 5100, height: 7020} as HTMLCanvasElement
 	});
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -90,7 +95,7 @@ describe('local table drafts', () => {
 	});
 
 	it('recovers an invalid first response and preserves the heading values before here', async () => {
-		const req = draftRequest(request.instruction.slice(0, -1) + ' qui.')!;
+		const req: DraftRequest = { ...request, needsPoint: true, instruction: request.instruction.slice(0, -1) + ' qui.' };
 		fetchMock.mockResolvedValueOnce(respond({unclear:true})).mockResolvedValueOnce(respond({unclear:true})).mockResolvedValueOnce(respond(answer));
 		const opts = options();
 		const {draft} = await createDraft(file, req, {x:2550 / 5100, y:3540 / 7020}, 'local', new AbortController().signal, opts);

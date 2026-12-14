@@ -26,6 +26,7 @@
 		ToolSource
 	} from '$lib/enums';
 	import { useChatFormPickers } from '$lib/hooks/use-chat-form-pickers.svelte';
+	import { imageGenerationAttachmentError } from '$lib/hooks/use-chat-screen-file-upload.svelte';
 	import {
 		chatStore,
 		conversationsStore,
@@ -72,6 +73,9 @@
 		// UI State
 		class?: string;
 		disabled?: boolean;
+		imageGeneration?: boolean;
+		allowImageOnly?: boolean;
+		imageStrengthPercent?: number;
 		isLoading?: boolean;
 		placeholder?: string;
 		showAddButton?: boolean;
@@ -80,6 +84,7 @@
 		// Event Handlers
 		onAttachmentRemove?: (index: number) => void;
 		onFilesAdd?: (files: File[]) => void;
+		onImageGenerationToggle?: () => void;
 		onStop?: () => void;
 		onSubmit?: () => void;
 		onSystemPromptClick?: (draft: { message: string; files: ChatUploadedFile[] }) => void;
@@ -92,9 +97,13 @@
 		attachments = [],
 		class: className = '',
 		disabled = false,
+		imageGeneration = false,
+		allowImageOnly = false,
+		imageStrengthPercent = $bindable(55),
 		isLoading = false,
 		onAttachmentRemove,
 		onFilesAdd,
+		onImageGenerationToggle,
 		onStop,
 		onSubmit,
 		onSystemPromptClick,
@@ -215,7 +224,16 @@
 	let hasAttachments = $derived(
 		(attachments && attachments.length > 0) || (uploadedFiles && uploadedFiles.length > 0)
 	);
-	let canSubmit = $derived(value.trim().length > 0 || hasAttachments);
+	let imageAttachmentError = $derived(
+		imageGeneration ? imageGenerationAttachmentError(uploadedFiles) : ''
+	);
+	let imagePromptTooLong = $derived(imageGeneration && value.trim().length > 2000);
+	let canSubmit = $derived(
+		imageGeneration
+			? (!!value.trim() || (allowImageOnly && uploadedFiles.length === 1)) &&
+				!isLoading && !imagePromptTooLong && !imageAttachmentError
+			: value.trim().length > 0 || hasAttachments
+	);
 
 	// Caret offset restored after a renderer swap. Callers that mutate
 	// `value` themselves (e.g. the mention picker) pin the target offset
@@ -233,7 +251,8 @@
 	}
 
 	$effect(() => {
-		const wantRichInput = containsFileMentionLink(value ?? '') || containsCodeSpan(value ?? '');
+		const wantRichInput =
+			!imageGeneration && (containsFileMentionLink(value ?? '') || containsCodeSpan(value ?? ''));
 
 		if (useRichInput === wantRichInput) return;
 
@@ -295,7 +314,7 @@
 	function handleKeydown(event: KeyboardEvent) {
 		// Pickers consume navigation/escape keys first; when consumed, skip
 		// the enter-to-submit logic below.
-		if (pickers.handleKeydown(event)) {
+		if (!imageGeneration && pickers.handleKeydown(event)) {
 			return;
 		}
 
@@ -308,7 +327,11 @@
 			// rich chat form input consumes this case locally; this gate
 			// covers the plain textarea, where skipping submit lets the
 			// native newline through.
-			if (!isModifier && isOffsetInCodeBlock(value ?? '', inputRef?.getCaretOffset() ?? 0)) {
+			if (
+				!imageGeneration &&
+				!isModifier &&
+				isOffsetInCodeBlock(value ?? '', inputRef?.getCaretOffset() ?? 0)
+			) {
 				return;
 			}
 
@@ -336,6 +359,8 @@
 
 			return;
 		}
+
+		if (imageGeneration) return;
 
 		const text = event.clipboardData.getData(MimeTypeText.PLAIN);
 
@@ -547,7 +572,12 @@
 	}
 </script>
 
-<ChatFormInputFileInputInvisible bind:this={fileInputRef} onFileSelect={handleFileSelect} />
+<ChatFormInputFileInputInvisible
+	bind:this={fileInputRef}
+	accept={imageGeneration ? 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp' : undefined}
+	multiple={!imageGeneration}
+	onFileSelect={handleFileSelect}
+/>
 
 <form
 	class="relative grid {className}"
@@ -559,27 +589,29 @@
 		onSubmit?.();
 	}}
 >
-	<ChatFormPickers
-		bind:this={pickersRef}
-		commandQuery={pickers.commandQuery}
-		commands={pickers.availableCommands}
-		isCommandPickerOpen={pickers.isCommandPickerOpen}
-		isMentionPickerOpen={pickers.isMentionPickerOpen}
-		isPromptPickerOpen={pickers.isPromptPickerOpen}
-		{mentionAnchor}
-		mentionQuery={pickers.mentionQuery}
-		onCommandPickerClose={pickers.handleCommandPickerClose}
-		onCommandSelect={pickers.handleCommandSelect}
-		onMentionOpened={() => inputRef?.focus()}
-		onMentionPickerClose={pickers.handleMentionPickerClose}
-		onMentionSelect={handleMentionSelect}
-		onPromptLoadComplete={handlePromptLoadComplete}
-		onPromptLoadError={handlePromptLoadError}
-		onPromptLoadStart={handlePromptLoadStart}
-		onPromptPickerClose={pickers.handlePromptPickerClose}
-		promptSearchQuery={pickers.promptSearchQuery}
-		scopePath={pickers.mentionScopePath}
-	/>
+	{#if !imageGeneration}
+		<ChatFormPickers
+			bind:this={pickersRef}
+			commandQuery={pickers.commandQuery}
+			commands={pickers.availableCommands}
+			isCommandPickerOpen={pickers.isCommandPickerOpen}
+			isMentionPickerOpen={pickers.isMentionPickerOpen}
+			isPromptPickerOpen={pickers.isPromptPickerOpen}
+			{mentionAnchor}
+			mentionQuery={pickers.mentionQuery}
+			onCommandPickerClose={pickers.handleCommandPickerClose}
+			onCommandSelect={pickers.handleCommandSelect}
+			onMentionOpened={() => inputRef?.focus()}
+			onMentionPickerClose={pickers.handleMentionPickerClose}
+			onMentionSelect={handleMentionSelect}
+			onPromptLoadComplete={handlePromptLoadComplete}
+			onPromptLoadError={handlePromptLoadError}
+			onPromptLoadStart={handlePromptLoadStart}
+			onPromptPickerClose={pickers.handlePromptPickerClose}
+			promptSearchQuery={pickers.promptSearchQuery}
+			scopePath={pickers.mentionScopePath}
+		/>
+	{/if}
 
 	<div
 		bind:this={mentionAnchor}
@@ -612,16 +644,40 @@
 				class="px-5 py-1.5 md:pt-0"
 				{disabled}
 				onInput={() => {
-					pickers.handleInput();
+					if (!imageGeneration) pickers.handleInput();
 					onValueChange?.(value);
 				}}
 				onKeydown={handleKeydown}
 				onPaste={handlePaste}
-				{placeholder}
+				placeholder={imageGeneration
+					? (hasAttachments ? 'Describe how the image should look' : 'Describe an image to create')
+					: placeholder}
 				{useRichInput}
 			/>
 
-			{#if mcpStore.resources.hasAttachments}
+			{#if imageGeneration}
+				{#if uploadedFiles.length === 1 && !imageAttachmentError && !hasLoadingAttachments}
+					<label class="flex max-w-2xs items-center gap-3 px-5 py-2 text-xs text-muted-foreground">
+						<span>Creativity</span>
+						<input
+							bind:value={imageStrengthPercent}
+							aria-valuetext={imageStrengthPercent + '%'}
+							class="min-w-12 flex-1 accent-primary"
+							disabled={disabled || isLoading}
+							type="range"
+							min="15"
+							max="85"
+							step="1"
+						/>
+						<span aria-hidden="true">{imageStrengthPercent}%</span>
+					</label>
+				{/if}
+				{#if imageAttachmentError || imagePromptTooLong}
+					<p role="status" class="px-5 py-1 text-xs text-destructive">
+						{imageAttachmentError || 'Keep the image prompt to 2,000 characters.'}
+					</p>
+				{/if}
+			{:else if mcpStore.resources.hasAttachments}
 				<ChatFormMcpResourcesList
 					class="mb-3"
 					onResourceClick={(uri) => {
@@ -633,18 +689,20 @@
 
 			<ChatFormActions
 				bind:this={chatFormActionsRef}
-				canSend={canSubmit}
+				canSend={canSubmit && (!imageGeneration || !hasLoadingAttachments)}
 				class="px-3"
 				{disabled}
+				{imageGeneration}
 				{isLoading}
-				isReasoning={chatStore.isReasoning}
+				isReasoning={!imageGeneration && chatStore.isReasoning}
 				{isRecording}
 				onFileUpload={handleFileUpload}
+				{onImageGenerationToggle}
 				onMicClick={handleMicClick}
 				{onStop}
 				onSystemPromptClick={() => onSystemPromptClick?.({ files: uploadedFiles, message: value })}
 				{showAddButton}
-				{showModelSelector}
+				showModelSelector={!imageGeneration && showModelSelector}
 				{uploadedFiles}
 			/>
 		</div>
@@ -652,7 +710,7 @@
 
 	<ContextGaugePopup />
 
-	{#if conversationsStore.preferences.hasEnabledCwdTools()}
+	{#if !imageGeneration && conversationsStore.preferences.hasEnabledCwdTools()}
 		<ChatFormCurrentWorkingDirectory
 			bind:query={pickers.workingDirectoryQuery}
 			customAnchor={mentionAnchor}

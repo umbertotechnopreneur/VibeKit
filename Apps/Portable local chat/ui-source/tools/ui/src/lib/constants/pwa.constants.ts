@@ -248,8 +248,6 @@ export const PWA_ASSET_GENERATOR = {
 } as const;
 
 export const CACHE_SETTINGS = {
-	API_CACHE_MAX_AGE_SECONDS: 60 * 60 * 24,
-	API_CACHE_MAX_ENTRIES: 50,
 	IMMUTABLE_MAX_AGE_SECONDS: 31536000,
 	MAX_FILE_SIZE_BYTES: 10 * 1024 * 1024
 } as const;
@@ -267,18 +265,6 @@ export const SW_CONFIG = {
 			CACHE_CONTROL: 'no-cache'
 		}
 	}
-} as const;
-
-// Runtime caching configuration for Workbox
-export const RUNTIME_CACHING = {
-	CACHE_NAME: 'api-cache',
-	HANDLER: 'NetworkFirst'
-} as const;
-
-// Workbox runtime caching patterns
-export const API_CACHING_PATTERNS = {
-	STATIC_API: /^\/(health|props|models|tools|slots|cors-proxy).*/,
-	V1_API: /^\/v1\/.*/
 } as const;
 
 // SvelteKit PWA plugin options
@@ -330,32 +316,7 @@ export const SVELTEKIT_PWA_OPTIONS: SvelteKitPWAOptions = {
 		// endpoints (e.g. /slots, /models, /v1/models) which should return
 		// JSON, not the SPA HTML shell. The server's own static-file fallback
 		// handles non-API navigation to index.html for the SPA router.
-		navigateFallback: '',
-
-		// Runtime caching for API calls - use NetworkFirst so APIs are always fresh
-		runtimeCaching: [
-			{
-				handler: RUNTIME_CACHING.HANDLER,
-				options: {
-					cacheName: RUNTIME_CACHING.CACHE_NAME,
-					expiration: {
-						maxAgeSeconds: CACHE_SETTINGS.API_CACHE_MAX_AGE_SECONDS,
-						maxEntries: CACHE_SETTINGS.API_CACHE_MAX_ENTRIES
-					}
-				},
-				urlPattern: API_CACHING_PATTERNS.V1_API
-			},
-			{
-				handler: RUNTIME_CACHING.HANDLER,
-				options: {
-					cacheName: RUNTIME_CACHING.CACHE_NAME,
-					expiration: {
-						maxAgeSeconds: CACHE_SETTINGS.API_CACHE_MAX_AGE_SECONDS,
-						maxEntries: CACHE_SETTINGS.API_CACHE_MAX_ENTRIES
-					}
-				},
-				urlPattern: API_CACHING_PATTERNS.STATIC_API
-			}
-		]
+		// Health, model and tool endpoints always go to the running server.
+		navigateFallback: ''
 	}
 };

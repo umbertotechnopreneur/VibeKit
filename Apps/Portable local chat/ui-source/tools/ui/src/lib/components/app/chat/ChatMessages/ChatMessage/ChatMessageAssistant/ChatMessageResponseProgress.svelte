@@ -27,6 +27,8 @@
 	}
 
 	function currentPhase(): Omit<Phase, 'start'> {
+		const stream = chatStore.chatStreamingStates.get(message.convId);
+		if (stream?.messageId === message.id && stream.imageProgress) return stream.imageProgress;
 		if (chatStore.streamConnectionState === StreamConnectionState.RESUMING) {
 			return { label: 'Reconnecting' };
 		}
@@ -34,7 +36,7 @@
 		const prompt = state?.promptProgress;
 		// Prompt progress may be the last server event until the final timings
 		// packet. Actual output takes priority even without per-token metrics.
-		const response = chatStore.chatStreamingStates.get(message.convId)?.response;
+		const response = stream?.response;
 		if (chatStore.isReasoning || response) {
 			return {
 				label: chatStore.isReasoning ? 'Reasoning' : 'Writing response',

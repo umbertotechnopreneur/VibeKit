@@ -347,8 +347,7 @@ export { getToolUi } from './tool-ui';
 export { getChatCommands } from './chat-commands';
 
 // Sandbox tool definition
-// SANDBOX_TOOL_DEFINITION is deprecated; kept for backward compatibility.
-export { buildSandboxToolDefinition, SANDBOX_TOOL_DEFINITION } from './sandbox-tool';
+export { buildSandboxToolDefinition } from './sandbox-tool';
 
 // Browser `get_datetime` executor (the browser clock, not the server's)
 export { executeGetDatetimeTool } from './get-datetime';

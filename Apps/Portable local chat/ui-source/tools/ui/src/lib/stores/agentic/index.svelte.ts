@@ -309,7 +309,8 @@ class AgenticStore {
 			messages,
 			options = {},
 			signal,
-			toolPolicy
+			toolPolicy,
+			workingDirectory
 		} = params;
 
 		// Clear any pending permissions/continue requests for this conversation when starting a new flow
@@ -337,7 +338,10 @@ class AgenticStore {
 		);
 		// initialize every settings-enabled server; tool collection filters by this
 		// flow's policy, so switching policies never re-initializes connections
-		const hasMcpServers = conversationsStore.preferences.policyEnabledServerIds().length > 0;
+		const hasMcpServers = !disabledToolCategories.has(ToolSource.MCP) && mcpStore.getServers().some(
+			server => server.enabled && server.url.trim() &&
+				!disabledTools.has(toolsStore.getMcpServerToolsKey(server.id))
+		);
 
 		if (hasMcpServers) {
 			const initialized = await mcpStore.ensureInitialized();
@@ -377,7 +381,8 @@ class AgenticStore {
 				messages: normalizedMessages,
 				options,
 				signal,
-				tools
+				tools,
+				workingDirectory
 			});
 
 			return { handled: true };
@@ -437,8 +442,9 @@ class AgenticStore {
 		agenticConfig: AgenticConfig;
 		callbacks: AgenticFlowCallbacks;
 		signal?: AbortSignal;
+		workingDirectory?: string;
 	}): Promise<void> {
-		const { agenticConfig, callbacks, conversationId, messages, options, signal, tools } = params;
+		const { agenticConfig, callbacks, conversationId, messages, options, signal, tools, workingDirectory } = params;
 		const {
 			createAssistantMessage,
 			createToolResultMessage,
@@ -791,7 +797,7 @@ class AgenticStore {
 							updateToolResultMessage
 						) {
 							const args = this.parseToolArguments(toolCall.function.arguments);
-							const cwd = conversationsStore.activeConversation?.cwd;
+							const cwd = workingDirectory;
 							const msg = await createToolResultMessage(toolCall.id, '', undefined, cwd);
 
 							createdToolResultMessageId = msg.id;
@@ -819,7 +825,7 @@ class AgenticStore {
 							result = accumulated;
 						} else if (toolSource === ToolSource.SERVER) {
 							const args = this.parseToolArguments(toolCall.function.arguments);
-							const cwd = conversationsStore.activeConversation?.cwd;
+							const cwd = workingDirectory;
 							const executionResult = await ToolsService.executeTool(toolName, args, signal, cwd);
 
 							result = executionResult.content;
@@ -842,7 +848,7 @@ class AgenticStore {
 										vision: modelsStore.props.modelSupportsVision(effectiveModel)
 									},
 									signal,
-									conversationsStore.activeConversation?.cwd
+									workingDirectory
 								);
 							} else {
 								executionResult = await SandboxService.executeTool(toolName, args, signal);

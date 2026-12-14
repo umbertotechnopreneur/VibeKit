@@ -1,7 +1,7 @@
 import { readVisionJson } from './draft-engine';
 import type { ProofCell } from './draft-render';
 import { documentPreview } from './document-reader';
-import { recognizeLines, type OcrLine } from './ocr-lines';
+import { recognizeLines, type OcrLine, type OcrSession } from './ocr-lines';
 import type { PickList } from './pick-list';
 import { pickListLayout } from './print-pick-list';
 import { report } from './progress';
@@ -59,7 +59,7 @@ function stackCells(ctx: CanvasRenderingContext2D, bitmap: ImageBitmap, cells: P
 // supplied to either reader. Row order and cell positions matter for both.
 export async function checkPrint(
 	png: Blob, sheet: PickList | null, cells: ProofCell[], model: string, it: boolean,
-	main: AbortSignal, timeout: AbortSignal
+	main: AbortSignal, timeout: AbortSignal, ocr?: OcrSession
 ): Promise<Readback> {
 	const signal = AbortSignal.any([main, timeout]);
 	const expected = sheet ? [sheet.operator, ...sheet.rows.flat()] : cells.map(c => c.value);
@@ -89,7 +89,7 @@ export async function checkPrint(
 			} else stackCells(ctx, bitmap, cells);
 		} finally { bitmap.close(); }
 		try {
-			const lines = await recognizeLines(canvas, null, signal, undefined, main);
+			const lines = await recognizeLines(canvas, null, signal, { progress: main, session: ocr });
 			result.ocr = compare(sheet ? ocrFields(lines, sheet, canvas.width) :
 				cells.map((_, i) => lines.filter(l => Math.floor((l.box.y + l.box.height / 2) / 76) === i)
 					.sort((a, b) => a.box.x - b.box.x).map(l => l.text).join(' ')));

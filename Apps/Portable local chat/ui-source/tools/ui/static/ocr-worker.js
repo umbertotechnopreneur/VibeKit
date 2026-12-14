@@ -235,44 +235,62 @@ async function recognize(ort, session, bitmap, regions, dictionary) {
 	return readingOrder(lines);
 }
 
+let ort;
+let detector;
+let recognizer;
+let dictionary;
+let reading = false;
+const sessionOptions = { executionProviders: ['wasm'], logSeverityLevel: 4 };
+
 self.onmessage = async ({ data: { bitmap } }) => {
+	if (reading) {
+		bitmap?.close();
+		self.postMessage({ error: 'OCR is already reading this document.' });
+		return;
+	}
+	reading = true;
 	try {
 		if (!bitmap?.width || !bitmap.height) throw new Error('The OCR page is empty.');
 		progress('Locating text on the page');
-		progress('Starting ONNX runtime'); const ort = await import('./ocr/ort.js');
-		ort.env.logLevel = 'fatal';
-		ort.env.wasm.numThreads = 1;
-		ort.env.wasm.wasmPaths = { wasm: asset('ort-wasm-simd-threaded.wasm') };
-		const options = { executionProviders: ['wasm'], logSeverityLevel: 4 };
-		progress('Loading text detector');const detector = await ort.InferenceSession.create(asset('det.onnx'), options);
-		let regions;
-		try {
-			progress('Detecting text regions');regions = await detect(ort, detector, bitmap);
-		} finally {
-			await detector.release();
+		if (!ort) {
+			progress('Starting ONNX runtime');
+			ort = await import('./ocr/ort.js');
+			ort.env.logLevel = 'fatal';
+			ort.env.wasm.numThreads = 1;
+			ort.env.wasm.wasmPaths = { wasm: asset('ort-wasm-simd-threaded.wasm') };
 		}
+		if (!detector) {
+			progress('Loading text detector');
+			detector = await ort.InferenceSession.create(asset('det.onnx'), sessionOptions);
+		}
+		progress('Detecting text regions');
+		const regions = await detect(ort, detector, bitmap);
 		if (!regions.length) {
 			self.postMessage({ lines: [] });
 			return;
 		}
-		progress('Reading alphabet');const response = await fetch(asset('dict.json'), { mode: 'same-origin' });
-		if (!response.ok) throw new Error('OCR character dictionary unavailable.');
-		const dictionary = await response.json();
-		if (!Array.isArray(dictionary) || !dictionary.every((char) => typeof char === 'string')) {
-			throw new Error('Invalid OCR character dictionary.');
+		if (!dictionary) {
+			progress('Reading alphabet');
+			const response = await fetch(asset('dict.json'), { mode: 'same-origin' });
+			if (!response.ok) throw new Error('OCR character dictionary unavailable.');
+			const characters = await response.json();
+			if (!Array.isArray(characters) || !characters.every((char) => typeof char === 'string')) {
+				throw new Error('Invalid OCR character dictionary.');
+			}
+			dictionary = characters;
 		}
-		progress('Loading recognition model');const recognizer = await ort.InferenceSession.create(asset('rec.onnx'), options);
-		let lines;
-		try {
-			progress(`Reading text · 0 / ${regions.length}`);
-			lines = await recognize(ort, recognizer, bitmap, regions, dictionary);
-		} finally {
-			await recognizer.release();
+		if (!recognizer) {
+			progress('Loading recognition model');
+			recognizer = await ort.InferenceSession.create(asset('rec.onnx'), sessionOptions);
 		}
-		progress('Sorting reading order');self.postMessage({ lines });
+		progress(`Reading text · 0 / ${regions.length}`);
+		const lines = await recognize(ort, recognizer, bitmap, regions, dictionary);
+		progress('Sorting reading order');
+		self.postMessage({ lines });
 	} catch (error) {
 		self.postMessage({ error: String(error).slice(0, 300) });
 	} finally {
 		bitmap?.close();
+		reading = false;
 	}
 };

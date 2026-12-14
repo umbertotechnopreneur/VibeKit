@@ -50,6 +50,10 @@ export interface ChatUploadedFile {
 	loadError?: string;
 }
 
+export interface ImageGenerationOptions {
+	strength?: number;
+}
+
 export interface ChatAttachmentDisplayItem {
 	id: string;
 	name: string;

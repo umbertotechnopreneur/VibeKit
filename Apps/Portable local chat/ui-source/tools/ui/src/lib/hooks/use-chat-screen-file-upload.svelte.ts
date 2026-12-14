@@ -7,12 +7,43 @@
  * as reactive getters so validation tracks the model in real time.
  */
 
-import { filterFilesByModalities, isFileTypeSupported } from '$lib/utils';
+import { MimeTypeImage } from '$lib/enums';
+import { filterFilesByModalities, isFileTypeSupported, uuid } from '$lib/utils';
 import { processFilesToChatUploaded } from '$lib/utils/browser-only';
+import { toast } from 'svelte-sonner';
 
 interface UseChatScreenFileUploadOptions {
 	capabilities: () => { hasVision: boolean; hasAudio: boolean; hasVideo: boolean };
 	activeModelId: () => string | null | undefined;
+	imageGeneration?: () => boolean;
+}
+
+const IMAGE_GENERATION_FILE_LIMIT = 100 * 1024 * 1024;
+
+function imageGenerationMimeType(file: Pick<File, 'name' | 'type'>) {
+	switch (file.type) {
+		case MimeTypeImage.PNG:
+		case MimeTypeImage.JPEG:
+		case MimeTypeImage.WEBP:
+			return file.type;
+		case MimeTypeImage.JPG:
+			return MimeTypeImage.JPEG;
+		case '':
+		case 'application/octet-stream':
+			if (/\.png$/i.test(file.name)) return MimeTypeImage.PNG;
+			if (/\.jpe?g$/i.test(file.name)) return MimeTypeImage.JPEG;
+			if (/\.webp$/i.test(file.name)) return MimeTypeImage.WEBP;
+	}
+}
+
+export function imageGenerationAttachmentError(files: Pick<File, 'name' | 'type' | 'size'>[]) {
+	if (files.length > 1) return 'Attach one image at a time for Image Gen.';
+	const file = files[0];
+	if (!file) return '';
+	if (!imageGenerationMimeType(file)) return 'Choose a PNG, JPEG or WebP image.';
+	if (file.size === 0 || file.size > IMAGE_GENERATION_FILE_LIMIT)
+		return 'Choose a nonempty image up to 100 MiB.';
+	return '';
 }
 
 export interface FileErrorData {
@@ -79,8 +110,36 @@ export function useChatScreenFileUpload(options: UseChatScreenFileUploadOptions)
 		}
 	}
 
-	function handleFileUpload(files: File[]) {
-		return processFiles(files);
+	async function handleFileUpload(files: File[]) {
+		if (!options.imageGeneration?.()) return processFiles(files);
+		if (!files.length) return;
+
+		const error = imageGenerationAttachmentError([...uploadedFiles, ...files]);
+		if (error) {
+			toast.error(error);
+			return;
+		}
+
+		const original = files[0];
+		const type = imageGenerationMimeType(original);
+		if (!type) return;
+		const file =
+			original.type === type
+				? original
+				: new File([original], original.name, { type, lastModified: original.lastModified });
+		const id = uuid();
+		uploadedFiles = [{ file, id, name: file.name, size: file.size, type, isLoading: true }];
+		const [processed] = await processFilesToChatUploaded([file]);
+		if (!processed?.preview) {
+			if (uploadedFiles.some((attachment) => attachment.id === id)) {
+				handleFileRemove(id);
+				toast.error('Could not read the attached image.');
+			}
+			return;
+		}
+		uploadedFiles = uploadedFiles.map((attachment) =>
+			attachment.id === id ? { ...processed, id } : attachment
+		);
 	}
 
 	function handleFileRemove(fileId: string) {

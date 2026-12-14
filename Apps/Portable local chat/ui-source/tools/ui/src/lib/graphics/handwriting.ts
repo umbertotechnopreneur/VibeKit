@@ -1,5 +1,5 @@
 import { readVisionJson } from './draft-engine';
-import { loadQuality } from './draft-quality';
+import { documentQuality } from './draft-quality';
 import { documentPreview } from './document-reader';
 import { readNotebook, supported, writeParagraph, type Tune } from './notebook';
 
@@ -145,7 +145,7 @@ export async function appendHandwriting(
 	let best: { canvas: HTMLCanvasElement; confirmed: boolean; cost: number } | undefined;
 	let trial: ReturnType<typeof writeParagraph>;
 	try {
-		const limit = loadQuality().loops;
+		const limit = documentQuality.loops;
 		for (let attempt = 0; attempt < limit; attempt++) {
 			signal.throwIfAborted();
 			tune.seed = seed + attempt * 431;

@@ -96,6 +96,7 @@
 
 			(async () => {
 				const success = await conversationsStore.loadConversation(chatId);
+				if (chatId !== currentChatId) return;
 
 				if (!success) {
 					await goto(ROUTES.START);

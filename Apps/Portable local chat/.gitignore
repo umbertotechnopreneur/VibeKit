@@ -8,3 +8,5 @@ runtime/
 downloads/
 artifacts/
 _staging/
+/launcher/bin/
+/launcher/obj/

@@ -3,9 +3,13 @@ Copyright (c) 2026 UmbertoGiacobbiDotBiz. All rights reserved.
 Proprietary. No disclosure outside UmbertoGiacobbiDotBiz without an explicit agreement.
 Third-party software and models retain their original licenses. -->
 
-# Portable chat: current evidence
+> **File name** `PORTABILITY.md`<br>
+> **Full path** `E:\vibekit\Apps\Portable local chat\PORTABILITY.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/Portable local chat/PORTABILITY.md`
 
-**The 135M model runs through the CPU-only portable backend.** Start with `LLM.cmd`, then menu 1 and 9. Nothing was connected to Armata. Windows x64 is the included platform; hardware-specific acceleration is optional.
+# Portable chat: October 2026 engine evidence
+
+The 135M model ran through the CPU-only portable backend with the original launcher. The [current launcher instructions](README.md) describe the C# terminal version. The observations below cover the earlier implementation on a Windows x64 guest.
 
 | Check | Observed result | Boundary |
 |---|---|---|
@@ -36,3 +40,7 @@ The first short CPU request used approximately 176 MiB process working set. This
 - Local/OpenAI routing, avatar memory and Armata provider changes remain outside this standalone package.
 
 Sources and notices: [installation record](INSTALLATION.md), [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b11669), [base model](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), [quantizer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF).
+
+> **File name** `PORTABILITY.md`<br>
+> **Full path** `E:\vibekit\Apps\Portable local chat\PORTABILITY.md`<br>
+> **Path relative to the VibeKit repository root** `Apps/Portable local chat/PORTABILITY.md`

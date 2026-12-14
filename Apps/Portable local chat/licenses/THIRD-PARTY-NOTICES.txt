@@ -1,5 +1,8 @@
 Third-party notices
 
+Spectre.Console 0.57.2: MIT license, see Spectre.Console-LICENSE.txt.
+https://github.com/spectreconsole/spectre.console/tree/0.57.2
+
 llama.cpp: MIT license, see llama.cpp-LICENSE.txt.
 https://github.com/ggml-org/llama.cpp/tree/b11669
 

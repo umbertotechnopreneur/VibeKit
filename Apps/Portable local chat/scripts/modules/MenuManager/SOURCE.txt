@@ -1,6 +1,0 @@
-MenuManager snapshot from the existing tools repository.
-Source: E:\tools\scripts\modules\MenuManager\MenuManager.psm1
-Source SHA256: E575BE384069C8C6F8723DBBAFDB14146663C55C3E1BA8B6D12EADBBC6A6C95B
-Copied: 2026-10-27
-Only UTF-8 BOM encoding was normalized for built-in Windows PowerShell.
-The E:\tools launcher uses its original shared module directly.

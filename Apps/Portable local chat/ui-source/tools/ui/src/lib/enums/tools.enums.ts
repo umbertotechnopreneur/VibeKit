@@ -42,7 +42,9 @@ export enum GlobSearchType {
  * the UI while keeping a single wire name.
  */
 export enum BuiltInTool {
+	BROWSER_ANALYZE_TABLE = 'analyze_attachment_table',
 	BROWSER_GET_DATETIME = 'get_datetime',
+	BROWSER_READ_DOCUMENT = 'read_attachment_document',
 	BROWSER_READ_MEDIA = 'read_media',
 	BROWSER_RUN_JAVASCRIPT = 'run_javascript',
 	SERVER_EDIT_FILE = 'edit_file',
@@ -51,5 +53,6 @@ export enum BuiltInTool {
 	SERVER_GET_INFO = 'get_info',
 	SERVER_GREP_SEARCH = 'grep_search',
 	SERVER_READ_FILE = 'read_file',
+	SERVER_SEARCH_DOCUMENTS = 'documents_search_documents',
 	SERVER_WRITE_FILE = 'write_file'
 }

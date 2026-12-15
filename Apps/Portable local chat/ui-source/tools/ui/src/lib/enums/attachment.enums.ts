@@ -8,6 +8,7 @@ export enum AttachmentType {
 	MCP_PROMPT = 'MCP_PROMPT',
 	MCP_RESOURCE = 'MCP_RESOURCE',
 	PDF = 'PDF',
+	TABLE = 'TABLE',
 	TEXT = 'TEXT',
 	VIDEO = 'VIDEO'
 }
@@ -21,6 +22,7 @@ export enum AttachmentMenuItemId {
 	IMAGES = 'images',
 	PDF = 'pdf',
 	SYSTEM_MESSAGE = 'system-message',
+	TABLE = 'table',
 	TEXT = 'text',
 	VIDEO = 'video'
 }

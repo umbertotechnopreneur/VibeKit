@@ -50,8 +50,49 @@ export interface ChatUploadedFile {
 	loadError?: string;
 }
 
+export type ImageAspect = 'auto' | '1:1' | '4:3' | '3:4' | '16:9' | '9:16';
+
 export interface ImageGenerationOptions {
+	aspect?: ImageAspect;
+	maxSide?: 512 | 768 | 1024;
+	seed?: number;
 	strength?: number;
+}
+
+export interface ImageRecipe {
+	seed: number;
+	width: number;
+	height: number;
+	renderWidth?: number;
+	renderHeight?: number;
+	steps: number;
+	cfg: number;
+	sampler: string;
+	modelId: string;
+	backend?: string;
+	maxVramGiB?: number;
+	memoryNote?: string;
+	strength?: number;
+	prompt: string;
+	aspect: ImageAspect;
+	sourceId?: string;
+	review?: string;
+}
+
+/** A receipt for an already submitted render. Recovery only reads this job. */
+export interface ImageJobRecord {
+	id: string;
+	convId: string;
+	messageId: string;
+	createdAt: number;
+	cancelRequested?: boolean;
+	kind: 'generate_image' | 'transform_image';
+	model: string;
+	italian: boolean;
+	instruction: string;
+	prompt: string;
+	aspect: ImageAspect;
+	sourceId?: string;
 }
 
 export interface ChatAttachmentDisplayItem {

@@ -7,6 +7,7 @@
  * as reactive getters so validation tracks the model in real time.
  */
 
+import { getLocalDocumentMimeType, LOCAL_TABLE_MAX_BYTES, localTableMimeType } from '$lib/constants/local-attachment-formats';
 import { MimeTypeImage } from '$lib/enums';
 import { filterFilesByModalities, isFileTypeSupported, uuid } from '$lib/utils';
 import { processFilesToChatUploaded } from '$lib/utils/browser-only';
@@ -68,8 +69,13 @@ export function useChatScreenFileUpload(options: UseChatScreenFileUploadOptions)
 		const generallyUnsupported: File[] = [];
 
 		for (const file of files) {
-			if (isFileTypeSupported(file.name, file.type)) {
-				generallySupported.push(file);
+			if (localTableMimeType(file.name) && file.size > LOCAL_TABLE_MAX_BYTES) {
+				toast.error(`${file.name} exceeds the 16 MiB spreadsheet limit.`);
+				continue;
+			}
+			const type = getLocalDocumentMimeType(file.name, file.type);
+			if (isFileTypeSupported(file.name, type)) {
+				generallySupported.push(type === file.type ? file : new File([file], file.name, { type, lastModified: file.lastModified }));
 			} else {
 				generallyUnsupported.push(file);
 			}
@@ -82,7 +88,7 @@ export function useChatScreenFileUpload(options: UseChatScreenFileUploadOptions)
 		const allUnsupportedFiles = [...generallyUnsupported, ...unsupportedFiles];
 
 		if (allUnsupportedFiles.length > 0) {
-			const supportedTypes: string[] = ['text files', 'PDFs'];
+			const supportedTypes: string[] = ['text files', 'PDFs and scans', 'CSV and XLSX spreadsheets'];
 			const caps = options.capabilities();
 
 			if (caps.hasVision) supportedTypes.push('images');

@@ -1,5 +1,5 @@
 import { AttachmentType, ReasoningEffort, ToolSource } from '$lib/enums';
-import type { ChatMessageTimings, ChatMessageType, ChatRole, ImageGenerationOptions } from '$lib/types/chat';
+import type { ChatMessageTimings, ChatMessageType, ChatRole, ImageGenerationOptions, ImageRecipe } from '$lib/types/chat';
 
 /**
  * @deprecated Legacy per-conversation MCP server flags. MCP server enabled
@@ -47,6 +47,7 @@ export interface DatabaseMessageExtraVideoFile {
 
 export interface DatabaseMessageExtraImageFile {
 	type: AttachmentType.IMAGE;
+	imageId?: string;
 	name: string;
 	size?: number;
 	base64Url: string;
@@ -80,6 +81,13 @@ export interface DatabaseMessageExtraTextFile {
 	content: string;
 }
 
+export interface DatabaseMessageExtraTableFile {
+	type: AttachmentType.TABLE;
+	name: string;
+	size?: number;
+	base64Data: string;
+}
+
 export interface DatabaseMessageExtraMcpPrompt {
 	type: AttachmentType.MCP_PROMPT;
 	name: string;
@@ -103,6 +111,7 @@ export interface DatabaseMessageExtraMcpResource {
 export type DatabaseMessageExtra =
 	| DatabaseMessageExtraImageFile
 	| DatabaseMessageExtraTextFile
+	| DatabaseMessageExtraTableFile
 	| DatabaseMessageExtraAudioFile
 	| DatabaseMessageExtraVideoFile
 	| DatabaseMessageExtraPdfFile
@@ -138,7 +147,8 @@ export interface DatabaseMessage {
 	extra?: DatabaseMessageExtra[];
 	/** Local image requests and results persist with their conversation branch. */
 	imageGeneration?: ImageGenerationOptions;
-	imageEdit?: 'result' | 'clarification' | 'failed';
+	imageEdit?: 'result' | 'clarification' | 'failed' | 'cancelled';
+	imageRecipe?: ImageRecipe;
 	/** Full-page attachment index within this pending image request. */
 	imageSource?: number;
 	imageReview?: boolean;

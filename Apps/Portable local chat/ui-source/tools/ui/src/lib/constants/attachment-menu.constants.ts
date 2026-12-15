@@ -1,3 +1,4 @@
+import { Table2 } from '@lucide/svelte';
 import { FILE_TYPE_ICONS } from '$lib/constants';
 import { AttachmentAction, AttachmentItemEnabledWhen, AttachmentMenuItemId } from '$lib/enums';
 import type { AttachmentMenuItem } from '$lib/types';
@@ -43,12 +44,17 @@ export const ATTACHMENT_FILE_ITEMS: AttachmentMenuItem[] = [
 	},
 	{
 		action: AttachmentAction.FILE_UPLOAD,
-		disabledTooltip: 'PDFs will be converted to text. Image-based PDFs may not work properly.',
 		enabledWhen: AttachmentItemEnabledWhen.ALWAYS,
-		hasEnabledTooltip: true,
 		icon: FILE_TYPE_ICONS.pdf,
 		id: AttachmentMenuItemId.PDF,
-		label: 'PDF Files'
+		label: 'PDFs and scans'
+	},
+	{
+		action: AttachmentAction.FILE_UPLOAD,
+		enabledWhen: AttachmentItemEnabledWhen.ALWAYS,
+		icon: Table2,
+		id: AttachmentMenuItemId.TABLE,
+		label: 'Spreadsheets'
 	}
 ];
 

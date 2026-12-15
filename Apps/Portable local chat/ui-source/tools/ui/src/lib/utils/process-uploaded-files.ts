@@ -3,6 +3,7 @@ import { convertPDFToText } from './pdf-processing';
 import { isSvgMimeType, svgBase64UrlToPngDataURL } from './svg-to-png';
 import { isWebpMimeType, webpBase64UrlToPngDataURL } from './webp-to-png';
 import { SETTINGS_KEYS } from '$lib/constants';
+import { localTableMimeType } from '$lib/constants/local-attachment-formats';
 import { FileTypeCategory } from '$lib/enums';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
@@ -68,7 +69,9 @@ export async function processFilesToChatUploaded(
 		};
 
 		try {
-			if (getFileTypeCategory(file.type) === FileTypeCategory.IMAGE) {
+			if (localTableMimeType(file.name)) {
+				results.push(base);
+			} else if (getFileTypeCategory(file.type) === FileTypeCategory.IMAGE) {
 				let preview = await readFileAsDataURL(file);
 
 				// Normalize SVG and WebP to PNG, and HEIC to compressed JPEG, in previews

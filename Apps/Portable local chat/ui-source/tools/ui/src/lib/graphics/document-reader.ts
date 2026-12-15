@@ -1,7 +1,7 @@
 import type { Rect } from './precision';
 
 // Send only the requested pixels. Cap the visual token budget for a local 4K context.
-export function documentPreview(source: HTMLCanvasElement, box: Rect | null, detailed = false) {
+export function documentPreview(source: HTMLCanvasElement, box: Rect | null, detailed = false, maxSide = detailed ? 2048 : 1536) {
 	const x = box ? Math.max(0, Math.floor(box.x)) : 0;
 	const y = box ? Math.max(0, Math.floor(box.y)) : 0;
 	const width = box ? Math.min(source.width, Math.ceil(box.x + box.width)) - x : source.width;
@@ -9,7 +9,7 @@ export function documentPreview(source: HTMLCanvasElement, box: Rect | null, det
 	if (!(width > 0 && height > 0)) throw new Error('Select an area inside the image.');
 	const scale = Math.min(
 		1,
-		(detailed ? 2048 : 1536) / Math.max(width, height),
+		maxSide / Math.max(width, height),
 		Math.sqrt((detailed ? 2_400_000 : 1_200_000) / (width * height))
 	);
 	const canvas = document.createElement('canvas');

@@ -17,18 +17,29 @@ import {
 	FileText,
 	Info,
 	SearchCode,
+	Table2,
 	Terminal
 } from '@lucide/svelte';
 import { BuiltInTool, ToolSource } from '$lib/enums';
 import type { ToolUiEntry } from '$lib/types';
 
 export const TOOL_UI: Readonly<Record<BuiltInTool, ToolUiEntry>> = {
+	[BuiltInTool.BROWSER_ANALYZE_TABLE]: {
+		icon: Table2,
+		label: 'Analyze spreadsheet',
+		source: ToolSource.BROWSER
+	},
 	[BuiltInTool.BROWSER_GET_DATETIME]: {
 		icon: Clock,
 		label: 'Current time',
 		source: ToolSource.BROWSER
 	},
 	[BuiltInTool.BROWSER_READ_MEDIA]: { icon: Eye, label: 'Read media', source: ToolSource.BROWSER },
+	[BuiltInTool.BROWSER_READ_DOCUMENT]: {
+		icon: FileSearch,
+		label: 'Read PDF or scan',
+		source: ToolSource.BROWSER
+	},
 	[BuiltInTool.BROWSER_RUN_JAVASCRIPT]: {
 		icon: Braces,
 		label: 'Run JavaScript',
@@ -52,6 +63,11 @@ export const TOOL_UI: Readonly<Record<BuiltInTool, ToolUiEntry>> = {
 		source: ToolSource.SERVER
 	},
 	[BuiltInTool.SERVER_READ_FILE]: { icon: FileText, label: 'Read file', source: ToolSource.SERVER },
+	[BuiltInTool.SERVER_SEARCH_DOCUMENTS]: {
+		icon: FileSearch,
+		label: 'Search documents',
+		source: ToolSource.SERVER
+	},
 	[BuiltInTool.SERVER_WRITE_FILE]: {
 		icon: FilePlus,
 		label: 'Write file',

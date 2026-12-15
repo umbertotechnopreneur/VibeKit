@@ -3,6 +3,7 @@
  * Ensures only compatible file types are processed based on model capabilities
  */
 
+import { isLocalScanMimeType } from '$lib/constants/local-attachment-formats';
 import { FileTypeCategory } from '$lib/enums';
 import type { ModalityCapabilities } from '$lib/types';
 import { getFileTypeCategory } from '$lib/utils';
@@ -38,8 +39,7 @@ export function isFileTypeSupportedByModel(
 			return true;
 
 		case FileTypeCategory.IMAGE:
-			// Images require vision support
-			return capabilities.hasVision;
+			return capabilities.hasVision || !!mimeType && isLocalScanMimeType(mimeType);
 
 		case FileTypeCategory.AUDIO:
 			// Audio files require audio support
@@ -82,7 +82,7 @@ export function filterFilesByModalities(
 
 		switch (category) {
 			case FileTypeCategory.IMAGE:
-				if (!hasVision) {
+				if (!hasVision && !isLocalScanMimeType(file.type)) {
 					isSupported = false;
 					reason = 'Images require a vision-capable model';
 				}

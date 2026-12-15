@@ -5,7 +5,9 @@
 	import ChatAttachmentsPreviewCurrentItemText from './ChatAttachmentsPreviewCurrentItemText.svelte';
 	import ChatAttachmentsPreviewCurrentItemUnavailable from './ChatAttachmentsPreviewCurrentItemUnavailable.svelte';
 	import ChatAttachmentsPreviewCurrentItemVideo from './ChatAttachmentsPreviewCurrentItemVideo.svelte';
-	import { FileIcon, FileText, Image, Music, Video } from '@lucide/svelte';
+	import { FileIcon, FileText, Image, Music, Table2, Video } from '@lucide/svelte';
+	import { localTableMimeType } from '$lib/constants/local-attachment-formats';
+	import { AttachmentType } from '$lib/enums';
 	import type { ChatAttachmentDisplayItem } from '$lib/types';
 
 	interface Props {
@@ -59,6 +61,11 @@
 				{displayTextContent}
 				{hasVisionModality}
 			/>
+		{:else if currentItem.attachment?.type === AttachmentType.TABLE || (currentItem.uploadedFile && localTableMimeType(currentItem.name))}
+			<div class="flex flex-col items-center gap-3 px-6 py-12 text-sm text-muted-foreground">
+				<Table2 class="size-8" />
+				<p>Ask the chat to inspect, filter or total this spreadsheet.</p>
+			</div>
 		{:else if isImage}
 			<ChatAttachmentsPreviewCurrentItemImage {currentItem} {displayPreview} />
 		{:else if isText && displayTextContent}

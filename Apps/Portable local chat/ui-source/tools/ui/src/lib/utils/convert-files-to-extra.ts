@@ -3,6 +3,7 @@ import { isSvgMimeType, svgBase64UrlToPngDataURL } from './svg-to-png';
 import { isLikelyTextFile, readFileAsText } from './text-files';
 import { isWebpMimeType, webpBase64UrlToPngDataURL } from './webp-to-png';
 import { SETTINGS_KEYS } from '$lib/constants';
+import { LOCAL_TABLE_MAX_BYTES, localTableMimeType } from '$lib/constants/local-attachment-formats';
 import { AttachmentType, FileTypeCategory, SpecialFileType } from '$lib/enums';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
@@ -50,17 +51,34 @@ export async function parseFilesToMessageExtras(
 			continue;
 		}
 
-		if (getFileTypeCategory(file.type) === FileTypeCategory.IMAGE) {
+		if (localTableMimeType(file.name)) {
+			if (!file.size) {
+				emptyFiles.push(file.name);
+			} else if (file.size > LOCAL_TABLE_MAX_BYTES) {
+				toast.error(`Choose a spreadsheet up to 16 MiB. ${file.name} was skipped.`);
+			} else {
+				try {
+					extras.push({
+						base64Data: await readFileAsBase64(file.file),
+						name: file.name,
+						size: file.size,
+						type: AttachmentType.TABLE
+					});
+				} catch {
+					toast.error(`Could not attach ${file.name}.`);
+				}
+			}
+		} else if (getFileTypeCategory(file.type) === FileTypeCategory.IMAGE) {
 			if (file.preview) {
 				let base64Url = file.preview;
 
-				if (isSvgMimeType(file.type)) {
+				if (isSvgMimeType(file.type) && !base64Url.startsWith('data:image/png;')) {
 					try {
 						base64Url = await svgBase64UrlToPngDataURL(base64Url);
 					} catch (error) {
 						console.error('Failed to convert SVG to PNG for database storage:', error);
 					}
-				} else if (isWebpMimeType(file.type)) {
+				} else if (isWebpMimeType(file.type) && !base64Url.startsWith('data:image/png;')) {
 					try {
 						base64Url = await webpBase64UrlToPngDataURL(base64Url);
 					} catch (error) {

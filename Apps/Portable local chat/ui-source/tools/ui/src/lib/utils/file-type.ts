@@ -25,6 +25,8 @@ function normalizeMimeType(mimeType: string): string {
 export function getFileTypeCategory(mimeType: string): FileTypeCategory | null {
 	switch (normalizeMimeType(mimeType)) {
 		// Images
+		case MimeTypeImage.BMP:
+		case MimeTypeImage.JPG:
 		case MimeTypeImage.JPEG:
 		case MimeTypeImage.PNG:
 		case MimeTypeImage.GIF:

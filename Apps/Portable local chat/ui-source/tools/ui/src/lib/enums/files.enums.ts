@@ -210,6 +210,7 @@ export enum MimeTypeVideo {
 }
 
 export enum MimeTypeImage {
+	BMP = 'image/bmp',
 	GIF = 'image/gif',
 	HEIC = 'image/heic',
 	HEIF = 'image/heif',

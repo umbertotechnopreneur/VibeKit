@@ -9,6 +9,6 @@ public static class HostedStudio
     {
         var studio = new MainWindow();
         return new HostedEffect(studio, () => studio.IsEffectActive, studio.SetEffectFromLauncher,
-            studio.RestoreWindow, studio.QuitAsync).TrackWindow();
+            studio.RestoreWindow, studio.QuitAsync, studio.SetSuspended).TrackWindow();
     }
 }

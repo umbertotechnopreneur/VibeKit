@@ -39,7 +39,7 @@ internal sealed partial class StudioController : IDisposable
     private readonly Dictionary<string, (DisplayTarget Display, ScreenEffectSession Session)> screens = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> displayFailures = new(StringComparer.OrdinalIgnoreCase);
     private DisplayTarget[] connectedDisplays = [];
-    private bool announcedEffect, applyingDisplaySelection;
+    private bool announcedEffect, applyingDisplaySelection, suspendedForAppearance;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer performanceTimer, gpuJokeTimer;
 
     private readonly Stopwatch performanceClock = Stopwatch.StartNew();
@@ -174,6 +174,29 @@ internal sealed partial class StudioController : IDisposable
         }
     }
 
+    internal void SetSuspended(bool suspended)
+    {
+        if (model.State.IsClosing || suspendedForAppearance == suspended) return;
+        suspendedForAppearance = suspended;
+        if (!model.State.EffectEnabled || closeSequence.IsPending) return;
+
+        bool topologyChanged = false;
+        if (suspended)
+        {
+            // Keep Ctrl+Alt+Esc armed so a stop during the pause cancels the resume.
+            input.PauseMouseObservation();
+            ReleaseScreenSurfaces();
+            lateTicks = 0;
+        }
+        else
+        {
+            lastTick = performanceClock.Elapsed.TotalSeconds;
+            topologyChanged = RefreshConnectedDisplays();
+        }
+        ApplyDisplaySelection();
+        if (topologyChanged) DisplaysChanged?.Invoke();
+    }
+
     private bool CheckCaptureAccess()
     {
         model.State.CaptureAllowed = Native.SetWindowDisplayAffinity(hwnd, 0);
@@ -212,6 +235,13 @@ internal sealed partial class StudioController : IDisposable
 
     private void ApplyDisplaySelection(bool atSignIn = false)
     {
+        if (suspendedForAppearance)
+        {
+            model.State.OverlayPhase = "PausedForAppearance";
+            model.State.StatusMessage = "Paused while Windows updates desktop appearance.";
+            return;
+        }
+
         applyingDisplaySelection = true;
         try
         {
@@ -353,38 +383,49 @@ internal sealed partial class StudioController : IDisposable
 
     private void DisplayTopologyChanged()
     {
+        if (!RefreshConnectedDisplays()) return;
+        if (model.State.EffectEnabled) ApplyDisplaySelection();
+        else CheckCapabilities();
+        DisplaysChanged?.Invoke();
+    }
+
+    private bool RefreshConnectedDisplays()
+    {
         var current = DisplayTarget.GetConnected().ToArray();
         if (connectedDisplays.Length == current.Length && connectedDisplays.Zip(current).All(pair =>
             pair.First.Handle == pair.Second.Handle && pair.First.Bounds == pair.Second.Bounds &&
             pair.First.Label == pair.Second.Label && pair.First.Details == pair.Second.Details &&
-            pair.First.Identifiers.SequenceEqual(pair.Second.Identifiers, StringComparer.OrdinalIgnoreCase))) return;
+            pair.First.Identifiers.SequenceEqual(pair.Second.Identifiers, StringComparer.OrdinalIgnoreCase))) return false;
         connectedDisplays = current;
-        if (model.State.EffectEnabled) ApplyDisplaySelection();
-        else CheckCapabilities();
-        DisplaysChanged?.Invoke();
+        return true;
     }
 
     internal void StopScreen(string reason = "")
     {
         ++stopRequests;
         CancelRecovery();
-        bool hadEffect = model.State.IsScreenEffectActive || screens.Count > 0;
-        var active = screens.Values.ToArray();
-        screens.Clear();
+        bool hadEffect = model.State.IsScreenEffectActive || screens.Count > 0 || announcedEffect;
         input.Stop();
         announcedEffect = false;
         displayFailures.Clear();
         model.State.EffectEnabled = false;
-        model.State.IsScreenEffectActive = false;
-        model.State.ScreenOverlayVisible = false;
-        model.State.IsCaptureValid = false;
         model.State.OverlayPhase = "Closed";
-        model.State.ActiveWaveCount = 0;
-        foreach (var entry in active) entry.Session.Dispose();
-        diagnostics.ClearCapture();
+        ReleaseScreenSurfaces();
         Log.Information("ScreenStopped Generation={Generation} ReportedFailure={ReportedFailure}", generation, reason.Length > 0);
         model.State.StatusMessage = reason.Length > 0 ? reason : "Screen effect stopped.";
         if (hadEffect) NotifyEffect("Ripple effect off", model.State.StatusMessage);
+    }
+
+    private void ReleaseScreenSurfaces()
+    {
+        var active = screens.Values.ToArray();
+        screens.Clear();
+        model.State.IsScreenEffectActive = false;
+        model.State.ScreenOverlayVisible = false;
+        model.State.IsCaptureValid = false;
+        model.State.ActiveWaveCount = 0;
+        foreach (var entry in active) entry.Session.Dispose();
+        diagnostics.ClearCapture();
     }
 
     private void NotifyEffect(string title, string message)
@@ -445,8 +486,9 @@ internal sealed partial class StudioController : IDisposable
                 PauseForRecovery("Paused for performance.");
             }
         }
-        recovery.Tick(!model.State.IsClosing && !closeSequence.IsPending && !model.State.IsSettingsOpen &&
-            !model.State.IsCaptureConsentOpen, screens.Count > 0);
+        bool running = suspendedForAppearance ? model.State.EffectEnabled : screens.Count > 0;
+        recovery.Tick(!suspendedForAppearance && !model.State.IsClosing && !closeSequence.IsPending &&
+            !model.State.IsSettingsOpen && !model.State.IsCaptureConsentOpen, running);
         model.State.AllEffectsEnabled = recovery.AllEnabled;
         model.State.AnyEffectsEnabled = recovery.AnyEnabled;
         model.State.CoordinationAvailable = recovery.Available;

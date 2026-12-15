@@ -18,7 +18,7 @@ LRESULT CALLBACK WindowMessage(HWND window, UINT message, WPARAM wp, LPARAM lp, 
             engine->recovery.Reset();
             if (!engine->Active()) engine->SetEnabled(true);
         } else if (message == WM_TIMER && wp == RecoveryTimer) {
-            engine->recovery.Tick(true, engine->Active());
+            engine->recovery.Tick(!engine->Suspended(), engine->Active());
         } else {
             engine->OnMessage(message, wp, lp);
         }
@@ -76,4 +76,9 @@ WIDGET_API void WidgetEnable(int enabled)
 {
     if (enabled) engine->recovery.Reset(); else engine->recovery.Cancel();
     engine->SetEnabled(enabled != 0);
+}
+
+WIDGET_API void WidgetSuspend(int suspended)
+{
+    engine->SetSuspended(suspended != 0);
 }

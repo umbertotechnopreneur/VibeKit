@@ -37,9 +37,9 @@ internal sealed class ScreenEffectInput : IDisposable
     internal void Start()
     {
         if (mouseHook is { IsRunning: true }) return;
-        Stop();
+        PauseMouseObservation();
         if (!subclassed) throw new Win32Exception("Stop command could not be installed.");
-        registered = Native.RegisterHotKey(owner, HotkeyId, 0x4003, 0x1B);
+        if (!registered) registered = Native.RegisterHotKey(owner, HotkeyId, 0x4003, 0x1B);
         if (!registered) throw new Win32Exception("Ctrl+Alt+Esc is already in use; screen mode was not started.");
         MouseHookWorker? worker = null;
         worker = new MouseHookWorker(dispatcher, clicked, message =>
@@ -51,10 +51,15 @@ internal sealed class ScreenEffectInput : IDisposable
         catch { Stop(); throw; }
     }
 
-    internal void Stop()
+    internal void PauseMouseObservation()
     {
         mouseHook?.Stop();
         mouseHook = null;
+    }
+
+    internal void Stop()
+    {
+        PauseMouseObservation();
         if (registered) { Native.UnregisterHotKey(owner, HotkeyId); registered = false; }
     }
 

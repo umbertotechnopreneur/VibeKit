@@ -16,6 +16,13 @@ struct WidgetEngine
     virtual bool Active() const = 0;
     virtual void SetEnabled(bool enable) = 0;
     virtual void OnMessage(UINT message, WPARAM wp, LPARAM lp) = 0;
+    bool Suspended() const noexcept { return suspended; }
+    void SetSuspended(bool value)
+    {
+        if (suspended == value) return;
+        suspended = value;
+        OnSuspensionChanged();
+    }
     void Status(const std::wstring& message) { if (statusText != message) statusText = message; }
     void Notify(const wchar_t* message) { notifyUser(message); }
 
@@ -23,6 +30,12 @@ struct WidgetEngine
     vibeware::effects::Recovery recovery;
     NotifyUser notifyUser;
     std::wstring statusText = L"Stopped";
+
+protected:
+    virtual void OnSuspensionChanged() = 0;
+
+private:
+    bool suspended{};
 };
 
 std::unique_ptr<WidgetEngine> CreateEngine(HWND window, NotifyUser notify);

@@ -144,14 +144,38 @@ namespace
             else StopEffect(L"Stopped");
         }
 
+        void OnSuspensionChanged() override
+        {
+            if (!Suspended()) {
+                if (running) OpenOverlay();
+                return;
+            }
+            if (!running && overlay) {
+                StopEffect(L"Stopped");
+                return;
+            }
+            // A pulse can depend on a peer capture window that also disappears during the pause.
+            if (cycle.Degaussing()) cycle.Start(Seconds(), settings.minutes);
+            CloseOverlay();
+        }
+
         void Start(bool previewOnly = false)
         {
-            if (running) return;
+            if (running || (previewOnly && Suspended())) return;
             if (!hotkey || !sessionNotifications) {
                 Status(L"The emergency shortcut and session notifications must be available.");
                 return;
             }
             if (overlay) StopEffect(L"Stopped");
+            cycle.Start(Seconds(), settings.minutes);
+            patchSeed = static_cast<float>(std::uniform_int_distribution<int>(1, 10000)(random));
+            running = !previewOnly;
+            Status(L"Preparing color patches…");
+            if (!Suspended()) OpenOverlay();
+        }
+
+        void OpenOverlay()
+        {
             try
             {
                 const auto monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
@@ -174,36 +198,37 @@ namespace
                 nextPlacementCheck = {};
                 slowFrames = 0;
                 previousTick = Clock::now();
-                cycle.Start(Seconds(), settings.minutes);
-                patchSeed = static_cast<float>(std::uniform_int_distribution<int>(1, 10000)(random));
-                rendered = false;
-                running = !previewOnly;
-                Status(L"Preparing color patches…");
             }
             catch (const winrt::hresult_error& error) { StopEffect(error.message().c_str(), true); }
             catch (...) { StopEffect(L"Could not start the effect. Enable it to retry.", true); }
         }
 
-        void StopEffect(const std::wstring& reason, bool notify = false)
+        void CloseOverlay()
         {
             KillTimer(window, RenderTimer);
-            running = opaque = false;
+            opaque = rendered = false;
             patchPreviewStarted = {};
             PlaySoundW(nullptr, nullptr, 0);
             previewSound.clear();
-            cycle.Start(0, settings.minutes);
             FinishPulse();
             if (overlay) ShowWindow(overlay, SW_HIDE);
             renderer.Stop();
             if (overlay) DestroyWindow(overlay);
             overlay = nullptr;
+        }
+
+        void StopEffect(const std::wstring& reason, bool notify = false)
+        {
+            running = false;
+            CloseOverlay();
+            cycle.Start(0, settings.minutes);
             Status(reason);
             if (notify) Notify(reason.c_str());
         }
 
         void RunDegauss()
         {
-            if (!running || cycle.Degaussing()) return;
+            if (Suspended() || !running || cycle.Degaussing()) return;
             const auto upstream = desktop::FindPulsePresenter(targetMonitor, targetBounds);
             const auto vignette = desktop::ReadVignette(targetMonitor, targetBounds);
             if ((upstream.window && !upstream.acceptsPulse) || (vignette.window && !vignette.color[3])) {
@@ -251,6 +276,7 @@ namespace
 
         void PlaySelectedSound(int adjustment = 0)
         {
+            if (Suspended()) return;
             try {
                 const auto path = AppDirectory() / SoundProfiles[settings.soundVariant].path;
                 if (adjustment == 0) {
@@ -269,7 +295,7 @@ namespace
 
         void PreviewPatches()
         {
-            if (cycle.Degaussing() || patchPreviewStarted != Clock::time_point{}) return;
+            if (Suspended() || cycle.Degaussing() || patchPreviewStarted != Clock::time_point{}) return;
             if (!overlay) Start(true);
             if (!overlay) return;
             patchPreviewStarted = Clock::now();
@@ -351,7 +377,7 @@ namespace
         void OnMessage(UINT message, WPARAM wp, LPARAM) override
         {
             if (message == WM_TIMER && wp == RenderTimer) Tick();
-            if (!overlay) return;
+            if (!overlay && !running) return;
             if (message == WM_HOTKEY && wp == PanicHotkey) StopEffect(L"Emergency stop");
             if (message == WM_DISPLAYCHANGE) StopEffect(L"Display changed. Enable the effect to resume.");
             if (message == WM_WTSSESSION_CHANGE && (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_LOGOFF ||

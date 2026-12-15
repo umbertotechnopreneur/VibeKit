@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Security;
 using Microsoft.UI.Dispatching;
@@ -15,10 +16,15 @@ namespace VibeWare.Nostalgia;
 
 public sealed partial class LauncherWindow : Window
 {
+    private static readonly TimeSpan AppearanceQuietPeriod = TimeSpan.FromSeconds(1);
     private readonly List<EffectRow> rows = [];
     private readonly DispatcherQueueTimer timer;
+    private readonly DispatcherQueueTimer appearanceTimer;
+    private readonly DesktopAppearanceWatcher appearanceWatcher;
     private readonly WidgetTrayIcon tray;
     private SuiteSettingsWindow? settings;
+    private long lastAppearanceChange;
+    private bool effectsSuspended;
     private bool quitting, canClose, restoredAtSignIn;
 
     public LauncherWindow()
@@ -40,7 +46,7 @@ public sealed partial class LauncherWindow : Window
         ];
         foreach (var (id, name, tagline, create) in products)
         {
-            var row = new EffectRow(id, name, create);
+            var row = new EffectRow(id, name, create, () => effectsSuspended);
             rows.Add(row);
             AddRow(row, tagline);
         }
@@ -79,9 +85,15 @@ public sealed partial class LauncherWindow : Window
         timer.Interval = TimeSpan.FromMilliseconds(500);
         timer.Tick += (_, _) => Refresh();
         timer.Start();
+        appearanceTimer = DispatcherQueue.CreateTimer();
+        appearanceTimer.IsRepeating = false;
+        appearanceTimer.Tick += (_, _) => ResumeEffectsAfterAppearanceChange();
+        appearanceWatcher = new DesktopAppearanceWatcher(this, OnDesktopAppearanceChanged);
         Closed += (_, _) =>
         {
             settings?.Close();
+            appearanceWatcher.Dispose();
+            appearanceTimer.Stop();
             timer.Stop();
             tray.Dispose();
         };
@@ -104,6 +116,47 @@ public sealed partial class LauncherWindow : Window
     {
         if (quitting) return;
         foreach (var row in rows) row.Update();
+    }
+
+    private void OnDesktopAppearanceChanged()
+    {
+        if (canClose) return;
+        lastAppearanceChange = Stopwatch.GetTimestamp();
+        SetEffectsSuspended(true);
+        appearanceTimer.Stop();
+        appearanceTimer.Interval = AppearanceQuietPeriod;
+        appearanceTimer.Start();
+    }
+
+    private void ResumeEffectsAfterAppearanceChange()
+    {
+        if (quitting || canClose || !effectsSuspended) return;
+        TimeSpan remaining = AppearanceQuietPeriod - Stopwatch.GetElapsedTime(lastAppearanceChange);
+        appearanceTimer.Stop();
+        if (remaining > TimeSpan.Zero)
+        {
+            appearanceTimer.Interval = remaining < TimeSpan.FromMilliseconds(1)
+                ? TimeSpan.FromMilliseconds(1) : remaining;
+            appearanceTimer.Start();
+            return;
+        }
+        SetEffectsSuspended(false);
+    }
+
+    private void SetEffectsSuspended(bool suspended)
+    {
+        if (effectsSuspended == suspended) return;
+        effectsSuspended = suspended;
+        // Release the CRT pulse before removing the presentation windows it can target.
+        var orderedRows = suspended ? rows.AsEnumerable().Reverse() : rows;
+        foreach (var row in orderedRows)
+        {
+            try { row.Session?.SetSuspended(suspended); }
+            catch (Exception error)
+            {
+                Serilog.Log.Warning(error, "Could not set appearance suspension for {Effect}", row.Id);
+            }
+        }
     }
 
     internal void StopEffects()
@@ -139,7 +192,11 @@ public sealed partial class LauncherWindow : Window
             Reveal();
             Notice("Impossibile chiudere Nostalgia. Riprova.");
         }
-        finally { quitting = false; }
+        finally
+        {
+            quitting = false;
+            ResumeEffectsAfterAppearanceChange();
+        }
     }
 
     private void UpdateWebsiteLink(object sender, SizeChangedEventArgs args)
@@ -306,7 +363,7 @@ public sealed partial class LauncherWindow : Window
         error is IOException or UnauthorizedAccessException or InvalidOperationException or SecurityException
             or TimeoutException or Win32Exception;
 
-    private sealed class EffectRow(string id, string name, Func<HostedEffect> create)
+    private sealed class EffectRow(string id, string name, Func<HostedEffect> create, Func<bool> effectsSuspended)
     {
         internal string Id { get; } = id;
         internal string Name { get; } = name;
@@ -315,7 +372,13 @@ public sealed partial class LauncherWindow : Window
         internal bool Syncing { get; private set; }
         internal ToggleSwitch Switch { get; set; } = null!;
 
-        private HostedEffect GetSession() => Session is { IsClosed: false } session ? session : Session = create();
+        private HostedEffect GetSession()
+        {
+            if (Session is { IsClosed: false } session) return session;
+            Session = create();
+            if (effectsSuspended()) Session.SetSuspended(true);
+            return Session;
+        }
 
         internal void Open() => GetSession().Reveal();
 

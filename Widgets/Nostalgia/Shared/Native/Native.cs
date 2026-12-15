@@ -18,6 +18,7 @@ internal static partial class Native
     [DllImport(Engine)] internal static extern void WidgetStop();
     [DllImport(Engine)] internal static extern void WidgetRead(out State state);
     [DllImport(Engine)] internal static extern void WidgetEnable(int enabled);
+    [DllImport(Engine)] internal static extern void WidgetSuspend(int suspended);
     [DllImport(Engine)] private static extern nint WidgetStatus();
     internal static string Status => Marshal.PtrToStringUni(WidgetStatus()) ?? "";
 }

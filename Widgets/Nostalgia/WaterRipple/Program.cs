@@ -36,7 +36,8 @@ public static class HostedStudio
             var window = new MainWindow(model, store.FlushAsync, () => store.DiscardAsync().AsTask(), notify);
             window.Closed += (_, _) => store.Dispose();
             return new HostedEffect(window, () => model.State.EffectEnabled, window.Controller.SetHostedEffect,
-                window.Controller.ActivateExistingInstance, window.Controller.QuitAsync).TrackWindow();
+                window.Controller.ActivateExistingInstance, window.Controller.QuitAsync,
+                window.Controller.SetSuspended).TrackWindow();
         }
         catch
         {

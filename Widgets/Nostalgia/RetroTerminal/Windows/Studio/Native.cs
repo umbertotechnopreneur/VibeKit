@@ -7,6 +7,7 @@ internal static class Native
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern nint RetroCreate(nint owner, out nint error);
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern void RetroDestroy(nint engine);
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern int RetroStart(nint engine);
+    [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern void RetroSetSuspended(nint engine, int suspended);
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern int RetroSetDisplays(nint engine, [In] nint[] monitors, int count);
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern int RetroActiveDisplayCount(nint engine);
     [DllImport(Library, CallingConvention=CallingConvention.Cdecl)] internal static extern int RetroIsArmed(nint engine);

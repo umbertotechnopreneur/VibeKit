@@ -119,11 +119,14 @@ struct Application final : WidgetEngine
     }
 
     bool Active() const override { return profileReady && options.enabled && !failed && !panelOnly; }
+    bool CanPlay() const { return Active() && !Suspended(); }
+    void OnSuspensionChanged() override { Apply(); }
     void Save() { if (!options.Save()) Status(L"Could not save preferences."); }
     void Apply()
     {
-        hdd_configure(audio.mixer, static_cast<float>(options.volume) / 100.f, options.idle, Active());
-        if (!Active()) { audio.Stop(); KillTimer(window, Render); }
+        const bool play = CanPlay();
+        hdd_configure(audio.mixer, static_cast<float>(options.volume) / 100.f, options.idle, play);
+        if (!play) { audio.Stop(); KillTimer(window, Render); }
         if (profileReady && !failed) Status(Active() ? L"Following disk activity" : L"Stopped");
     }
     void SetEnabled(bool enabled) override
@@ -147,7 +150,7 @@ struct Application final : WidgetEngine
 
     void BeginOutput()
     {
-        if (!audio.Playing() && hdd_pending(audio.mixer)) {
+        if (CanPlay() && !audio.Playing() && hdd_pending(audio.mixer)) {
             Pump();
             if (audio.Playing()) SetTimer(window, Render, 15, nullptr);
         }
@@ -155,6 +158,7 @@ struct Application final : WidgetEngine
 
     void Preview(int kind)
     {
+        if (Suspended()) return;
         if (!Active()) SetEnabled(true);
         if (!Active()) return;
         if (kind != 2) audio.Stop();
@@ -166,8 +170,8 @@ struct Application final : WidgetEngine
     {
         if (message == WM_TIMER && wp == Poll) {
             const float rate = disk.Read();
-            if (Active()) { hdd_activity(audio.mixer, rate); BeginOutput(); }
-        } else if (message == WM_TIMER && wp == Render) Pump();
+            if (CanPlay()) { hdd_activity(audio.mixer, rate); BeginOutput(); }
+        } else if (message == WM_TIMER && wp == Render && CanPlay()) Pump();
     }
 };
 Application& Sound() { return static_cast<Application&>(CurrentEngine()); }

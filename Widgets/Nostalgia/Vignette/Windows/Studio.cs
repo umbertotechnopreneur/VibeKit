@@ -34,7 +34,7 @@ public static class HostedStudio
         var store = new SettingsStore();
         var studio = new Studio(store, store.Load());
         return new HostedEffect(studio, () => studio.IsEffectActive,
-            studio.SetEffectFromLauncher, studio.Reveal, studio.QuitAsync).TrackWindow();
+            studio.SetEffectFromLauncher, studio.Reveal, studio.QuitAsync, studio.SetSuspended).TrackWindow();
     }
 }
 
@@ -53,7 +53,7 @@ internal sealed partial class Studio : Window
     private Preferences preferences;
     private IReadOnlyList<DisplayTarget> displays = [];
     private PeerOrderWatcher? orderWatcher;
-    private bool syncing, closing, hotkeyRegistered, dirty, quitPending;
+    private bool syncing, closing, hotkeyRegistered, dirty, quitPending, suspended;
     private string? editId;
 
     internal Studio(SettingsStore store, Preferences preferences)
@@ -74,7 +74,7 @@ internal sealed partial class Studio : Window
         recoveryTimer.Interval = TimeSpan.FromSeconds(1);
         recoveryTimer.Tick += (_, _) =>
         {
-            recovery.Tick(!closing && !quitPending, effect.IsOn);
+            recovery.Tick(!closing && !quitPending && !suspended, effect.IsOn);
             if (recovery.Pending && !recovery.Available)
             {
                 recovery.Cancel();
@@ -121,6 +121,14 @@ internal sealed partial class Studio : Window
         if (!closing && (!enabled || (!quitPending && !effect.IsOn))) SetEffect(enabled);
     }
 
+    internal void SetSuspended(bool value)
+    {
+        if (closing || suspended == value) return;
+        suspended = value;
+        if (suspended) StopRendering();
+        else if (effect.IsOn) Render();
+    }
+
     internal void Reveal()
     {
         if (closing) return;
@@ -152,7 +160,7 @@ internal sealed partial class Studio : Window
         }
         ScheduleSave();
         // Apply the latest values during a drag without uploading a surface for every input event.
-        if (effect.IsOn && !renderTimer.IsRunning) renderTimer.Start();
+        if (effect.IsOn && !suspended && !renderTimer.IsRunning) renderTimer.Start();
     }
 
     private void SyncAppearance()
@@ -305,18 +313,23 @@ internal sealed partial class Studio : Window
         }
         else
         {
-            renderTimer.Stop();
-            TrackPeerOrder(false);
-            overlay.Dispose();
+            StopRendering();
             status.Text = stopReason ?? "Vignette effect is not running.";
         }
+    }
+
+    private void StopRendering()
+    {
+        renderTimer.Stop();
+        TrackPeerOrder(false);
+        overlay.Dispose();
     }
 
     private void Render()
     {
         try
         {
-            if (!effect.IsOn) return;
+            if (!effect.IsOn || suspended) return;
             int count = overlay.Apply(displays.Where(Selected), preferences.Appearance);
             TrackPeerOrder(overlay.HasSurfaces);
             status.Text = count == 0 ? "Select a display for the effect."
@@ -460,11 +473,9 @@ internal sealed partial class Studio : Window
 
     private void Release()
     {
-        renderTimer.Stop();
         recoveryTimer.Stop();
         recovery.Dispose();
-        TrackPeerOrder(false);
-        overlay.Dispose();
+        StopRendering();
         if (hotkeyRegistered) UnregisterHotKey(handle, Hotkey);
         RemoveWindowSubclass(handle, subclass, WindowSubclassId);
         SuiteSettings.RecoveryChanged -= RecoverySettingsChanged;

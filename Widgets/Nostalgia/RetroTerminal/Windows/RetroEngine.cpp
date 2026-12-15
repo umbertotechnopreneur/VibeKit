@@ -46,9 +46,14 @@ struct DisplaySession
 
     ~DisplaySession()
     {
+        Suspend();
+        if (overlay) DestroyWindow(overlay);
+    }
+
+    void Suspend() noexcept
+    {
         Hide();
         renderer.Stop();
-        if (overlay) DestroyWindow(overlay);
     }
 
     void Hide() noexcept
@@ -127,7 +132,7 @@ struct Engine {
     std::vector<std::unique_ptr<DisplaySession>> displays;
     std::vector<DisplayFailure> displayFailures;
     std::uint32_t displayTopologyGeneration{};
-    bool armed{}, firstFrame{};
+    bool armed{}, firstFrame{}, suspended{};
     bool emergencyShortcutEnabled{true}, hotkeyRegistered{}, sessionNotifications{};
     SystemClose systemClose{};
     int slowFrames{}, frames{};
@@ -140,11 +145,11 @@ struct Engine {
     PTP_WAIT renderWait{};
     RenderWakeup renderWakeup;
     std::wstring status = StoppedStatus;
-    bool Running() const noexcept { return !displays.empty(); }
+    bool Running() const noexcept { return !suspended && !displays.empty(); }
     bool DisplayBoundsChanged() const noexcept {
         return std::any_of(displays.begin(), displays.end(), [](const auto& display) { return display->BoundsChanged(); });
     }
-    int ActiveDisplayCount() const noexcept { return static_cast<int>(displays.size()); }
+    int ActiveDisplayCount() const noexcept { return suspended ? 0 : static_cast<int>(displays.size()); }
     double Time() const { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
     void MarkDirty() { for (const auto& display : displays) display->dirty = true; }
     void Change() { model.Change(Time()); MarkDirty(); }
@@ -305,21 +310,46 @@ struct Engine {
         UpdateDisplayStatus();
     }
 
+    void StartPresentation(bool notifyOnFirstFrame)
+    {
+        try
+        {
+            ReconcileDisplays();
+            if (!notifyOnFirstFrame) firstFrame = false;
+        }
+        catch (const winrt::hresult_error& error) { Stop(L"Stopped: " + std::wstring(error.message().c_str())); }
+        catch (...) { Stop(L"Stopped: the effect could not start. Enable manually to retry."); }
+    }
+
     // Start on the monitor handles explicitly supplied by Studio.
     void Start()
     {
         if (Running() || systemClose != SystemClose::None) return;
         if (!sessionNotifications) { Stop(SessionUnavailable); return; }
         if (emergencyShortcutEnabled && !hotkeyRegistered) { Stop(ShortcutUnavailable); return; }
-        try
+        displayFailures.clear();
+        recoveryEvent = 0;
+        armed = true;
+        if (!suspended) StartPresentation(true);
+    }
+
+    void SetSuspended(bool value)
+    {
+        if (suspended == value) return;
+        suspended = value;
+        if (suspended)
         {
-            displayFailures.clear();
-            recoveryEvent = 0;
-            armed = true;
-            ReconcileDisplays();
+            if (tray.Previewing()) { Stop(L"Preview interrupted by a desktop appearance change.", false); return; }
+            StopRenderTimer();
+            // Keep the monitor bounds available to the display-change and DPI handlers.
+            for (const auto& display : displays) display->Suspend();
+            if (armed) status = L"Paused for a desktop appearance change.";
         }
-        catch (const winrt::hresult_error& error) { Stop(L"Stopped: " + std::wstring(error.message().c_str())); }
-        catch (...) { Stop(L"Stopped: the effect could not start. Enable manually to retry."); }
+        else
+        {
+            displays.clear();
+            if (armed) StartPresentation(false);
+        }
     }
 
     int SetDisplays(const HMONITOR* monitors, int count)
@@ -336,7 +366,7 @@ struct Engine {
             if (requestedDisplays == selected) return ActiveDisplayCount();
             requestedDisplays = std::move(selected);
             std::erase_if(displayFailures, [&](const auto& failure) { return !IsRequested(failure.monitor); });
-            if (armed) ReconcileDisplays();
+            if (armed && !suspended) ReconcileDisplays();
         }
         catch (const winrt::hresult_error& error) { Stop(L"Stopped: " + std::wstring(error.message().c_str())); }
         catch (...) { Stop(L"Stopped: the selected displays could not be updated. Enable manually to retry."); }
@@ -528,12 +558,13 @@ API void __cdecl RetroDestroy(void* p) {
 }
 API int __cdecl RetroSave(void* p) { return p&&E(p)->model.Save(); }
 API int __cdecl RetroStart(void* p) { if(!p) return 0; E(p)->Start(); return E(p)->Running(); }
+API void __cdecl RetroSetSuspended(void* p, int suspended) { if (p) E(p)->SetSuspended(suspended != 0); }
 API int __cdecl RetroSetDisplays(void* p, const HMONITOR* monitors, int count) { return p ? E(p)->SetDisplays(monitors, count) : 0; }
 API int __cdecl RetroActiveDisplayCount(void* p) { return p ? E(p)->ActiveDisplayCount() : 0; }
 API int __cdecl RetroIsArmed(void* p) { return p && E(p)->armed; }
 API std::uint32_t __cdecl RetroDisplayTopologyGeneration(void* p) { return p ? E(p)->displayTopologyGeneration : 0; }
 API void __cdecl RetroPreview(void* p) {
-    if (!p || E(p)->armed) return;
+    if (!p || E(p)->armed || E(p)->suspended) return;
     auto& engine = *E(p);
     engine.Start();
     if (!engine.armed) return;

@@ -89,6 +89,11 @@ internal sealed partial class Studio : Window
             if (!enabled || !IsEffectActive()) Native.WidgetEnable(enabled ? 1 : 0);
         });
 
+    internal void SetSuspended(bool suspended)
+    {
+        if (!quitting) Native.WidgetSuspend(suspended ? 1 : 0);
+    }
+
     private StudioPanel? GetPanel()
     {
         if (panel is not null) return panel;

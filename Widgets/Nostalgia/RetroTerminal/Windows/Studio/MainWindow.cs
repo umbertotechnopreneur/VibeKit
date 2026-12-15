@@ -31,6 +31,7 @@ internal sealed class MainWindow : Window
     private readonly ToggleSwitch effectSwitch = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Button cancelRecovery = new() { Content = "Cancel automatic restart", Visibility = Visibility.Collapsed };
     private bool syncingEffect;
+    private bool suspended;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Grid diagnosticMetrics = new() { ColumnSpacing = 12, RowSpacing = 6 };
     private readonly TextBlock displayDiagnostics = SettingsHint("");
@@ -426,7 +427,8 @@ internal sealed class MainWindow : Window
         if (recoveryEvent == 1 && !recovery.Pause(SuiteSettings.AutomaticRecovery, SuiteSettings.RecoveryDelay) && SuiteSettings.AutomaticRecovery && !recovery.Available)
             Notice("Automatic recovery is unavailable; enable the effect manually.");
         else if (recoveryEvent == 2) recovery.Cancel();
-        recovery.Tick(!closing && !closePrompt && !systemCloseQueued, Native.RetroRunning(engine) != 0);
+        recovery.Tick(!closing && !closePrompt && !systemCloseQueued && !suspended,
+            suspended ? Native.RetroIsArmed(engine) != 0 : Native.RetroRunning(engine) != 0);
         if (recovery.Pending && !recovery.Available)
         {
             recovery.Cancel();
@@ -437,6 +439,13 @@ internal sealed class MainWindow : Window
     }
 
     internal bool IsEffectActive => !closing && Native.RetroIsArmed(engine) != 0;
+
+    internal void SetSuspended(bool value)
+    {
+        if (closing || suspended == value) return;
+        Native.RetroSetSuspended(engine, value ? 1 : 0);
+        suspended = value;
+    }
 
     internal void SetEffectFromLauncher(bool enabled)
     {

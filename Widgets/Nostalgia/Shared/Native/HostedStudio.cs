@@ -13,6 +13,6 @@ public static class HostedStudio
     {
         var studio = new EffectsStudio.Studio();
         return new HostedEffect(studio, EffectsStudio.Studio.IsEffectActive,
-            studio.SetEffectFromLauncher, studio.Reveal, studio.QuitAsync).TrackWindow();
+            studio.SetEffectFromLauncher, studio.Reveal, studio.QuitAsync, studio.SetSuspended).TrackWindow();
     }
 }

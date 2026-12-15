@@ -61,8 +61,9 @@ internal sealed partial class DocumentWorker
         return $"Created {target}. The original was preserved.";
     }
 
-    private FileStream OpenWordDocument(string name) =>
-        OpenRegularDocument(ResolveDocument(name, WordExtensions), WordFileLimit, "DOCX exceeds the 32 MiB limit.");
+    private FileStream OpenWordDocument(string name, FileAttributes additionalExcludedAttributes = 0) =>
+        OpenRegularDocument(ResolveDocument(name, WordExtensions), WordFileLimit, "DOCX exceeds the 32 MiB limit.",
+            additionalExcludedAttributes);
 
     private static ZipArchive OpenZip(Stream stream, ZipArchiveMode mode)
     {
@@ -74,6 +75,12 @@ internal sealed partial class DocumentWorker
     }
 
     private static (ZipArchiveEntry Entry, XmlDocument Document) ReadWordArchive(ZipArchive archive)
+    {
+        var entry = FindWordDocumentEntry(archive);
+        return (entry, ReadWordXml(entry));
+    }
+
+    private static ZipArchiveEntry FindWordDocumentEntry(ZipArchive archive)
     {
         if (archive.Entries.Count > 5000)
             throw new InvalidOperationException("DOCX has too many archive entries.");
@@ -94,7 +101,11 @@ internal sealed partial class DocumentWorker
             mainEntry = entry;
         }
         if (mainEntry is null) throw new InvalidOperationException("DOCX main document is missing.");
+        return mainEntry;
+    }
 
+    private static XmlDocument ReadWordXml(ZipArchiveEntry mainEntry)
+    {
         var document = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
         var settings = new XmlReaderSettings
         {
@@ -114,7 +125,7 @@ internal sealed partial class DocumentWorker
         }
         if (document.DocumentElement is not { LocalName: "document", NamespaceURI: WordNamespace })
             throw new InvalidOperationException("This DOCX uses an unsupported Word XML namespace.");
-        return (mainEntry, document);
+        return document;
     }
 
     private static List<XmlElement> FindParagraphs(XmlDocument document)

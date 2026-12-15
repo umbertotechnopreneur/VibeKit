@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace PortableLocalChat;
 
 // Private MCP worker over stdin and stdout. Only the launcher supplies its
-// folder argument, and tool arguments are direct names inside that folder.
+// folder argument. File names supplied by tools address direct files inside it.
 internal sealed partial class DocumentWorker(string directory)
 {
     private const int TextLimit = 1024 * 1024;
@@ -25,6 +25,7 @@ internal sealed partial class DocumentWorker(string directory)
     private static readonly object[] ToolSchemas =
     [
         Describe("list_documents", "List direct TXT, Markdown and DOCX files in the authorized folder."),
+        DescribeDocumentSearch(),
         Describe("read_document", "Read a TXT or Markdown file from the authorized folder.", ("name", "string")),
         Describe("create_document_copy", "Save the complete revised text to a new file in the authorized folder. Never overwrites a file.",
             ("source_name", "string"), ("new_name", "string"), ("content", "string")),
@@ -47,7 +48,7 @@ internal sealed partial class DocumentWorker(string directory)
             var worker = new DocumentWorker(root.FullName);
             while (await reader.ReadLineAsync(token) is { } line)
             {
-                var reply = worker.Dispatch(line);
+                var reply = worker.Dispatch(line, token);
                 if (reply is null) continue;
                 await writer.WriteLineAsync(JsonSerializer.Serialize(reply, JsonOptions).AsMemory(), token);
                 await writer.FlushAsync(token);
@@ -62,7 +63,7 @@ internal sealed partial class DocumentWorker(string directory)
         }
     }
 
-    private object? Dispatch(string line)
+    private object? Dispatch(string line, CancellationToken token)
     {
         JsonElement? id = null;
         try
@@ -85,7 +86,7 @@ internal sealed partial class DocumentWorker(string directory)
                 },
                 "ping" => new Dictionary<string, object>(),
                 "tools/list" => new { tools = ToolSchemas },
-                "tools/call" => InvokeTool(parameters),
+                "tools/call" => InvokeTool(parameters, token),
                 _ => throw new InvalidOperationException("Unknown method.")
             };
             return new { jsonrpc = "2.0", id, result };
@@ -96,7 +97,7 @@ internal sealed partial class DocumentWorker(string directory)
         }
     }
 
-    private object InvokeTool(JsonElement parameters)
+    private object InvokeTool(JsonElement parameters, CancellationToken token)
     {
         try
         {
@@ -105,6 +106,7 @@ internal sealed partial class DocumentWorker(string directory)
             var text = StringValue(parameters, "name") switch
             {
                 "list_documents" => ListDocuments(),
+                "search_documents" => SearchDocuments(args, token),
                 "read_document" => ReadText(StringValue(args, "name")),
                 "create_document_copy" => CreateTextCopy(
                     StringValue(args, "source_name"), StringValue(args, "new_name"), StringValue(args, "content")),
@@ -136,10 +138,14 @@ internal sealed partial class DocumentWorker(string directory)
 
     private string ReadText(string name)
     {
-        using var stream = OpenRegularDocument(ResolveDocument(name, TextExtensions), TextLimit, "The file exceeds the 1 MiB limit.");
+        using var stream = OpenTextDocument(name);
         using var reader = new StreamReader(stream, TextEncoding, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
     }
+
+    private FileStream OpenTextDocument(string name, FileAttributes additionalExcludedAttributes = 0) =>
+        OpenRegularDocument(ResolveDocument(name, TextExtensions), TextLimit, "The file exceeds the 1 MiB limit.",
+            additionalExcludedAttributes);
 
     private string CreateTextCopy(string source, string target, string content)
     {
@@ -171,9 +177,11 @@ internal sealed partial class DocumentWorker(string directory)
         && !name.EndsWith(' ') && !name.EndsWith('.') && !DeviceName().IsMatch(name)
         && extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
 
-    private static FileStream OpenRegularDocument(string path, long maximumBytes, string oversizedMessage)
+    private static FileStream OpenRegularDocument(string path, long maximumBytes, string oversizedMessage,
+        FileAttributes additionalExcludedAttributes = 0)
     {
-        const FileAttributes forbidden = FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device;
+        var forbidden = FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device |
+            additionalExcludedAttributes;
         if ((File.GetAttributes(path) & forbidden) != 0)
             throw new InvalidOperationException("Choose a regular document file.");
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

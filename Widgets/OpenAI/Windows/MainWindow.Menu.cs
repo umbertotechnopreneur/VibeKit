@@ -8,7 +8,7 @@ namespace OpenAIUsage.Windows;
 
 public sealed partial class MainWindow
 {
-    private const double MenuButtonWidth = 34;
+    private const double WidgetButtonWidth = 34;
     private readonly SolidColorBrush menuAccent = new();
     private readonly SolidColorBrush historyInk = new(), sourcesInk = new();
     private readonly List<(FontIcon Icon, uint Light, uint Dark)> menuIcons = [];
@@ -28,11 +28,10 @@ public sealed partial class MainWindow
     {
         var dots = new FontIcon { Glyph = "\uE712", FontSize = 24, Foreground = menuAccent, IsHitTestVisible = false };
         menuButton = Button(dots, "Widget menu");
-        menuButton.Width = MenuButtonWidth;
+        menuButton.Width = WidgetButtonWidth;
         menuButton.Height = 30;
         menuButton.MinWidth = menuButton.MinHeight = 0;
         menuButton.Padding = new(0);
-        menuButton.Margin = new(TileSpacing, 0, 0, 0);
         menuButton.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetAutomationId(menuButton, "WidgetMenu");
         menuButton.Flyout = widgetMenu;

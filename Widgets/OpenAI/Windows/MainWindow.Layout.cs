@@ -17,10 +17,6 @@ public sealed partial class MainWindow
     private readonly Grid widgetBody = new() { Padding = new(8) };
     private readonly StackPanel widgetActions = new()
     {
-        Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Spacing = 2
-    };
-    private readonly StackPanel usageActions = new()
-    {
         Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Top, Spacing = 2
     };
     private int costAreaPixels, costExpansionPixels;
@@ -71,27 +67,24 @@ public sealed partial class MainWindow
         widgetBody.RowDefinitions.Add(new() { Height = GridLength.Auto });
         widgetBody.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        widgetBody.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         widgetBody.Children.Add(viewport);
-        usageActions.Children.Add(WidgetAction(TokenHistoryWindow.CreatePulse(historyInk),
+        widgetActions.Children.Add(menuButton);
+        widgetActions.Children.Add(WidgetAction(TokenHistoryWindow.CreatePulse(historyInk),
             "Token history", "OpenTokenHistory", ShowTokenHistory));
-        usageActions.Children.Add(WidgetAction(SourcesIcon(),
+        widgetActions.Children.Add(WidgetAction(SourcesIcon(),
             "Token sources", "OpenTokenSources", ShowCounterDetails));
         BuildReorderControls();
-        widgetActions.Children.Add(usageActions);
         widgetActions.Children.Add(reorderButton);
         Grid.SetColumn(widgetActions, 1);
         widgetBody.Children.Add(widgetActions);
-        Grid.SetColumn(menuButton, 2);
-        widgetBody.Children.Add(menuButton);
     }
 
     private Button WidgetAction(UIElement icon, string label, string id, Action open)
     {
         var button = Button(icon, label);
-        button.Width = 26;
+        button.Width = WidgetButtonWidth;
         button.Height = menuButton.Height;
-        button.MinHeight = 0;
+        button.MinWidth = button.MinHeight = 0;
         button.Padding = new(0);
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => open();
@@ -230,9 +223,9 @@ public sealed partial class MainWindow
 
         var tiles = visibleTiles;
         widgetActions.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-        double toolbarHeight = Math.Max(widgetActions.DesiredSize.Height, menuButton.Height);
+        double toolbarHeight = widgetActions.DesiredSize.Height;
         double fixedWidth = widgetBody.Padding.Left + widgetBody.Padding.Right + viewport.Margin.Right
-            + widgetActions.DesiredSize.Width + menuButton.Margin.Left + MenuButtonWidth;
+            + widgetActions.DesiredSize.Width;
         double gaps = Math.Max(0, tiles.Length - 1) * TileSpacing;
         double minimumTileWidth = tiles.Sum(tile => tile.MinimumTileWidth);
         double preferredWidth = tiles.Sum(tile => tile.PreferredWidth);
@@ -362,8 +355,8 @@ public sealed partial class MainWindow
         int width = (int)Math.Round(root.ActualWidth * dpi), height = (int)Math.Round(root.ActualHeight * dpi);
         var caption = new List<RectInt32> { new(0, 0, width, height) };
         FrameworkElement[] controls = costsExpanded
-            ? [menuButton, usageActions, reorderButton, collapseCosts, costScroll, costTableRates]
-            : [menuButton, usageActions, reorderButton, costSelector, allModels, costSummaryRates];
+            ? [widgetActions, collapseCosts, costScroll, costTableRates]
+            : [widgetActions, costSelector, allModels, costSummaryRates];
         foreach (var control in controls)
         {
             if (control.Visibility != Visibility.Visible) continue;

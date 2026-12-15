@@ -78,9 +78,9 @@ public sealed partial class MainWindow
 
     private void BuildModelCosts()
     {
-        // This row spans the two toolbar columns as well as the metric viewport.
+        // The cost row spans both the counter viewport and the action column.
         Grid.SetRow(modelCostArea, 1);
-        Grid.SetColumnSpan(modelCostArea, 3);
+        Grid.SetColumnSpan(modelCostArea, 2);
         widgetBody.Children.Add(modelCostArea);
         modelCostArea.RowDefinitions.Add(new() { Height = GridLength.Auto });
         modelCostArea.RowDefinitions.Add(new() { Height = GridLength.Auto });

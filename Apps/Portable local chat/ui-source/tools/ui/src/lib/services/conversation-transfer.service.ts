@@ -12,15 +12,27 @@ import {
 	MimeTypeApplication,
 	MimeTypeText
 } from '$lib/enums';
-import { strToU8, Unzip, UnzipInflate, unzipSync, zipSync, type UnzipFileInfo } from 'fflate';
+import { strToU8, Unzip, UnzipInflate, unzipSync, zipSync, type UnzipFileInfo, type Zippable } from 'fflate';
 import {
 	HISTORY_LIMITS,
 	readConversationHistory,
+	validatedHistoryImage,
 	writeConversationHistory,
 	type HistoryReadBudget
 } from './conversation-history-format';
+import { decodeInlineImage } from './image-archive';
 
 const ZIP_READ_CHUNK_BYTES = 8 * 1024; // Limit work before each output budget check.
+const IMAGE_ENTRY = /^images\/i\d{1,4}\.(png|jpeg|jpg|webp)$/;
+
+function zipImageUrl(bytes: Uint8Array, format: string) {
+	const chunks = ['data:image/' + format + ';base64,'];
+	// A multiple of three avoids adding base64 padding in the middle of the data.
+	for (let i = 0; i < bytes.length; i += 24576) {
+		chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+	}
+	return validatedHistoryImage(chunks.join(''));
+}
 
 export class ConversationTransferService {
 	/**
@@ -60,11 +72,28 @@ export class ConversationTransferService {
 		}
 
 		const usedNames = new Set<string>();
-		const files: Record<string, Uint8Array> = {};
+		const files: Zippable = {};
 		if (data.length > HISTORY_LIMITS.sessions)
 			throw new Error('Select fewer conversations for one export.');
 		let expandedBytes = 0;
 		let messages = 0;
+		const images = new Map<string, string>();
+
+		function storeImage(url: string) {
+			const existing = images.get(url);
+			if (existing) return existing;
+			if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(url)) return undefined;
+			const { bytes, mime } = decodeInlineImage(url);
+			const name = 'images/i' + images.size + '.' + mime.slice('image/'.length);
+			expandedBytes += bytes.byteLength;
+			if (images.size >= HISTORY_LIMITS.images || bytes.byteLength > HISTORY_LIMITS.imageBytes ||
+				expandedBytes > HISTORY_LIMITS.expandedBytes)
+				throw new Error('The selected images exceed the history export limit.');
+			// PNG, JPEG and WebP are already compressed. Leave compression to the JSONL records.
+			files[name] = [bytes, { level: 0 }];
+			images.set(url, name);
+			return name;
+		}
 
 		for (const session of data) {
 			messages += session.messages.length;
@@ -86,7 +115,7 @@ export class ConversationTransferService {
 			}
 			usedNames.add(entryName);
 
-			const bytes = strToU8(ConversationTransferService.serializeSessionToJsonl(session));
+			const bytes = strToU8(writeConversationHistory(session, storeImage));
 			expandedBytes += bytes.byteLength;
 			if (bytes.byteLength > HISTORY_LIMITS.entryBytes || expandedBytes > HISTORY_LIMITS.expandedBytes)
 				throw new Error('The selected conversations exceed the history export limit.');
@@ -125,7 +154,7 @@ export class ConversationTransferService {
 		const formattedDate = iso
 			.replace(EXPORT_CONV.ISO_DATE_TIME_SEPARATOR, EXPORT_CONV.ISO_DATE_TIME_SEPARATOR_REPLACEMENT)
 			.replaceAll(EXPORT_CONV.ISO_TIME_SEPARATOR, EXPORT_CONV.ISO_TIME_SEPARATOR_REPLACEMENT);
-		const trimmedConvId = conversation.id?.slice(0, EXPORT_CONV.ID_TRIM_LENGTH) ?? '';
+		const trimmedConvId = conversation.id?.slice(0, EXPORT_CONV.ID_TRIM_LENGTH).replace(/[^a-z0-9_-]/gi, '_') ?? '';
 
 		return `${formattedDate}_conv_${trimmedConvId}_${sanitizedName}${FileExtensionText.JSONL}`;
 	}
@@ -192,11 +221,17 @@ export class ConversationTransferService {
 function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedConversation[] {
 	const expected = new Map<string, UnzipFileInfo>();
 	let declaredBytes = 0;
+	let imageCount = 0;
+	let historyCount = 0;
 	// Inspect the ZIP directory before allowing even the first entry to inflate.
 	unzipSync(bytes, {
 		filter(entry) {
-			if (!/^[^/\\:\u0000-\u001f]{1,251}\.jsonl$/i.test(entry.name) ||
-				expected.has(entry.name) || expected.size >= HISTORY_LIMITS.sessions ||
+			const isImage = IMAGE_ENTRY.test(entry.name);
+			if (isImage) imageCount++;
+			else historyCount++;
+			if ((!isImage && !/^[^/\\:\u0000-\u001f]{1,251}\.jsonl$/i.test(entry.name)) ||
+				expected.has(entry.name) || historyCount > HISTORY_LIMITS.sessions ||
+				imageCount > HISTORY_LIMITS.images || (isImage && entry.originalSize > HISTORY_LIMITS.imageBytes) ||
 				![0, 8].includes(entry.compression) || !Number.isSafeInteger(entry.originalSize) ||
 				entry.originalSize < 1 || entry.originalSize > HISTORY_LIMITS.entryBytes ||
 				!Number.isSafeInteger(entry.size) || entry.size < 1 || entry.size > bytes.length ||
@@ -211,9 +246,11 @@ function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedC
 			return false;
 		}
 	});
-	if (!expected.size) throw new Error('The ZIP contains no conversation history.');
+	if (!historyCount) throw new Error('The ZIP contains no conversation history.');
 
-	const sessions: ExportedConversation[] = [];
+	// Entry order is arbitrary. Resolve references only once all binary entries have been bounded.
+	const histories: string[] = [];
+	const images = new Map<string, string>();
 	const started = new Set<string>();
 	let completed = 0;
 	let expanded = 0;
@@ -224,6 +261,8 @@ function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedC
 			throw new Error('The ZIP history entry does not match its directory.');
 		}
 		started.add(file.name);
+		const format = IMAGE_ENTRY.exec(file.name)?.[1];
+		const image = format ? new Uint8Array(entry.originalSize) : undefined;
 		const decoder = new TextDecoder('utf-8', { fatal: true });
 		const chunks: string[] = [];
 		let fileBytes = 0;
@@ -234,10 +273,12 @@ function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedC
 			if (fileBytes > entry.originalSize || expanded > HISTORY_LIMITS.expandedBytes) {
 				throw new Error('The ZIP expands beyond the conversation history limit.');
 			}
-			chunks.push(decoder.decode(chunk, { stream: !final }));
+			if (image) image.set(chunk, fileBytes - chunk.length);
+			else chunks.push(decoder.decode(chunk, { stream: !final }));
 			if (final) {
 				if (fileBytes !== entry.originalSize) throw new Error('The ZIP history entry is incomplete.');
-				sessions.push(...readConversationHistory(chunks.join(''), budget));
+				if (format && image) images.set(file.name, zipImageUrl(image, format));
+				else histories.push(chunks.join(''));
 				completed++;
 			}
 		};
@@ -249,5 +290,5 @@ function readZipHistory(bytes: Uint8Array, budget: HistoryReadBudget): ExportedC
 		archive.push(bytes.subarray(start, end), end === bytes.length);
 	}
 	if (completed !== expected.size) throw new Error('The ZIP history is incomplete.');
-	return sessions;
+	return histories.flatMap(history => readConversationHistory(history, budget, images));
 }

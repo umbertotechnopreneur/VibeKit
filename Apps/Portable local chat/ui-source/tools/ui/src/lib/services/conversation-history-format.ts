@@ -1,4 +1,5 @@
 import { EXPORT_CONV } from '$lib/constants/message-export.constants';
+import { LOCAL_TABLE_MAX_BYTES, localTableMimeType } from '$lib/constants/local-attachment-formats';
 import {
 	AttachmentType,
 	MessageRole,
@@ -16,15 +17,18 @@ import type {
 	DatabaseMessageExtra,
 	ExportedConversation
 } from '$lib/types/database';
-import type { ChatMessageTimings } from '$lib/types/chat';
+import type { ChatMessageTimings, ImageRecipe } from '$lib/types/chat';
 
 const FORMAT = 'portable-local-chat';
-const VERSION = 1;
+const VERSION = 2;
+const IMAGE_ASPECTS = ['auto', '1:1', '4:3', '3:4', '16:9', '9:16'] as const;
 const MiB = 1024 * 1024;
 export const HISTORY_LIMITS = {
 	fileBytes: 256 * MiB,
 	entryBytes: 256 * MiB,
 	expandedBytes: 384 * MiB,
+	images: 4096,
+	imageBytes: 100 * MiB,
 	sessions: 512,
 	messages: 50_000
 } as const;
@@ -104,7 +108,7 @@ function binary(value: unknown): string {
 	return data;
 }
 
-function image(value: unknown): string {
+export function validatedHistoryImage(value: unknown): string {
 	const url = text(value, MAX_MEDIA_CHARS + 128);
 	const comma = url.indexOf(',');
 	const header = comma >= 0 && comma <= 96 ? /^data:(image\/[\w.+-]+);base64$/i.exec(url.slice(0, comma)) : null;
@@ -127,7 +131,29 @@ function stringMap(value: unknown): Record<string, string> {
 	return Object.fromEntries(entries.map(([key, value]) => [text(key, 256), text(value, 64 * 1024)]));
 }
 
-function attachment(value: unknown): DatabaseMessageExtra {
+type ImageCatalog = {
+	inline: Map<string, string>;
+	files?: ReadonlyMap<string, string>;
+};
+
+/** References never resolve against another user's local database or a network URL. */
+function attachmentImage(data: RecordFields, catalog?: ImageCatalog) {
+	if (data.imageRef == null) return validatedHistoryImage(data.base64Url);
+	if (!catalog) throw new Error('Image references require conversation history version 2.');
+	const key = text(data.imageRef, 64);
+	if (data.base64Url != null) {
+		if (!/^i\d{1,4}$/.test(key) || catalog.inline.has(key) || catalog.inline.size >= HISTORY_LIMITS.images)
+			throw new Error('The archive contains an invalid or duplicate image reference.');
+		const url = validatedHistoryImage(data.base64Url);
+		catalog.inline.set(key, url);
+		return url;
+	}
+	const url = catalog.inline.get(key) ?? catalog.files?.get(key);
+	if (!url) throw new Error('The conversation archive references a missing image.');
+	return url;
+}
+
+function attachment(value: unknown, catalog?: ImageCatalog): DatabaseMessageExtra {
 	const data = record(value);
 	const fields = {
 		name: text(data.name, 1024),
@@ -135,7 +161,7 @@ function attachment(value: unknown): DatabaseMessageExtra {
 	};
 	switch (data.type) {
 		case AttachmentType.IMAGE:
-			return { ...fields, type: data.type, base64Url: image(data.base64Url) };
+			return { ...fields, type: data.type, base64Url: attachmentImage(data, catalog) };
 		case AttachmentType.AUDIO:
 			return {
 				...fields, type: data.type, base64Data: binary(data.base64Data),
@@ -153,9 +179,19 @@ function attachment(value: unknown): DatabaseMessageExtra {
 			}
 			return {
 				...fields, type: data.type, base64Data, content: text(data.content),
-				images: data.images == null ? undefined : list(data.images, 1024, image),
+				images: data.images == null ? undefined : list(data.images, 1024, validatedHistoryImage),
 				processedAsImages: flag(data.processedAsImages)
 			};
+		}
+		case AttachmentType.TABLE: {
+			const mimeType = localTableMimeType(fields.name);
+			if (!mimeType) throw new Error('The archive contains an unsupported spreadsheet format.');
+			const base64Data = binary(data.base64Data);
+			const padding = base64Data.endsWith('==') ? 2 : base64Data.endsWith('=') ? 1 : 0;
+			if (Math.floor(base64Data.length * 3 / 4) - padding > LOCAL_TABLE_MAX_BYTES) {
+				throw new Error('The archive contains a spreadsheet larger than 16 MiB.');
+			}
+			return { ...fields, type: data.type, base64Data };
 		}
 		case AttachmentType.TEXT:
 		case AttachmentType.LEGACY_CONTEXT:
@@ -231,7 +267,7 @@ function timings(value: unknown): ChatMessageTimings {
 }
 
 function readConversation(data: RecordFields): DatabaseConversation {
-	const versioned = data.format === FORMAT && data.version === VERSION;
+	const versioned = data.format === FORMAT && (data.version === VERSION || data.version === 1);
 	const previous = data.harness === EXPORT_CONV.HARNESS && data.format == null && data.version == null;
 	if (!versioned && !previous) throw new Error('This conversation archive format or version is unsupported.');
 	return {
@@ -250,13 +286,42 @@ function readConversation(data: RecordFields): DatabaseConversation {
 	};
 }
 
-function readMessage(value: unknown): DatabaseMessage {
-	const data = record(value);
-	const imageGeneration = data.imageGeneration == null ? undefined : record(data.imageGeneration);
-	const strength = imageGeneration?.strength == null ? undefined : metric(imageGeneration.strength);
+function creativity(value: unknown) {
+	const strength = value == null ? undefined : metric(value);
 	if (strength !== undefined && (strength < 0.15 || strength > 0.85)) {
 		throw new Error('An imported image request specifies an invalid creativity value.');
 	}
+	return strength;
+}
+
+function readRecipe(value: unknown): ImageRecipe {
+	const data = record(value);
+	const width = count(data.width, 8192);
+	const height = count(data.height, 8192);
+	const steps = count(data.steps, 1000);
+	const cfg = metric(data.cfg);
+	if (!width || !height || !steps || cfg > 1000) throw new Error('Invalid image recipe parameters.');
+	return {
+		seed: count(data.seed, 2147483647), width, height, steps, cfg,
+		renderWidth: data.renderWidth == null ? undefined : count(data.renderWidth, 8192),
+		renderHeight: data.renderHeight == null ? undefined : count(data.renderHeight, 8192),
+		backend: data.backend == null ? undefined : choice(data.backend, ['cpu', 'cuda'] as const),
+		maxVramGiB: data.maxVramGiB == null ? undefined : count(data.maxVramGiB, 64),
+		memoryNote: optionalText(data.memoryNote, 400),
+		sampler: text(data.sampler, 2000), modelId: text(data.modelId, 2000),
+		strength: creativity(data.strength), prompt: text(data.prompt, 2000),
+		aspect: choice(data.aspect, IMAGE_ASPECTS),
+		sourceId: data.sourceId == null ? undefined : id(data.sourceId),
+		review: optionalText(data.review, 2000)
+	};
+}
+
+function readMessage(value: unknown, catalog?: ImageCatalog): DatabaseMessage {
+	const data = record(value);
+	const options = data.imageGeneration == null ? undefined : record(data.imageGeneration);
+	const maxSide = options?.maxSide ?? undefined;
+	if (maxSide !== undefined && maxSide !== 512 && maxSide !== 768 && maxSide !== 1024)
+		throw new Error('Invalid image size in the conversation archive.');
 	return {
 		id: id(data.id),
 		convId: id(data.convId),
@@ -271,11 +336,17 @@ function readMessage(value: unknown): DatabaseMessage {
 		toolCallId: optionalText(data.toolCallId, 1024),
 		toolCwd: optionalText(data.toolCwd, 8192),
 		isSynthetic: data.isSynthetic == null ? undefined : flag(data.isSynthetic),
-		extra: data.extra == null ? undefined : list(data.extra, 128, attachment),
-		imageGeneration: imageGeneration && { strength },
+		extra: data.extra == null ? undefined : list(data.extra, 128, item => attachment(item, catalog)),
+		imageGeneration: options && {
+			maxSide,
+			strength: creativity(options.strength),
+			aspect: options.aspect == null ? undefined : choice(options.aspect, IMAGE_ASPECTS),
+			seed: options.seed == null ? undefined : count(options.seed, 2147483647)
+		},
+		imageRecipe: data.imageRecipe == null ? undefined : readRecipe(data.imageRecipe),
 		imageEdit: data.imageEdit == null ? undefined :
 			choice(data.imageEdit === 'awaiting-time' ? 'clarification' : data.imageEdit,
-				['result', 'clarification', 'failed'] as const),
+				['result', 'clarification', 'failed', 'cancelled'] as const),
 		imageSource: data.imageSource == null ? undefined : count(data.imageSource, 1024),
 		imageReview: data.imageReview == null ? undefined : flag(data.imageReview),
 		timings: data.timings == null ? undefined : timings(data.timings),
@@ -283,9 +354,12 @@ function readMessage(value: unknown): DatabaseMessage {
 	};
 }
 
-export function readConversationHistory(text: string, budget: HistoryReadBudget): ExportedConversation[] {
+export function readConversationHistory(
+	text: string, budget: HistoryReadBudget, files?: ReadonlyMap<string, string>
+): ExportedConversation[] {
 	const sessions: ExportedConversation[] = [];
 	let current: ExportedConversation | undefined;
+	let catalog: ImageCatalog | undefined;
 	let offset = 0;
 	while (offset < text.length) {
 		const newline = text.indexOf('\n', offset);
@@ -301,11 +375,12 @@ export function readConversationHistory(text: string, budget: HistoryReadBudget)
 				throw new Error('The archive contains duplicate or too many conversations.');
 			}
 			budget.conversations.add(conv.id);
+			catalog = entry.version === VERSION ? { inline: new Map(), files } : undefined;
 			current = { conv, messages: [] };
 			sessions.push(current);
 		} else if (entry.type === SessionRecordType.MESSAGE && current) {
 			if (++budget.messageCount > HISTORY_LIMITS.messages) throw new Error('The archive contains too many messages.');
-			current.messages.push(readMessage(entry.message));
+			current.messages.push(readMessage(entry.message, catalog));
 		} else {
 			throw new Error('The archive does not contain a valid JSONL conversation.');
 		}
@@ -314,12 +389,26 @@ export function readConversationHistory(text: string, budget: HistoryReadBudget)
 	return sessions;
 }
 
-export function writeConversationHistory({ conv, messages }: ExportedConversation): string {
+export function writeConversationHistory(
+	{ conv, messages }: ExportedConversation, storeImage?: (url: string) => string | undefined
+): string {
 	const header = JSON.stringify({ ...conv, type: SessionRecordType.SESSION, format: FORMAT, version: VERSION });
+	const inline = new Map<string, string>();
+	function writeAttachment(file: DatabaseMessageExtra) {
+		if (file.type !== AttachmentType.IMAGE) return file;
+		const { imageId: _localId, base64Url, ...fields } = file;
+		const imageRef = storeImage?.(base64Url) ?? inline.get(base64Url);
+		if (imageRef) return { ...fields, imageRef };
+		if (inline.size >= HISTORY_LIMITS.images) throw new Error('Too many images in one history export.');
+		const key = 'i' + inline.size;
+		inline.set(base64Url, key);
+		return { ...fields, base64Url, imageRef: key };
+	}
 	const records = messages.map(({ toolCalls, children: _children, completionId: _completionId, ...message }) =>
 		JSON.stringify({
 			type: SessionRecordType.MESSAGE,
-			message: { ...message, toolCalls: toolCalls ? JSON.parse(toolCalls) as unknown : undefined }
+			message: { ...message, extra: message.extra?.map(writeAttachment),
+				toolCalls: toolCalls ? JSON.parse(toolCalls) as unknown : undefined }
 		})
 	);
 	return [header, ...records].join('\n');

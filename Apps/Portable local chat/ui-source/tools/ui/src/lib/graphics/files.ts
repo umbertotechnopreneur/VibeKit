@@ -3,7 +3,7 @@ import { MAX_IMAGE_BYTES } from './image-media';
 const MAX_SIDE = 8192;
 const MAX_PIXELS = 40_000_000;
 
-function requireCanvasSize(width: number, height: number) {
+export function requireCanvasSize(width: number, height: number) {
 	if (width < 1 || height < 1)
 		throw new Error('The image has no visible area.');
 	if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS)

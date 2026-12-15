@@ -1,4 +1,5 @@
 import { API_CHAT } from '$lib/constants/api-endpoints.constants';
+import { withChatRuntime } from '$lib/services/model-runtime';
 import type { ApiChatCompletionTool } from '$lib/types/api';
 import { getJsonHeaders } from '$lib/utils/api-headers';
 import { literal, readVisionJson } from './draft-engine';
@@ -107,23 +108,25 @@ async function requestCall(
 	model: string, images: string[], task: string, available: ApiChatCompletionTool[],
 	it: boolean, signal: AbortSignal
 ) {
-	const response = await fetch(API_CHAT.COMPLETIONS, {
-		method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-		headers: getJsonHeaders(),
-		body: JSON.stringify({
-			model, stream: false, temperature: 0, max_tokens: 1024,
-			chat_template_kwargs: { enable_thinking: false },
-			tools: available, tool_choice: 'required', parallel_tool_calls: false,
-			messages: [
-				{ role: 'system', content: rules },
-				{ role: 'user', content: [
-					...images.map(url => ({ type: 'image_url', image_url: { url } })),
-					{ type: 'text', text: task }
-				] }
-			]
-		})
+	const { response, data } = await withChatRuntime(signal, async () => {
+		const response = await fetch(API_CHAT.COMPLETIONS, {
+			method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal,
+			headers: getJsonHeaders(),
+			body: JSON.stringify({
+				model, stream: false, temperature: 0, max_tokens: 1024,
+				chat_template_kwargs: { enable_thinking: false },
+				tools: available, tool_choice: 'required', parallel_tool_calls: false,
+				messages: [
+					{ role: 'system', content: rules },
+					{ role: 'user', content: [
+						...images.map(url => ({ type: 'image_url', image_url: { url } })),
+						{ type: 'text', text: task }
+					] }
+				]
+			})
+		});
+		return { response, data: await response.json().catch(() => null) };
 	});
-	const data = await response.json().catch(() => null);
 	signal.throwIfAborted();
 	const choice = data?.choices?.[0];
 	const calls = choice?.message?.tool_calls;

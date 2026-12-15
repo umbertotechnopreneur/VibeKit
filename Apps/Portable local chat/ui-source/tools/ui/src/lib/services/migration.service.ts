@@ -23,6 +23,7 @@ import {
 } from '$lib/constants';
 import { BooleanString, MessageRole } from '$lib/enums';
 import type { McpServerOverride } from '$lib/types/database';
+import { configureChatDatabase } from '$lib/constants/database.constants';
 import Dexie from 'dexie';
 
 // Types
@@ -166,7 +167,7 @@ const idxdbMigration: Migration = {
 		// Check if new database already has data
 		const newDb = new Dexie(STORAGE_APP_NAME);
 
-		newDb.version(1).stores(IDXDB_STORES);
+		configureChatDatabase(newDb);
 		const existingConvs = await newDb.table(IDXDB_TABLES.conversations).count();
 
 		if (existingConvs > 0) {

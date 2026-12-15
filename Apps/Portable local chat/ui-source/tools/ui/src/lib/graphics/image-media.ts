@@ -5,7 +5,7 @@ export const MAX_IMAGE_BYTES = 100 * 1024 * 1024;
 const maxImageDataUrlLength = 32 + 4 * Math.ceil(MAX_IMAGE_BYTES / 3);
 const inlineImage = /^data:image\/(?:png|jpeg|webp);base64,/i;
 
-export type ProducedImageReply = Pick<DatabaseMessage, 'content' | 'extra' | 'imageEdit' | 'imageReview'>;
+export type ProducedImageReply = Pick<DatabaseMessage, 'content' | 'extra' | 'imageEdit' | 'imageReview' | 'imageRecipe'>;
 
 export async function readImageAttachment(
 	attachment: DatabaseMessageExtraImageFile | undefined, italian: boolean, signal: AbortSignal

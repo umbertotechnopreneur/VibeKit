@@ -6,30 +6,137 @@
  * state; consumed by conversationsStore and the chat flows.
  */
 
-import { IDXDB_STORES, IDXDB_TABLES, STORAGE_APP_NAME } from '$lib/constants';
-import { MessageRole } from '$lib/enums';
+import { IDXDB_TABLES, STORAGE_APP_NAME } from '$lib/constants';
+import { configureChatDatabase } from '$lib/constants/database.constants';
+import { AttachmentType, MessageRole } from '$lib/enums';
+import type { ImageJobRecord } from '$lib/types/chat';
 import type { McpServerOverride } from '$lib/types/database';
-import type { ExportedConversation } from '$lib/types/database';
+import type { DatabaseMessageExtraImageFile, ExportedConversation } from '$lib/types/database';
 import { filterByLeafNodeId, findDescendantMessages, uuid } from '$lib/utils';
 import { normalizeImportedMessageTree } from '$lib/utils/branching';
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type Table } from 'dexie';
+import {
+	ImageBatch, displayMessages, readImages, releaseImages,
+	type ArchivedImage, type StoredMessage
+} from './image-archive';
+
+type SavedJob = ImageJobRecord & { placeholderParent: string | null; placeholderTimestamp: number };
 
 class LlamaUiDatabase extends Dexie {
-	[IDXDB_TABLES.conversations]!: EntityTable<DatabaseConversation, string>;
-	[IDXDB_TABLES.messages]!: EntityTable<DatabaseMessage, string>;
+	[IDXDB_TABLES.conversations]!: Table<DatabaseConversation, string>;
+	[IDXDB_TABLES.messages]!: Table<StoredMessage, string>;
+	images!: Table<ArchivedImage, string>;
+	imageJobs!: Table<SavedJob, string>;
 
 	constructor() {
 		super(STORAGE_APP_NAME);
 
-		this.version(1).stores(IDXDB_STORES);
+		configureChatDatabase(this);
 	}
 }
 
 const db = new LlamaUiDatabase();
+const historyTables = [db.conversations, db.messages, db.images, db.imageJobs];
+
+function emptyPlaceholder(message: DatabaseMessage | undefined, job: ImageJobRecord): message is DatabaseMessage {
+	return message?.convId === job.convId && message.id === job.messageId &&
+		message.role === MessageRole.ASSISTANT && message.content === '' && !message.imageEdit &&
+		!message.extra?.length && !message.toolCalls && !message.reasoningContent && !message.completionId;
+}
+
+async function discardMessages(rows: StoredMessage[]) {
+	if (!rows.length) return;
+	const ids = rows.map(message => message.id);
+	await db.imageJobs.where('messageId').anyOf(ids).delete();
+	await db.messages.bulkDelete(ids);
+	await releaseImages(db, rows.flatMap(message => message.imageIds ?? []));
+}
 
 type CursorOptions = { expectedCurrentNode?: string | null };
 
 export class DatabaseService {
+	/** Save before submission. A unique message index prevents two owners of one reply. */
+	static async saveImageJob(job: ImageJobRecord): Promise<void> {
+		await db.transaction('rw', db.messages, db.imageJobs, async () => {
+			const target = await db.messages.get(job.messageId);
+			if (!emptyPlaceholder(target, job)) throw new Error('The image reply has been changed or removed.');
+			await db.imageJobs.add({
+				...job, placeholderParent: target.parent, placeholderTimestamp: target.timestamp
+			});
+		});
+	}
+
+	static async getImageJobs(): Promise<ImageJobRecord[]> {
+		return db.imageJobs.toArray();
+	}
+
+	/** Assign an ID when an older inline attachment is selected for a new render. */
+	static async archiveImageReference(
+		convId: string, messageId: string, index: number, file: DatabaseMessageExtraImageFile
+	): Promise<string | undefined> {
+		const batch = new ImageBatch();
+		const { extra, imageIds } = await batch.stage([file]);
+		const id = imageIds?.[0];
+		const reference = extra?.[0];
+		if (!id || reference?.type !== AttachmentType.IMAGE) return undefined;
+		return db.transaction('rw', db.messages, db.images, async () => {
+			const message = await db.messages.get(messageId);
+			const current = message?.extra?.[index];
+			if (message?.convId !== convId || current?.type !== AttachmentType.IMAGE) return undefined;
+			if (current.imageId === id) return id;
+			if (current.imageId || current.base64Url !== file.base64Url || !message.extra) return undefined;
+			const extras = [...message.extra];
+			extras[index] = reference;
+			await batch.persist(db);
+			await db.messages.update(messageId, {
+				extra: extras, imageIds: Array.from(new Set([...(message.imageIds ?? []), id]))
+			});
+			return id;
+		});
+	}
+
+	static async requestImageCancellation(convId: string, messageId: string): Promise<ImageJobRecord | undefined> {
+		return db.transaction('rw', db.imageJobs, async () => {
+			const job = await db.imageJobs.where('messageId').equals(messageId).first();
+			if (job?.convId !== convId) return undefined;
+			if (!job.cancelRequested) await db.imageJobs.update(job.id, { cancelRequested: true });
+			return { ...job, cancelRequested: true };
+		});
+	}
+
+	/** Commit only to the original, untouched assistant message. A failed write leaves a recoverable job. */
+	static async commitImageJob(id: string, reply: Partial<DatabaseMessage>, stopping = false): Promise<boolean> {
+		if (reply.imageEdit === 'result' && !reply.extra?.some(file =>
+			file.type === AttachmentType.IMAGE && file.base64Url.startsWith('data:image/png;base64,'))) {
+			throw new Error('The image result is missing a PNG.');
+		}
+		const batch = new ImageBatch();
+		const attachments = await batch.stage(reply.extra);
+		const saved = await db.transaction('rw', db.messages, db.imageJobs, db.images, async () => {
+			const job = await db.imageJobs.get(id);
+			if (!job || !!job.cancelRequested !== stopping) return false;
+			const target = await db.messages.get(job.messageId);
+			if (!emptyPlaceholder(target, job) || target.parent !== job.placeholderParent ||
+				target.timestamp !== job.placeholderTimestamp) {
+				await db.imageJobs.delete(id);
+				return false;
+			}
+			await batch.persist(db);
+			await db.messages.update(target.id, {
+				...attachments,
+				content: reply.content ?? '',
+				imageEdit: reply.imageEdit,
+				imageRecipe: reply.imageRecipe,
+				imageReview: reply.imageReview,
+				imageSource: reply.imageSource
+			});
+			await db.imageJobs.delete(id);
+			return true;
+		});
+		if (saved && attachments.imageIds) reply.extra = batch.identified(reply.extra);
+		return saved;
+	}
+
 	/**
 	 * Deletes multiple conversations in a single transaction. Each deleted
 	 * conversation has its direct children reparented to the nearest surviving
@@ -47,7 +154,7 @@ export class DatabaseService {
 
 		await db.transaction(
 			'rw',
-			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			historyTables,
 			async () => {
 				// Pre-load each to-delete conversation so the per-id reparent
 				// walk-up doesn't ping-pong the same ancestry chain.
@@ -81,7 +188,7 @@ export class DatabaseService {
 				}
 
 				await db[IDXDB_TABLES.conversations].bulkDelete(cleanIds);
-				await db[IDXDB_TABLES.messages].where('convId').anyOf(cleanIds).delete();
+				await discardMessages(await db.messages.where('convId').anyOf(cleanIds).toArray());
 			}
 		);
 	}
@@ -163,9 +270,11 @@ export class DatabaseService {
 		parentId: string | null,
 		options: CursorOptions & { advanceCursor?: boolean } = {}
 	): Promise<DatabaseMessage> {
+		const batch = new ImageBatch();
+		const attachments = await batch.stage(message.extra);
 		return await db.transaction(
 			'rw',
-			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			[db.conversations, db.messages, db.images],
 			async () => {
 				const conversation = await db[IDXDB_TABLES.conversations].get(message.convId);
 				if (!conversation) throw new Error('The conversation no longer exists.');
@@ -182,7 +291,9 @@ export class DatabaseService {
 					toolCalls: message.toolCalls ?? ''
 				};
 
-				await db[IDXDB_TABLES.messages].add(newMessage);
+				await batch.persist(db);
+				await db.messages.add({ ...newMessage, ...attachments });
+				if (attachments.imageIds) newMessage.extra = batch.identified(message.extra);
 
 				if (parent) {
 					await db[IDXDB_TABLES.messages].update(parent.id, {
@@ -276,7 +387,7 @@ export class DatabaseService {
 	): Promise<void> {
 		await db.transaction(
 			'rw',
-			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			historyTables,
 			async () => {
 				if (options?.deleteWithForks) {
 					// Recursively collect all descendant IDs
@@ -298,16 +409,14 @@ export class DatabaseService {
 						}
 					}
 
-					for (const forkId of idsToDelete) {
-						await db[IDXDB_TABLES.conversations].delete(forkId);
-						await db[IDXDB_TABLES.messages].where('convId').equals(forkId).delete();
-					}
+					await db.conversations.bulkDelete(idsToDelete);
+					if (idsToDelete.length) await discardMessages(await db.messages.where('convId').anyOf(idsToDelete).toArray());
 				} else {
 					await this.reparentDirectChildren(id);
 				}
 
 				await db[IDXDB_TABLES.conversations].delete(id);
-				await db[IDXDB_TABLES.messages].where('convId').equals(id).delete();
+				await discardMessages(await db.messages.where('convId').equals(id).toArray());
 			}
 		);
 	}
@@ -318,7 +427,7 @@ export class DatabaseService {
 	 * @param messageId - ID of the message to delete
 	 */
 	static async deleteMessage(messageId: string): Promise<void> {
-		await db.transaction('rw', [db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]], async () => {
+		await db.transaction('rw', historyTables, async () => {
 			const message = await db[IDXDB_TABLES.messages].get(messageId);
 
 			if (!message) return;
@@ -326,7 +435,7 @@ export class DatabaseService {
 			await this.removeChildFromParent(messageId);
 			await this.moveCursorBeforeDelete(message, [messageId]);
 
-			await db[IDXDB_TABLES.messages].delete(messageId);
+			await discardMessages([message]);
 		});
 	}
 
@@ -342,7 +451,7 @@ export class DatabaseService {
 		conversationId: string,
 		messageId: string
 	): Promise<string[]> {
-		return await db.transaction('rw', [db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]], async () => {
+		return await db.transaction('rw', historyTables, async () => {
 			const message = await db[IDXDB_TABLES.messages].get(messageId);
 			if (message?.convId !== conversationId) return [];
 			// Get all messages in the conversation to find descendants
@@ -357,7 +466,8 @@ export class DatabaseService {
 			await this.moveCursorBeforeDelete(message, allToDelete);
 
 			// Delete all messages in the branch
-			await db[IDXDB_TABLES.messages].bulkDelete(allToDelete);
+			const selected = new Set(allToDelete);
+			await discardMessages(allMessages.filter(row => selected.has(row.id)));
 
 			return allToDelete;
 		});
@@ -398,7 +508,7 @@ export class DatabaseService {
 					allMessages,
 					atMessageId,
 					true
-				) as DatabaseMessage[];
+				) as StoredMessage[];
 
 				if (pathMessages.length === 0) {
 					throw new Error(`Could not resolve message path to ${atMessageId}`);
@@ -411,7 +521,7 @@ export class DatabaseService {
 				}
 
 				const newConvId = uuid();
-				const clonedMessages: DatabaseMessage[] = pathMessages.map((msg) => {
+				const clonedMessages: StoredMessage[] = pathMessages.map((msg) => {
 					const newId = idMap.get(msg.id)!;
 					const newParent = msg.parent ? (idMap.get(msg.parent) ?? null) : null;
 					const newChildren = msg.children
@@ -423,6 +533,10 @@ export class DatabaseService {
 						children: newChildren,
 						convId: newConvId,
 						extra: options.includeAttachments ? msg.extra : undefined,
+						imageIds: options.includeAttachments ? msg.imageIds : undefined,
+						imageRecipe: options.includeAttachments ? msg.imageRecipe : undefined,
+						imageEdit: !options.includeAttachments && msg.imageEdit === 'result' ? undefined : msg.imageEdit,
+						imageReview: options.includeAttachments ? msg.imageReview : undefined,
 						id: newId,
 						parent: newParent
 					};
@@ -472,17 +586,41 @@ export class DatabaseService {
 
 	/**
 	 * Gets all messages in a conversation, sorted by timestamp (oldest first).
+	 * The tree view needs sibling metadata but only displays one branch's images.
 	 *
 	 * @param convId - Conversation ID
 	 * @returns Array of messages in the conversation
 	 */
-	static async getConversationMessages(convId: string): Promise<DatabaseMessage[]> {
-		return await db[IDXDB_TABLES.messages].where('convId').equals(convId).sortBy('timestamp');
+	static async getConversationMessages(
+		convId: string, images: 'all' | 'none' | { leaf: string } = 'all'
+	): Promise<DatabaseMessage[]> {
+		const { rows, snapshot } = await db.transaction('r', db.messages, db.images, async () => {
+			const rows = await db.messages.where('convId').equals(convId).sortBy('timestamp');
+			const visible = images === 'all' ? rows : images === 'none' ? []
+				: filterByLeafNodeId(rows, images.leaf) as StoredMessage[];
+			return { rows, snapshot: await readImages(db, visible) };
+		});
+		// The branch contains references into rows. The remaining rows are only used for navigation.
+		await displayMessages(snapshot);
+		if (images !== 'all') for (const row of rows) delete row.imageIds;
+		return rows;
+	}
+
+	/** Only the selected branch needs decoded attachments during send or recovery. */
+	static async getMessagePath(convId: string, leafId: string, includeRoot = false): Promise<DatabaseMessage[]> {
+		const snapshot = await db.transaction('r', db.messages, db.images, async () => {
+			const rows = await db.messages.where('convId').equals(convId).toArray();
+			const path = rows.some(row => row.id === leafId)
+				? filterByLeafNodeId(rows, leafId, includeRoot) as StoredMessage[]
+				: [];
+			return readImages(db, path);
+		});
+		return displayMessages(snapshot);
 	}
 
 	/**
-	 * Loads multiple conversations with all of their messages in two bulk
-	 * reads. Missing conversations are silently omitted from the result.
+	 * Loads conversations, messages and shared images from one consistent snapshot.
+	 * Missing conversations are silently omitted from the result.
 	 *
 	 * @param convIds - Conversation IDs to load
 	 * @returns Map of id -> { conv, messages }. Messages are sorted ascending by timestamp.
@@ -495,10 +633,12 @@ export class DatabaseService {
 
 		if (cleanIds.length === 0) return result;
 
-		const [convs, allMessages] = await Promise.all([
-			db[IDXDB_TABLES.conversations].bulkGet(cleanIds),
-			db[IDXDB_TABLES.messages].where('convId').anyOf(cleanIds).toArray()
-		]);
+		const { convs, snapshot } = await db.transaction('r', db.conversations, db.messages, db.images, async () => {
+			const convs = await db.conversations.bulkGet(cleanIds);
+			const rows = await db.messages.where('convId').anyOf(cleanIds).toArray();
+			return { convs, snapshot: await readImages(db, rows) };
+		});
+		const allMessages = await displayMessages(snapshot);
 		const messagesByConv = new Map<string, DatabaseMessage[]>();
 
 		for (const msg of allMessages) {
@@ -542,13 +682,24 @@ export class DatabaseService {
 		if (new Set(checked.map(({ conv }) => conv.id)).size !== checked.length) {
 			throw new Error('The import contains duplicate conversations.');
 		}
+		const batch = new ImageBatch();
+		const stored: { conv: DatabaseConversation; messages: StoredMessage[] }[] = [];
+		for (const { conv, messages } of checked) {
+			const rows: StoredMessage[] = [];
+			for (const message of messages) {
+				const { imageIds: _untrustedIndex, ...row } = message as StoredMessage;
+				rows.push({ ...row, ...await batch.stage(message.extra) });
+			}
+			stored.push({ conv, messages: rows });
+		}
 
 		return await db.transaction(
 			'rw',
-			[db[IDXDB_TABLES.conversations], db[IDXDB_TABLES.messages]],
+			[db.conversations, db.messages, db.images],
 			async () => {
+				const used = new Set<string>();
 				const forkParents = await readImportedForkParents(checked.map(({ conv }) => conv));
-				for (const item of checked) {
+				for (const item of stored) {
 					const { conv, messages } = item;
 					const existing = await db[IDXDB_TABLES.conversations].get(conv.id);
 
@@ -561,6 +712,7 @@ export class DatabaseService {
 					const collisions = await db[IDXDB_TABLES.messages].bulkGet(messages.map((msg) => msg.id));
 					const assigned = new Map<string, string>();
 					for (let index = 0; index < messages.length; index++) {
+						for (const imageId of messages[index].imageIds ?? []) used.add(imageId);
 						const id = messages[index].id;
 						assigned.set(id, collisions[index] ? uuid() : id);
 					}
@@ -584,6 +736,7 @@ export class DatabaseService {
 					imported.push(importedConversation);
 				}
 
+				await batch.persist(db, used);
 				return { imported, skipped };
 			}
 		);
@@ -658,7 +811,20 @@ export class DatabaseService {
 		id: string,
 		updates: Partial<Omit<DatabaseMessage, 'id'>>
 	): Promise<void> {
-		await db[IDXDB_TABLES.messages].update(id, updates);
+		if (!('extra' in updates)) {
+			await db.messages.update(id, updates);
+			return;
+		}
+		const batch = new ImageBatch();
+		const attachments = await batch.stage(updates.extra);
+		await db.transaction('rw', db.messages, db.images, async () => {
+			const previous = await db.messages.get(id);
+			if (!previous) throw new Error('The message no longer exists.');
+			await batch.persist(db);
+			await db.messages.update(id, { ...updates, ...attachments, imageIds: attachments.imageIds });
+			await releaseImages(db, previous.imageIds ?? []);
+		});
+		if (attachments.imageIds) updates.extra = batch.identified(updates.extra);
 	}
 
 	private static async moveCursorBeforeDelete(message: DatabaseMessage, deleting: readonly string[]) {

@@ -1,9 +1,15 @@
 <script lang="ts">
-	import { Download, X } from '@lucide/svelte';
+	import { Download, ImagePlus, SlidersHorizontal, X } from '@lucide/svelte';
+	import { getContext } from 'svelte';
+	import type { ImageRecipe } from '$lib/types/chat';
+	import { imageComposerKey, type ImageComposer } from './image-composer';
 	import type { DatabaseMessageExtraImageFile } from '$lib/types';
 	import ReferenceImage from './ReferenceImage.svelte';
 
-	let { image, description }: { image: DatabaseMessageExtraImageFile; description: string } = $props();
+	let { image, description, recipe }: {
+		image: DatabaseMessageExtraImageFile; description: string; recipe?: ImageRecipe
+	} = $props();
+	const composer = getContext<ImageComposer | undefined>(imageComposerKey);
 	let viewer = $state<HTMLDialogElement>();
 	let expanded = $state(false);
 	const italian = $derived(image.name === 'immagine.png');
@@ -14,9 +20,40 @@
 		aria-label={italian ? 'Ingrandisci immagine' : 'Expand image'}>
 		<img loading="lazy" src={image.base64Url} alt={description} />
 	</button>
-	<a class="inline-flex items-center gap-2 py-2 text-sm hover:underline" href={image.base64Url} download={image.name}>
-		<Download size={16} />{italian ? 'Scarica PNG' : 'Download PNG'}
-	</a>
+	<div class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2 text-sm">
+		<a class="inline-flex items-center gap-2 hover:underline" href={image.base64Url} download={image.name}>
+			<Download size={16} />{italian ? 'Scarica PNG' : 'Download PNG'}
+		</a>
+		{#if composer}
+			<button type="button" class="inline-flex items-center gap-2 hover:underline" onclick={() => composer.attach(image)}>
+				<ImagePlus size={16} />{italian ? 'Usa come riferimento' : 'Use as reference'}
+			</button>
+			{#if recipe}
+				<button type="button" class="inline-flex items-center gap-2 hover:underline" onclick={() => recipe && composer.reuse(recipe)}>
+					<SlidersHorizontal size={16} />{italian ? 'Riusa impostazioni' : 'Reuse settings'}
+				</button>
+			{/if}
+		{/if}
+	</div>
+	{#if recipe}
+		<details class="mb-2 max-w-xl text-xs leading-5 text-muted-foreground">
+			<summary class="cursor-pointer tabular-nums">
+				{recipe.modelId.toUpperCase()} · {recipe.width} × {recipe.height} · Seed {recipe.seed}
+				{#if recipe.strength !== undefined} · {Math.round(recipe.strength * 100)}%{/if}
+			</summary>
+			<p>{recipe.sampler} · {recipe.steps} {italian ? 'passaggi' : 'steps'} · CFG {recipe.cfg}</p>
+			{#if recipe.backend}
+				<p>{recipe.backend.toUpperCase()}
+					{#if recipe.maxVramGiB} · {recipe.maxVramGiB} GiB VRAM {italian ? 'per i pesi' : 'for weights'}{/if}
+					{#if recipe.memoryNote} · {recipe.memoryNote}{/if}
+				</p>
+			{/if}
+			{#if recipe.renderWidth && recipe.renderHeight && (recipe.renderWidth !== recipe.width || recipe.renderHeight !== recipe.height)}
+				<p>SDXL · {recipe.renderWidth} × {recipe.renderHeight}</p>
+			{/if}
+			<p class="break-words">{recipe.prompt}</p>
+		</details>
+	{/if}
 	<dialog bind:this={viewer} aria-label={description} onclose={() => expanded = false}>
 		{#if expanded}
 			<ReferenceImage src={image.base64Url} point={null} {italian} readOnly onpick={() => {}} />

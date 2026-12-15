@@ -5,6 +5,7 @@
  * naming changes.
  */
 
+import type Dexie from 'dexie';
 import { STORAGE_APP_NAME } from './storage.constants';
 
 /** IndexedDB database name */
@@ -27,3 +28,13 @@ export const IDXDB_STORES = {
 	[IDXDB_TABLES.conversations]: IDXDB_STORE_SCHEMAS.conversations,
 	[IDXDB_TABLES.messages]: IDXDB_STORE_SCHEMAS.messages
 } as const;
+
+/** Keep old inline attachments readable. New writes use content-addressed blobs. */
+export function configureChatDatabase(db: Dexie): void {
+	db.version(1).stores(IDXDB_STORES);
+	db.version(2).stores({
+		messages: IDXDB_STORE_SCHEMAS.messages + ', *imageIds',
+		images: 'id',
+		imageJobs: 'id, convId, &messageId'
+	});
+}

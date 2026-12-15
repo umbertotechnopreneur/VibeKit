@@ -1,4 +1,5 @@
 import { FileExtensionImage, MimeTypeImage } from '$lib/enums';
+import { requireCanvasSize } from '$lib/graphics/files';
 
 /**
  * Convert a WebP base64 data URL to a PNG data URL
@@ -24,8 +25,10 @@ export function webpBase64UrlToPngDataURL(
 					return;
 				}
 
-				const targetWidth = img.naturalWidth || 300;
-				const targetHeight = img.naturalHeight || 300;
+				const targetWidth = img.naturalWidth;
+				const targetHeight = img.naturalHeight;
+				try { requireCanvasSize(targetWidth, targetHeight); }
+				catch (error) { reject(error); return; }
 
 				canvas.width = targetWidth;
 				canvas.height = targetHeight;
@@ -37,7 +40,9 @@ export function webpBase64UrlToPngDataURL(
 
 				ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-				resolve(canvas.toDataURL(MimeTypeImage.PNG));
+				try { resolve(canvas.toDataURL(MimeTypeImage.PNG)); }
+				catch (error) { reject(error); }
+				finally { canvas.width = canvas.height = 0; }
 			};
 
 			img.onerror = () => {

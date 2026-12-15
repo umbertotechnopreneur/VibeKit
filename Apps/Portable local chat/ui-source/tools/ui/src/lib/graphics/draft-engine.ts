@@ -1,5 +1,4 @@
-import { API_CHAT } from '$lib/constants/api-endpoints.constants';
-import { getJsonHeaders } from '$lib/utils/api-headers';
+import { ModelJsonError, readStructuredJson } from './structured-json';
 import { documentPreview } from './document-reader';
 import { loadGraphic } from './files';
 import { recognizeLines, type OcrLine, type OcrSession } from './ocr-lines';
@@ -144,45 +143,17 @@ async function askVision(
 export async function readVisionJson(image: string | string[] | null, system: string, instruction: string,
 	model: string, maxTokens: number, it: boolean, signal: AbortSignal, main: AbortSignal = signal
 ): Promise<Record<string, unknown>> {
-	const response = await fetch(API_CHAT.COMPLETIONS, {
-		method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store',
-		headers: getJsonHeaders(), signal,
-		body: JSON.stringify({
-			model, stream: false, temperature: 0, max_tokens: maxTokens,
-			chat_template_kwargs: { enable_thinking: false },
-			response_format: { type: 'json_object' },
-			messages: [
-				{ role: 'system', content: system },
-				{ role: 'user', content: image ? [
-					...[image].flat().map(url => ({ type: 'image_url', image_url: { url } })),
-					{ type: 'text', text: instruction }
-				] : instruction }
-			]
-		})
-	});
-	const body = await response.json().catch(() => null);
-	signal.throwIfAborted();
-	if (!response.ok) {
-		if (/context size|context length/i.test(body?.error?.message ?? ''))
-			throw new Error(it
-				? 'Contesto del modello insufficiente. Riduci la richiesta o aumenta il contesto dal launcher.'
-				: 'Model context is too small. Shorten the request or increase context in the launcher.');
-		throw new Error((it ? 'Controlla il modello visivo locale. HTTP ' : 'Check the local vision model. HTTP ') + response.status);
-	}
-	report(main, it ? 'Controllo risposta del modello' : 'Checking the model response', 'JSON');
-	const choice = body?.choices?.[0];
-	const content = choice?.message?.content;
-	if (choice?.finish_reason === 'length') throw new ReadIssue('short', it);
-	if (typeof content !== 'string' || content.length > 32000) throw new ReadIssue('json', it);
-	let result;
 	try {
-		result = JSON.parse(content.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''));
-	} catch {
-		throw new ReadIssue('json', it);
+		const result = await readStructuredJson({
+			image, system, instruction, model, maxTokens, italian: it, signal, main
+		});
+		if (result.unclear) throw new ReadIssue('unclear', it);
+		return result;
+	} catch (error) {
+		// Only document extraction should retry with a different view or a smaller table.
+		if (error instanceof ModelJsonError) throw new ReadIssue(error.code, it);
+		throw error;
 	}
-	if (!result || typeof result !== 'object' || Array.isArray(result)) throw new ReadIssue('json', it);
-	if (result.unclear) throw new ReadIssue('unclear', it);
-	return result;
 }
 
 function clean(value: unknown, it: boolean, limit = 160, issue: keyof typeof issues = 'field', where = '') {

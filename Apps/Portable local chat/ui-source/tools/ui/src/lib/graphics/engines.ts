@@ -1,3 +1,6 @@
+import { withImageRuntime } from '$lib/services/model-runtime';
+import type { ImageAspect, ImageGenerationOptions } from '$lib/types/chat';
+import { acknowledgeImage, cancelImage, creativeStatus, submitImage, waitForImage } from './image-jobs';
 import { report } from './progress';
 import type { Rect } from './precision';
 import { loadGraphic } from './files';
@@ -114,73 +117,11 @@ export async function repair(
 	}
 }
 
-// The optional companion only accepts our local chat origin, never a URL from a prompt.
-function endpoint() {
-	const port = Number(location.port);
-	if (location.hostname !== '127.0.0.1' || !port || port > 65534)
-		throw new Error('Open the chat from the Portable Local Chat launcher to use the creative model.');
-	return 'http://127.0.0.1:' + (port + 1);
-}
-
-type CreativeStatus = {
-	ready?: boolean;
-	busy?: boolean;
-	model_id?: string;
-	model?: string;
-	backend?: string;
-};
-type CreativeJob = {
-	id?: string;
-	state?: string;
-	stage?: string;
-	done?: number;
-	total?: number;
-	image?: string;
-};
-type SdxlOptions = { strength?: number };
-
-export class ImageJobCleanupError extends Error {}
-
-async function call<T>(
-	path: string, signal: AbortSignal, method: 'GET' | 'POST' | 'DELETE' = 'GET', body?: object
-): Promise<T> {
-	let response: Response;
-	try {
-		response = await fetch(endpoint() + path, {
-			signal,
-			method,
-			credentials: 'omit',
-			cache: 'no-store',
-			redirect: 'error',
-			...(body
-				? {
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify(body)
-					}
-				: {})
-		});
-	} catch {
-		signal.throwIfAborted();
-		throw new Error('The creative model is offline. Choose a model under Setup → Creative models in the launcher, then restart the chat server.');
-	}
-	const result: unknown = await response.json().catch(() => null);
-	signal.throwIfAborted();
-	const error = result && typeof result === 'object' && 'error' in result ? result.error : undefined;
-	if (!response.ok || typeof error === 'string')
-		throw new Error(typeof error === 'string' ? error : 'The image engine did not complete the request.');
-	if (!result || typeof result !== 'object' || Array.isArray(result))
-		throw new Error('The image engine returned an invalid response.');
-	return result as T;
-}
-
-function creativeStatus(signal: AbortSignal, deadline = 2000) {
-	return call<CreativeStatus>('/status', AbortSignal.any([signal, AbortSignal.timeout(deadline)]));
-}
-
 export async function creativeAvailable(signal: AbortSignal) {
 	try {
 		const status = await creativeStatus(signal);
-		return status.ready === true && !status.busy;
+		return status.ready === true || status.busy === true ||
+			!!(status.budget?.blockReason && status.chatIdleSeconds);
 	} catch {
 		signal.throwIfAborted();
 		return false;
@@ -199,15 +140,24 @@ export async function sdxlSelected(signal: AbortSignal): Promise<boolean> {
 
 // A padded crop gives the model context. Only pixels inside the chosen rectangle
 // are composited back, at the source resolution and with the original alpha.
-function reference(source: HTMLCanvasElement, box: Rect | null, ideogram: boolean, limit: number) {
+function reference(source: HTMLCanvasElement, box: Rect | null, ideogram: boolean, limit: number,
+	aspect: ImageAspect = 'auto', fill = false) {
 	const area = box ?? { x: 0, y: 0, width: source.width, height: source.height };
 	const pad = Math.max(64, Math.round(Math.max(area.width, area.height) * 0.35));
-	const x = Math.max(0, area.x - pad),
+	let x = Math.max(0, area.x - pad),
 		y = Math.max(0, area.y - pad);
-	const w = Math.min(source.width, area.x + area.width + pad) - x;
-	const h = Math.min(source.height, area.y + area.height + pad) - y;
+	let w = Math.min(source.width, area.x + area.width + pad) - x;
+	let h = Math.min(source.height, area.y + area.height + pad) - y;
+	// A deliberately selected frame crops the reference centrally. Preserve the
+	// whole photo by default and never stretch it to fit a different ratio.
+	if (!box && aspect !== 'auto') {
+		const [a, b] = aspect.split(':').map(Number);
+		const target = a / b;
+		if (w > h * target) { x += (w - h * target) / 2; w = h * target; }
+		else { y += (h - w / target) / 2; h = w / target; }
+	}
 	const minSide = ideogram ? 256 : 1;
-	const ratio = Math.min(Math.max(1, minSide / Math.min(w, h)), limit / Math.max(w, h));
+	const ratio = fill ? limit / Math.max(w, h) : Math.min(Math.max(1, minSide / Math.min(w, h)), limit / Math.max(w, h));
 	const width = Math.max(1, Math.round(w * ratio));
 	const height = Math.max(1, Math.round(h * ratio));
 	const alignment = ideogram ? 32 : 1;
@@ -219,6 +169,7 @@ function reference(source: HTMLCanvasElement, box: Rect | null, ideogram: boolea
 	const offsetY = Math.floor((ctx.canvas.height - height) / 2);
 	ctx.fillStyle = '#fff';
 	ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+	ctx.imageSmoothingQuality = 'high';
 	ctx.drawImage(source, x, y, w, h, offsetX, offsetY, width, height);
 	const frame = { width: ctx.canvas.width, height: ctx.canvas.height };
 	const image = ctx.canvas.toDataURL('image/png');
@@ -251,126 +202,87 @@ function reference(source: HTMLCanvasElement, box: Rect | null, ideogram: boolea
 	};
 }
 
-async function requestImage(
-	prompt: string,
-	source: HTMLCanvasElement | undefined,
-	signal: AbortSignal,
-	box: Rect | null,
-	sdxl?: SdxlOptions
+export async function prepareRender(
+	prompt: string, source: HTMLCanvasElement | undefined, signal: AbortSignal,
+	box: Rect | null, options: ImageGenerationOptions, requireSdxl: boolean
 ) {
-	if (prompt.length > 2000) throw new Error('Shorten the description to 2,000 characters.');
+	if (!prompt.trim() || prompt.length > 2000 || prompt.includes('\0'))
+		throw new Error('Use a description of 1 to 2,000 characters.');
 	report(signal, 'Connecting to the creative model', 'Loopback');
 	const status = await creativeStatus(signal, 10000);
-	const usingSdxl = status.model_id === 'sdxl';
-	if (sdxl && !usingSdxl)
-		throw new Error('Select Stable Diffusion XL under Setup → Creative models in the launcher, then restart the chat server.');
-	if (!status.ready || status.busy) throw new Error('The image engine is busy or still loading.');
+	const sdxl = status.model_id === 'sdxl';
+	if (requireSdxl && !sdxl) throw new Error('Select Stable Diffusion XL in the launcher and restart the chat.');
+	if (!status.ready && !status.busy && !(status.budget?.blockReason && status.chatIdleSeconds))
+		throw new Error(status.reason || 'The image worker is unavailable. Check the local launcher.');
 	const ideogram = status.model_id === 'ideogram';
 	const backend = status.backend === 'cpu' ? 'CPU' : 'CUDA';
-	const model = typeof status.model === 'string' ? status.model : 'Creative model';
-	const detail = model + ' · ' + backend;
-	report(
-		signal,
-		source ? 'Preparing reference' : 'Preparing generation',
-		detail
-	);
-	const limit = (ideogram || usingSdxl) && backend === 'CPU' ? 512 : 1024;
-	const ref = source ? reference(source, box, ideogram, limit) : undefined;
-	const body = {
-		prompt,
-		reference: ref?.image,
-		model_id: sdxl ? 'sdxl' : undefined,
-		strength: ref ? sdxl?.strength : undefined
+	const limit = (ideogram || sdxl) && backend === 'CPU' ? 512 : 1024;
+	const aspect = sdxl && !box ? options.aspect : undefined;
+	const maxSide = sdxl && !box ? options.maxSide : undefined;
+	const detail = (status.model || 'Creative model') + ' · ' + backend;
+	const capacity = [detail];
+	const budget = status.budget;
+	const gibibytes = (mib: number) => (mib / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' GiB';
+	if (typeof budget?.freeMiB === 'number' && backend === 'CUDA')
+		capacity.push(gibibytes(budget.freeMiB) + ' VRAM free');
+	if (typeof budget?.ramFreeMiB === 'number')
+		capacity.push(gibibytes(budget.ramFreeMiB) + ' RAM free');
+	if (sdxl && maxSide === undefined && typeof budget?.autoMaxSide === 'number')
+		capacity.push('Auto up to ' + budget.autoMaxSide + ' px');
+	report(signal, source ? 'Preparing reference' : 'Preparing generation', capacity.join(' · '));
+	// The server rechecks capacity after upload. Preserve the requested size
+	// and source detail through preflight so it can still choose a higher tier.
+	const fit = sdxl && !box && (!!maxSide || !!aspect && aspect !== 'auto');
+	const ref = source ? reference(source, box, ideogram, Math.min(maxSide ?? limit, limit), aspect, fit) : undefined;
+	return {
+		body: {
+			prompt, reference: ref?.image, model_id: status.model_id, aspect, maxSide,
+			seed: sdxl ? options.seed : undefined,
+			strength: sdxl && ref ? options.strength : undefined
+		},
+		detail, ref
 	};
+}
+
+// Document steps are private intermediates, never recover them as finished
+// photographs. The composited document is the only user-visible result.
+export async function generate(
+	prompt: string, source: HTMLCanvasElement, signal: AbortSignal,
+	box: Rect | null = null, options: ImageGenerationOptions = {}, requireSdxl = false
+) {
+	const { body, detail, ref } = await prepareRender(prompt, source, signal, box, {
+		seed: options.seed, strength: options.strength
+	}, requireSdxl);
 	signal.throwIfAborted();
 	const id = crypto.randomUUID().replaceAll('-', '');
-	const path = '/images/' + id;
-	let samplingSteps = 0;
-	let completed = false;
-	let failure: unknown;
+	let submitted = false;
 	try {
-		const accepted = await call<CreativeJob>(
-			path, AbortSignal.any([signal, AbortSignal.timeout(30000)]), 'POST', body
-		);
-		if (accepted.id !== id) throw new Error('The image engine returned a different job ID.');
-		while (true) {
+		const { url } = await withImageRuntime(signal, async () => {
 			signal.throwIfAborted();
-			const job = await call<CreativeJob>(path, signal);
-			// The worker may finish its last iteration between two HTTP polls.
-			// Only a completed result or a confirmed decoding stage proves it finished.
-			if (job.stage === 'Sampling' && typeof job.total === 'number' && job.total > 0)
-				samplingSteps = job.total;
-			if (
-				samplingSteps &&
-				(job.state === 'completed' || job.stage === 'Decoding image' || job.stage === 'Saving PNG')
-			) {
-				report(
-					signal,
-					'Sampling',
-					detail,
-					samplingSteps,
-					samplingSteps
-				);
-				samplingSteps = 0;
+			submitted = true;
+			try {
+				await submitImage(id, body, signal);
+				return await waitForImage(id, signal, detail);
+			} finally {
+				if (signal.aborted) {
+					submitted = false;
+					await cancelImage(id);
+				}
 			}
-			if (job.state === 'completed') {
-				if (typeof job.image !== 'string' || !job.image.startsWith('data:image/png;base64,'))
-					throw new Error('No image returned.');
-				report(signal, 'Preparing the generated PNG');
-				const bytes = Uint8Array.from(atob(job.image.slice(22)), (c) => c.charCodeAt(0));
-				signal.throwIfAborted();
-				completed = true;
-				return { png: new Blob([bytes], { type: 'image/png' }), ref };
-			}
-			if (job.state !== 'running') throw new Error('Image generation stopped.');
-			report(
-				signal,
-				job.stage || 'Running image model',
-				detail,
-				job.done,
-				job.total
-			);
-			await new Promise((resolve) => setTimeout(resolve, 300));
-		}
-	} catch (error) {
-		failure = error;
-		throw error;
-	} finally {
-		// The ID is known before submission, so even an interrupted POST can be canceled.
+		}, body.maxSide);
+		const png = await (await fetch(url, { signal })).blob();
+		const { canvas } = await loadGraphic(new File([png], 'image.png', { type: 'image/png' }));
 		try {
-			const released = await call<CreativeJob>(path, AbortSignal.timeout(10000), 'DELETE');
-			if (released.state !== 'cancelled') throw new Error('The image engine did not acknowledge cancellation.');
-		} catch (error) {
-			const detail = 'The image engine did not confirm that the job was released.';
-			if (completed) report(signal, detail);
-			else {
-				const original = !signal.aborted && failure instanceof Error ? failure.message + ' ' : '';
-				throw new ImageJobCleanupError(original + detail, { cause: failure ?? error });
-			}
+			signal.throwIfAborted();
+			report(signal, 'Compositing the edited area');
+			return ref!.composite(canvas);
+		} finally {
+			canvas.width = canvas.height = 0;
 		}
-	}
-}
-
-export async function generatePng(
-	prompt: string, source: HTMLCanvasElement | undefined, signal: AbortSignal, sdxl: SdxlOptions
-): Promise<Blob> {
-	return (await requestImage(prompt, source, signal, null, sdxl)).png;
-}
-
-export async function generate(
-	prompt: string, source: HTMLCanvasElement | undefined, signal: AbortSignal,
-	box: Rect | null = null, sdxl?: SdxlOptions
-) {
-	const { png, ref } = await requestImage(prompt, source, signal, box, sdxl);
-	const { canvas } = await loadGraphic(new File([png], 'image.png', { type: 'image/png' }));
-	let keepCanvas = false;
-	try {
-		signal.throwIfAborted();
-		report(signal, 'Preparing preview', canvas.width + ' × ' + canvas.height + ' px');
-		if (ref && !sdxl) return ref.composite(canvas);
-		keepCanvas = true;
-		return canvas;
 	} finally {
-		if (!keepCanvas) canvas.width = canvas.height = 0;
+		if (submitted) {
+			if (signal.aborted) await cancelImage(id);
+			else void acknowledgeImage(id);
+		}
 	}
 }

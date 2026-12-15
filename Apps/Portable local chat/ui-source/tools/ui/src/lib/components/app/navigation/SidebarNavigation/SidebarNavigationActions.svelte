@@ -26,7 +26,7 @@
 		searchQuery: string;
 		onSearchDeactivated?: () => void;
 		onSearchClick?: () => void;
-		onManageModelsClick?: () => void;
+		onBackendClick?: () => void;
 		onMcpClick?: () => void;
 		onNewChat?: () => void;
 		onSettingsClick?: () => void;
@@ -36,7 +36,7 @@
 		class: className,
 		isExpandedMode = false,
 		isSearchModeActive = $bindable(false),
-		onManageModelsClick,
+		onBackendClick,
 		onMcpClick,
 		onNewChat,
 		onSearchClick,
@@ -45,12 +45,6 @@
 		searchQuery = $bindable('')
 	}: Props = $props();
 
-	// the models manager stays desktop-only: a phone picks its models in the selector
-	const actions = $derived(
-		SIDEBAR_ACTIONS_ITEMS.filter(
-			(item) => item.action !== SidebarAction.MANAGE_MODELS || !deviceStore.isMobile
-		)
-	);
 	let initialized = $state(false);
 	let showIcons = $state(false);
 	let searchInputRef = $state<HTMLInputElement | null>(null);
@@ -68,7 +62,7 @@
 
 		setTimeout(() => {
 			initialized = true;
-		}, ICON_STRIP_TRANSITION_DELAY_MULTIPLIER * actions.length);
+		}, ICON_STRIP_TRANSITION_DELAY_MULTIPLIER * SIDEBAR_ACTIONS_ITEMS.length);
 	});
 
 	/** Click handler of one icon strip item: a sidebar action, a route, or the search. */
@@ -82,8 +76,8 @@
 					onNewChat?.();
 					void conversationsStore.openNewChat();
 				};
-			case SidebarAction.MANAGE_MODELS:
-				return () => onManageModelsClick?.();
+			case SidebarAction.BACKEND:
+				return () => onBackendClick?.();
 			case SidebarAction.MCP:
 				return () => onMcpClick?.();
 			case SidebarAction.SETTINGS:
@@ -149,7 +143,7 @@
 			? 'hidden pointer-events-none'
 			: ''}"
 	>
-		{#each actions as item, i (item.tooltip)}
+		{#each SIDEBAR_ACTIONS_ITEMS as item, i (item.tooltip)}
 			{@const isActive = isItemActive(item)}
 			{@const isSearchOnMobile = item.icon === Search && deviceStore.isMobile}
 			{@const itemHref = isSearchOnMobile ? ROUTES.SEARCH : item.route}
@@ -191,7 +185,7 @@
 	</div>
 {:else}
 	<div class="{className} flex-col gap-1 hidden md:flex">
-		{#each actions as item, i (item.tooltip)}
+		{#each SIDEBAR_ACTIONS_ITEMS as item, i (item.tooltip)}
 			{@const isActive = isItemActive(item)}
 			{@const isSearchOnMobile = item.icon === Search && deviceStore.isMobile}
 			{@const itemOnClick = itemClickHandler(item, isSearchOnMobile)}

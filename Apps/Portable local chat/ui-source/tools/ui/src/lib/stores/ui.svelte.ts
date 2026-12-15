@@ -14,6 +14,8 @@ class UiStore {
 
 	/** Whether the desktop sidebar is expanded (open). */
 	isSidebarExpanded = $state(false);
+	/** Whether the running backend's configuration is open. */
+	backendConfigurationOpen = $state(false);
 	/** Model the manager reveals when it opens, a qualified id or a raw model name. */
 	manageModelFocus = $state<string | null>(null);
 	/** Open state of the models manager, driven from the sidebar and from model rows. */
@@ -24,12 +26,6 @@ class UiStore {
 	/** Open the model information dialog, a phone's stand-in for the manager pane. */
 	openModelInformation(option: ModelOption): void {
 		this.modelInformation = option;
-	}
-
-	/** Open the models manager, optionally focused on one model. */
-	openModelsManager(focus?: string): void {
-		this.manageModelFocus = focus ?? null;
-		this.manageModelsOpen = true;
 	}
 
 	/** Ask the composer to take focus, e.g. after a dialog closes onto the chat. */

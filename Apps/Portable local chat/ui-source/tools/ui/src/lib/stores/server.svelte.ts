@@ -6,6 +6,7 @@
  * PropsService for the /props fetch.
  */
 
+import { PORTABLE_BACKEND_PREFIX } from '$lib/constants/backend.constants';
 import { ServerRole } from '$lib/enums';
 import { PropsService } from '$lib/services/props.service';
 import { ApiError } from '$lib/utils';
@@ -40,7 +41,12 @@ class ServerStore {
 	}
 
 	get uiSettings(): Record<string, string | number | boolean> | undefined {
-		return this.props?.ui_settings ?? this.props?.webui_settings;
+		const settings = this.props?.ui_settings ?? this.props?.webui_settings;
+		if (!settings) return undefined;
+
+		return Object.fromEntries(
+			Object.entries(settings).filter(([key]) => !key.startsWith(PORTABLE_BACKEND_PREFIX))
+		);
 	}
 
 	clear(): void {

@@ -114,9 +114,9 @@ export function useModelsSelector(opts: UseModelsSelectorOptions): UseModelsSele
 	);
 	const emptyMessage = $derived(searchTerm ? 'No models found.' : 'No models yet.');
 
-	// the manager takes the focus, so the selector closes instead of sitting behind it
+	// Close the selector when the backend dialog takes focus.
 	$effect(() => {
-		if (!uiStore.manageModelsOpen) return;
+		if (!uiStore.backendConfigurationOpen) return;
 
 		opts.onOpenChange?.(false);
 	});
@@ -130,10 +130,9 @@ export function useModelsSelector(opts: UseModelsSelectorOptions): UseModelsSele
 	function handleOpenChange(open: boolean) {
 		if (loading || updating) return;
 
-		// a single-model desktop server has no list: the trigger opens the manager
-		// instead. a phone has no manager, so its drawer opens with the one model
+		// A single-model desktop server uses this trigger to show its configuration.
 		if (!isRouter && !deviceStore.isMobile) {
-			if (open) uiStore.openModelsManager();
+			if (open) uiStore.backendConfigurationOpen = true;
 
 			return;
 		}

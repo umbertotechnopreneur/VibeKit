@@ -4,8 +4,8 @@
 	import { page } from '$app/state';
 	import {
 		ActionIcon,
+		DialogBackendConfiguration,
 		DialogConversationRename,
-		DialogManageModels,
 		DialogMcpServers,
 		DialogModelInformation,
 		DialogSettingsChat,
@@ -402,7 +402,7 @@
 				bind:searchQuery
 				class="px-2"
 				isExpandedMode={innerWidth > 768 ? uiStore.isSidebarExpanded : true}
-				onManageModelsClick={() => openDialog(() => uiStore.openModelsManager())}
+				onBackendClick={() => openDialog(() => (uiStore.backendConfigurationOpen = true))}
 				onMcpClick={() => openDialog(() => (mcpDialogOpen = true))}
 				onNewChat={() => {
 					if (deviceStore.isMobile) {
@@ -469,7 +469,7 @@
 
 <DialogMcpServers bind:open={mcpDialogOpen} />
 
-<DialogManageModels bind:open={uiStore.manageModelsOpen} />
+<DialogBackendConfiguration bind:open={uiStore.backendConfigurationOpen} />
 
 <DialogModelInformation />
 

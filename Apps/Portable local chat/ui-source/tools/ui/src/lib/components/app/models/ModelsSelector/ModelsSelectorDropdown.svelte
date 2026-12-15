@@ -10,11 +10,10 @@
 	} from '$lib/components/app';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import * as Tooltip from '$lib/components/ui/tooltip';
-	import { MODEL_ICON } from '$lib/constants';
 	import { KeyboardKey, ServerModelStatus } from '$lib/enums';
 	import type { UseModelsSelectorReturn } from '$lib/hooks/use-models-selector.svelte';
 	import { ModelsService } from '$lib/services/models.service';
-	import { modelsStore, uiStore } from '$lib/stores';
+	import { modelsStore } from '$lib/stores';
 	import type { ModelOption, ModelSidecarBadge } from '$lib/types/models';
 	import type { ModelItem } from '$lib/utils';
 	import { modelLoadFraction, repoOf } from '$lib/utils';
@@ -30,7 +29,6 @@
 		open?: boolean;
 		showOrgName?: boolean;
 		onHighlight?: (id: string | null) => void;
-		onManageModels?: () => void;
 		onModelKeyAction?: (modelId: string, unload: boolean) => void;
 		onSearchKeyDown?: (event: KeyboardEvent) => void;
 	}
@@ -41,7 +39,6 @@
 		highlightedId = null,
 		ms,
 		onHighlight,
-		onManageModels,
 		onModelKeyAction,
 		onSearchKeyDown,
 		open = $bindable(false),
@@ -86,13 +83,6 @@
 		);
 
 		return [option.model, ...drafts].join(' + ');
-	}
-
-	function handleManageModels() {
-		open = false;
-
-		// let the menu finish closing before the dialog takes focus
-		setTimeout(() => (onManageModels ? onManageModels() : uiStore.openModelsManager()), 0);
 	}
 </script>
 
@@ -189,19 +179,7 @@
 			searchClass="bg-transparent"
 			searchValue={ms.searchTerm}
 		>
-			<!-- Option list; the search header sticks to the top and the actions
-		     footer to the bottom of the content scrollport. -->
 			{@render pickerContent('px-1.5')}
-
-			{#snippet footer()}
-				<DropdownMenu.Group class="px-2">
-					<DropdownMenu.Item class="gap-2" onSelect={handleManageModels}>
-						<MODEL_ICON class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-
-						Manage models
-					</DropdownMenu.Item>
-				</DropdownMenu.Group>
-			{/snippet}
 		</DropdownMenuSearchable>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

@@ -1,4 +1,5 @@
 using Spectre.Console;
+using Spectre.Console.Rendering;
 
 namespace PortableLocalChat;
 
@@ -12,37 +13,138 @@ internal static class StoragePage
     };
 
     private static readonly string[] WeightSuffixes = [".gguf", ".safetensors"];
-    private sealed record Usage(string Name, long Bytes, bool Directory = true);
+    private enum StorageAction { OpenFolder, ToggleCleanup, DeleteScope, Back }
+    private sealed record Usage(string Name, long Bytes);
     private sealed record Weight(string Anchor, FileInfo File, bool Creative);
+    private sealed record Removal(string Label, List<Weight> Files, long Bytes);
+    private sealed record StorageChoice(StorageAction Action, Usage? Folder = null, Removal? Scope = null);
 
     public static async Task ShowAsync(LauncherContext context, ServerRuntime server, CancellationToken token)
     {
+        string directory = context.Root;
+        string? notice = null;
+        bool error = false;
+        var cleanup = new StorageChoice(StorageAction.ToggleCleanup);
+        var back = new StorageChoice(StorageAction.Back);
+        Removal[]? removals = null;
+        StorageChoice? nextFocus = null;
+        (Usage[] Folders, Usage[] Files)? measured = null;
         while (!token.IsCancellationRequested)
         {
-            TerminalUi.Begin("Storage", context.Root);
-            var choice = TerminalUi.Choose(["Folder sizes", "Delete model weights", "Back"], item => item, "Back");
-            if (choice == "Back") return;
-            if (choice == "Folder sizes")
-                await ShowUsageAsync(context, token);
+            bool atRoot = directory.Equals(context.Root, StringComparison.OrdinalIgnoreCase);
+            TerminalUi.Begin("Storage", directory);
+            if (notice is not null)
+            {
+                TerminalUi.Notice(notice, error);
+                notice = null;
+                error = false;
+            }
+
+            if (measured is null)
+            {
+                await AnsiConsole.Status().StartAsync(TerminalUi.ProgressLabel("Measuring local files"), async _ =>
+                {
+                    measured = await Task.Run(() =>
+                        (Measure(directory, token), MeasureFiles(directory, token)), token);
+                });
+            }
+            var (folders, files) = measured ?? ([], []);
+            if (atRoot)
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(context.Root)!);
+                TerminalUi.Detail("Free on " + drive.Name, Size(drive.AvailableFreeSpace));
+            }
+            TerminalUi.Detail("Sizes", "Logical file sizes · links skipped");
+
+            var choices = folders.Select(folder => new StorageChoice(StorageAction.OpenFolder, folder));
+            if (atRoot)
+            {
+                choices = choices.Append(cleanup);
+                if (removals is not null)
+                    choices = choices.Concat(removals.Select(scope => new StorageChoice(StorageAction.DeleteScope, Scope: scope)));
+            }
+            // Keep the storage rows on display while the footer asks for consent.
+            var scopesVisible = removals is not null;
+            var selected = TerminalUi.Choose(choices.Append(back), item => item.Action switch
+            {
+                StorageAction.OpenFolder => $"{Size(item.Folder!.Bytes),10}  {item.Folder.Name}",
+                StorageAction.ToggleCleanup => scopesVisible ? "Hide model cleanup" : "Delete model weights",
+                StorageAction.DeleteScope => $"    {item.Scope!.Label}   {Size(item.Scope.Bytes)}",
+                _ => "Back"
+            }, scopesVisible ? cleanup : back, item => item.Action switch
+            {
+                StorageAction.OpenFolder => "Open folder",
+                StorageAction.ToggleCleanup => scopesVisible ? "Return to the folder list." : "Review the weights that can be removed.",
+                StorageAction.DeleteScope => $"{item.Scope!.Files.Count} files. The server must be stopped before deletion.",
+                _ => atRoot ? "Return to Overview" : "Open the parent folder"
+            }, sidebar: files.Length == 0 ? null : width => FilePreview(files, width), initial: nextFocus, keepBody: true);
+
+            nextFocus = null;
+            if (selected.Action == StorageAction.Back)
+            {
+                if (atRoot) return;
+                directory = Path.GetDirectoryName(directory)!;
+                measured = null;
+            }
+            else if (selected.Folder is { } folder)
+            {
+                var target = Path.GetFullPath(Path.Combine(directory, folder.Name));
+                RequireOrdinaryPath(context.Root, target);
+                removals = null;
+                directory = target;
+                measured = null;
+            }
             else
             {
-                TerminalUi.Begin("Delete model weights");
-                var scope = TerminalUi.Choose(["chat", "creative", "all", "Back"], item => item switch
+                try
                 {
-                    "chat" => "Chat models and projectors",
-                    "creative" => "Creative models and encoders",
-                    "all" => "All model weights in this kit",
-                    _ => "Back"
-                }, "Back");
-                if (scope == "Back") continue;
-                var plan = Plan(context, scope, token);
-                TerminalUi.Notice(Summary(plan, scope));
-                if (plan.Count > 0 && TerminalUi.Confirm($"Permanently delete {plan.Count} model files from this kit?"))
-                    TerminalUi.Notice(await server.WhileStoppedAsync(() => Delete(context, plan, token), token));
-                _ = TerminalUi.Choose(["Back"], item => item, "Back");
+                    await ApplyCleanupChoiceAsync(selected);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    notice = failure.Message;
+                    error = true;
+                }
             }
         }
         token.ThrowIfCancellationRequested();
+
+        async Task ApplyCleanupChoiceAsync(StorageChoice selected)
+        {
+            if (selected.Action == StorageAction.ToggleCleanup)
+            {
+                nextFocus = cleanup;
+                if (removals is not null)
+                {
+                    removals = null;
+                    return;
+                }
+                removals = DeletionOptions(context, token);
+                if (removals.Length == 0)
+                {
+                    removals = null;
+                    notice = "No model weights are stored in this kit.";
+                }
+                else
+                    nextFocus = new StorageChoice(StorageAction.DeleteScope, Scope: removals[0]);
+                return;
+            }
+
+            var scope = selected.Scope!;
+            nextFocus = selected;
+            if (!TerminalUi.ConfirmInline($"Permanently delete {scope.Files.Count} files ({Size(scope.Bytes)})?"))
+                return;
+            try
+            {
+                notice = await server.WhileStoppedAsync(() => Delete(context, scope.Files, token), token);
+            }
+            finally
+            {
+                measured = null;
+                removals = null;
+                nextFocus = cleanup;
+            }
+        }
     }
 
     public static async Task PrintUsageAsync(LauncherContext context, CancellationToken token)
@@ -62,46 +164,51 @@ internal static class StoragePage
             Console.WriteLine($"Preview only. Run nuke models {scope} --yes to delete these files.");
     }
 
-    private static async Task ShowUsageAsync(LauncherContext context, CancellationToken token)
+    private static Removal[] DeletionOptions(LauncherContext context, CancellationToken token)
     {
-        var directory = context.Root;
-        while (!token.IsCancellationRequested)
+        var all = Plan(context, "all", token);
+        if (all.Count == 0)
+            return [];
+        var scopes = new[]
         {
-            TerminalUi.Begin("Folder sizes", directory);
-            Usage[] rows = [];
-            await AnsiConsole.Status().StartAsync("Measuring local files", async _ =>
+            (Label: "Chat models and projectors", Files: all.FindAll(file => !file.Creative)),
+            (Label: "Creative models and encoders", Files: all.FindAll(file => file.Creative)),
+            (Label: "All model weights", Files: all)
+        };
+        return scopes.Where(item => item.Files.Count > 0)
+            .Select(item => new Removal(item.Label, item.Files, item.Files.Sum(file => file.File.Length))).ToArray();
+    }
+
+    private static Usage[] MeasureFiles(string path, CancellationToken token)
+    {
+        var files = new List<Usage>();
+        foreach (var file in new DirectoryInfo(path).EnumerateFiles())
+        {
+            token.ThrowIfCancellationRequested();
+            try
             {
-                rows = await Task.Run(() => Measure(directory, token), token);
-            });
-            TerminalUi.Detail("Sizes", "Logical file sizes · links skipped");
-            var back = new Usage("Back", 0, false);
-            var files = new Usage("Files in this folder", -1, false);
-            var child = TerminalUi.Choose(rows.Append(files).Append(back), item =>
-                item.Directory ? $"{Size(item.Bytes),12}   {item.Name}" : item.Name, back);
-            if (child == back)
-            {
-                if (directory.Equals(context.Root, StringComparison.OrdinalIgnoreCase)) return;
-                directory = Path.GetDirectoryName(directory)!;
+                if (!file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    files.Add(new Usage(file.Name, file.Length));
             }
-            else if (child == files)
-            {
-                TerminalUi.Begin("Files in this folder", directory);
-                var contents = new DirectoryInfo(directory).EnumerateFiles()
-                    .Where(file => !file.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    .Select(file => new Usage(file.Name, file.Length, false))
-                    .OrderByDescending(file => file.Bytes)
-                    .ToArray();
-                Print(contents, "Largest files", Math.Clamp(AnsiConsole.Profile.Height - 13, 2, 12));
-                _ = TerminalUi.Choose(["Back"], item => item, "Back");
-            }
-            else
-            {
-                var target = Path.GetFullPath(Path.Combine(directory, child.Name));
-                RequireOrdinaryPath(context.Root, target);
-                directory = target;
-            }
+            catch (FileNotFoundException) { }
         }
-        token.ThrowIfCancellationRequested();
+        return files.OrderByDescending(file => file.Bytes).ToArray();
+    }
+
+    private static IRenderable FilePreview(Usage[] files, int width)
+    {
+        var shown = Math.Min(files.Length, width < 40 || TerminalUi.ContentWidth < 72 ? 4 :
+            Math.Clamp(TerminalUi.ContentRowsFrom(TerminalUi.CurrentRow()) - 3, 2, 12));
+        var rows = new List<IRenderable>
+        {
+            new Markup($"[bold {TerminalUi.Primary}]Files in this folder[/]"),
+        };
+        rows.AddRange(files.Take(shown).Select(file => new Text(
+            $"{Size(file.Bytes),12}   {TerminalUi.Plain(file.Name)}", Style.Parse(TerminalUi.Primary))
+            { Overflow = Overflow.Ellipsis }));
+        if (shown < files.Length)
+            rows.Add(new Markup($"[{TerminalUi.Muted}]{shown} largest of {files.Length} files[/]"));
+        return new Rows(rows);
     }
 
     private static Usage[] Measure(string path, CancellationToken token) =>

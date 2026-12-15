@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,6 +15,8 @@ internal sealed partial class CreativeWorker
 {
     private const string PngUrl = "data:image/png;base64,";
     private const int MiB = 1024 * 1024;
+    private const int MaxQueuedResults = 4;
+    private const int RetentionMinutes = 15;
     private const double SdxlDefaultStrength = 0.55;
     private static readonly byte[] PngHeader = Convert.FromHexString("89504E470D0A1A0A0000000D49484452");
     private static readonly string[] JobFiles = ["prompt.txt", "reference.png", "output.png"];
@@ -34,16 +37,23 @@ internal sealed partial class CreativeWorker
     private readonly string host;
     private readonly string origin;
     private readonly CreativeModelFiles model;
+    private readonly long modelWeightMiB;
+    private readonly int chatIdleSeconds;
     private readonly Dictionary<string, (JobReply Reply, DateTimeOffset Expires)> completed = [];
-    private readonly Dictionary<string, DateTimeOffset> cancelled = [];
+    // The listener is the sole owner of these tables. Process continuations only publish progress.
+    private readonly Dictionary<string, (string State, DateTimeOffset Expires)> closed = [];
     private ActiveJob? active;
-    private bool processStopFailed;
+    private string? blockedReason;
+    private ImageMemoryBudget? lastBudget;
+    private long budgetTimestamp;
 
-    private CreativeWorker(string root, string backend, int chatPort, CreativeModelFiles model)
+    private CreativeWorker(string root, string backend, int chatPort, CreativeModelFiles model, int chatIdleSeconds)
     {
         this.root = root;
         this.backend = backend;
         this.model = model;
+        this.chatIdleSeconds = chatIdleSeconds;
+        modelWeightMiB = ImageMemoryBudget.ModelWeightMiB(model);
         host = $"127.0.0.1:{chatPort + 1}";
         origin = $"http://127.0.0.1:{chatPort}";
         var tempDirectory = Directory.CreateDirectory(Path.Combine(root, "temp"));
@@ -62,16 +72,16 @@ internal sealed partial class CreativeWorker
             throw new ArgumentException("Invalid parameters for the local image worker.");
 
         root = Path.GetFullPath(root);
-        using var chat = OpenChat(root, chatPid, chatPort, backend);
+        using var chat = OpenChat(root, chatPid, chatPort, backend, out int chatIdleSeconds);
         var files = SetupInventory.GetCreativeModel(root, backend, model);
         if (!files.IsPresent)
             throw new FileNotFoundException($"Required files are missing for {files.Name}.");
-        var worker = new CreativeWorker(root, backend, chatPort, files);
+        var worker = new CreativeWorker(root, backend, chatPort, files, chatIdleSeconds);
         await worker.ListenAsync(chat, chatPort + 1, cancellationToken);
         return 0;
     }
 
-    private static Process OpenChat(string root, int chatPid, int chatPort, string backend)
+    private static Process OpenChat(string root, int chatPid, int chatPort, string backend, out int chatIdleSeconds)
     {
         var process = ServerRuntime.FindProcess(chatPid) ?? throw new InvalidOperationException("The chat has stopped.");
         try
@@ -87,6 +97,8 @@ internal sealed partial class CreativeWorker
                 Math.Abs((session.GetProperty("started_utc").GetDateTime().ToUniversalTime() -
                     identity.StartedUtc).TotalMilliseconds) > 1)
                 throw new InvalidOperationException("The chat session no longer matches this process and port.");
+            chatIdleSeconds = session.TryGetProperty("chat_idle_seconds", out var idle) &&
+                idle.TryGetInt32(out int seconds) && seconds is > 0 and <= 120 ? seconds : 0;
             return process;
         }
         catch
@@ -210,10 +222,16 @@ internal sealed partial class CreativeWorker
             case ("OPTIONS", _):
                 await SendAsync(response, 204, null, cancellationToken);
                 return;
+            case ("GET", "/activity"):
+                await SendAsync(response, 200, new { running = active is not null }, cancellationToken);
+                return;
             case ("GET", "/status"):
+                var budget = await ReadBudgetAsync(refresh: false, cancellationToken);
+                var reason = BlockReason(budget);
                 await SendAsync(response, 200, new
                 {
-                    ready = !processStopFailed, model = model.Name, model_id = model.Id, backend, busy = active is not null
+                    ready = reason is null, model = model.Name, model_id = model.Id, backend, busy = active is not null,
+                    reason, budget, chatIdleSeconds, resultRetentionSeconds = RetentionMinutes * 60
                 }, cancellationToken);
                 return;
         }
@@ -222,6 +240,20 @@ internal sealed partial class CreativeWorker
         if (match.Success)
         {
             string id = match.Groups["id"].Value;
+            if (match.Groups["ack"].Success)
+            {
+                if (request.HttpMethod != "POST")
+                    await SendAsync(response, 405, new { error = "Use POST to acknowledge an image." }, cancellationToken);
+                else if (active?.Id == id)
+                    await SendAsync(response, 409, new { error = "The image is still being created." }, cancellationToken);
+                else
+                {
+                    // A repeat after a lost acknowledgement must never cause another render.
+                    CloseRequest(id, "released");
+                    await SendAsync(response, 200, new JobReply("released"), cancellationToken);
+                }
+                return;
+            }
             if (request.HttpMethod == "POST")
             {
                 await SubmitAsync(context, id, cancellationToken);
@@ -233,22 +265,20 @@ internal sealed partial class CreativeWorker
                 // Reserve the ID on cancellation so a late request cannot start a new job.
                 if (active?.Id == id)
                     await FinishAsync(cancel: true);
-                if (completed.Remove(id, out var stopped) && stopped.Reply.State == "failed" && processStopFailed)
+                if (completed.TryGetValue(id, out var stopped) && stopped.Reply.State == "failed")
                 {
                     await SendAsync(response, 200, stopped.Reply, cancellationToken);
                     return;
                 }
-                if (cancelled.Count >= 128 && !cancelled.ContainsKey(id))
-                    cancelled.Remove(cancelled.MinBy(entry => entry.Value).Key);
-                cancelled[id] = DateTimeOffset.UtcNow.AddMinutes(5);
+                CloseRequest(id, "cancelled");
                 await SendAsync(response, 200, new JobReply("cancelled"), cancellationToken);
                 return;
             }
             if (request.HttpMethod == "GET")
             {
                 var reply = active?.Id == id ? active.Progress : completed.GetValueOrDefault(id).Reply;
-                if (reply is null && cancelled.ContainsKey(id))
-                    reply = new JobReply("cancelled");
+                if (reply is null && closed.TryGetValue(id, out var ended))
+                    reply = new JobReply(ended.State);
                 if (reply is not null)
                 {
                     await SendAsync(response, 200, reply, cancellationToken);
@@ -259,39 +289,84 @@ internal sealed partial class CreativeWorker
         await SendAsync(response, 404, new { error = "Unknown or expired image request." }, cancellationToken);
     }
 
+    private void CloseRequest(string id, string state)
+    {
+        completed.Remove(id);
+        if (closed.Count >= 512 && !closed.ContainsKey(id))
+            closed.Remove(closed.MinBy(entry => entry.Value.Expires).Key);
+        closed[id] = (state, DateTimeOffset.UtcNow.AddMinutes(RetentionMinutes));
+    }
+
+    private async Task<ImageMemoryBudget> ReadBudgetAsync(bool refresh, CancellationToken token)
+    {
+        // A running render owns its original allocation. Re-sample between jobs only.
+        if (lastBudget is not null && (active is not null ||
+            (!refresh && Stopwatch.GetElapsedTime(budgetTimestamp) < TimeSpan.FromSeconds(3))))
+            return lastBudget;
+        lastBudget = await ImageMemoryBudget.ReadAsync(backend, model.Id, modelWeightMiB, token);
+        budgetTimestamp = Stopwatch.GetTimestamp();
+        return lastBudget;
+    }
+
+    private string? BlockReason(ImageMemoryBudget budget) =>
+        blockedReason ?? (completed.Count >= MaxQueuedResults
+            ? "Save or release pending images before starting another image."
+            : budget.BlockReason);
+
     private async Task SubmitAsync(HttpListenerContext context, string id, CancellationToken token)
     {
         var response = context.Response;
-        if (cancelled.ContainsKey(id))
+        if (closed.TryGetValue(id, out var ended))
         {
-            await SendAsync(response, 409, new { error = "This image request was cancelled." }, token);
+            await SendAsync(response, 409, new { error = $"This image request was {ended.State}." }, token);
             return;
         }
         if (active?.Id == id || completed.ContainsKey(id))
         {
-            await SendAsync(response, 202, new { id }, token);
+            var recipe = active?.Id == id ? active.Recipe : completed[id].Reply.Recipe;
+            await SendAsync(response, 202, new { id, recipe }, token);
             return;
         }
-        if (processStopFailed || active is not null)
+        if (active is not null)
         {
-            string message = processStopFailed
-                ? "The previous image process could not be stopped. Check it before restarting the chat."
-                : "An image is already being created.";
-            await SendAsync(response, processStopFailed ? 503 : 409, new { error = message }, token);
+            await SendAsync(response, 409, new { error = "An image is already being created." }, token);
             return;
         }
 
-        ImageRequest image;
-        try { image = await ReadImageAsync(context.Request, token); }
+        ImageInput input;
+        try { input = await ReadImageAsync(context.Request, token); }
         catch (Exception error) when (error is InvalidDataException or JsonException or FormatException)
         {
             string message = error is InvalidDataException ? error.Message : "Invalid JSON or PNG data.";
             await SendAsync(response, 400, new { error = message }, token);
             return;
         }
+        var budget = await ReadBudgetAsync(refresh: true, token);
+        if (BlockReason(budget) is { } reason)
+        {
+            await SendAsync(response, 503, new { error = reason }, token);
+            return;
+        }
+        if (backend == "cuda" && input.RequestedSide is int side && budget.AutoMaxSide is int available && side > available)
+        {
+            await SendAsync(response, 503, new
+            {
+                error = $"Current memory allows up to {available} px. Select Auto or a smaller image, or free up memory."
+            }, token);
+            return;
+        }
         token.ThrowIfCancellationRequested();
-        active = await StartJobAsync(id, image, token);
-        await SendAsync(response, 202, new { id }, token);
+        var image = PlanImage(input, budget);
+        try { active = await StartJobAsync(id, image, token); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+                                      or System.ComponentModel.Win32Exception)
+        {
+            var reply = new JobReply("failed", Error: blockedReason ?? "Could not start the image engine. Check its files and the portable drive.");
+            StoreResult(id, reply);
+            await SendAsync(response, 500, reply, token);
+            return;
+        }
+        await SendAsync(response, 202, new { id, recipe = image.Recipe }, token);
     }
 
     private async Task ReapJobsAsync()
@@ -299,11 +374,14 @@ internal sealed partial class CreativeWorker
         if (active?.Completion.IsCompleted == true)
             await FinishAsync(cancel: false);
         var now = DateTimeOffset.UtcNow;
+        foreach (var key in closed.Where(entry => entry.Value.Expires <= now).Select(entry => entry.Key).ToArray())
+            closed.Remove(key);
         foreach (var key in completed.Where(entry => entry.Value.Expires <= now).Select(entry => entry.Key).ToArray())
-            completed.Remove(key);
-        foreach (var key in cancelled.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray())
-            cancelled.Remove(key);
+            CloseRequest(key, "expired");
     }
+
+    private void StoreResult(string id, JobReply reply) =>
+        completed.Add(id, (reply, DateTimeOffset.UtcNow.AddMinutes(RetentionMinutes)));
 
     private static bool IsLocal(IPEndPoint? endpoint) => endpoint is not null && IPAddress.IsLoopback(endpoint.Address);
 
@@ -333,7 +411,7 @@ internal sealed partial class CreativeWorker
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { response.Abort(); }
     }
 
-    private async Task<ImageRequest> ReadImageAsync(HttpListenerRequest request, CancellationToken token)
+    private async Task<ImageInput> ReadImageAsync(HttpListenerRequest request, CancellationToken token)
     {
         if (!JsonContentType().IsMatch(request.ContentType ?? "") || request.ContentLength64 is <= 0 or > 9 * MiB)
             throw new InvalidDataException("Use JSON with a prompt and optionally one PNG image up to 6 MiB.");
@@ -355,10 +433,34 @@ internal sealed partial class CreativeWorker
             (requestedModel.ValueKind != JsonValueKind.String || requestedModel.GetString() != model.Id))
             throw new InvalidDataException("Select the requested creative model in the launcher and restart the chat.");
 
-        int limit = backend == "cuda" ? 1024 : 512;
-        int side = backend == "cuda" && model.Id != "sdxl" ? 768 : limit;
+        int seed;
+        if (!json.TryGetProperty("seed", out var suppliedSeed) || suppliedSeed.ValueKind == JsonValueKind.Null)
+            seed = RandomNumberGenerator.GetInt32(1, int.MaxValue);
+        else if (suppliedSeed.ValueKind != JsonValueKind.Number || !suppliedSeed.TryGetInt32(out seed) || seed < 0)
+            throw new InvalidDataException("Use a whole-number seed from 0 to 2147483647.");
+
+        string aspect = "auto";
+        if (json.TryGetProperty("aspect", out var ratio) && ratio.ValueKind != JsonValueKind.Null)
+        {
+            if (ratio.ValueKind != JsonValueKind.String ||
+                ratio.GetString() is not ("auto" or "1:1" or "4:3" or "3:4" or "16:9" or "9:16"))
+                throw new InvalidDataException("Use auto, 1:1, 4:3, 3:4, 16:9 or 9:16 for the image format.");
+            aspect = ratio.GetString()!;
+        }
+        if (aspect != "auto" && model.Id != "sdxl")
+            throw new InvalidDataException("Choose Stable Diffusion XL to request a specific format.");
+
+        int? requestedSide = null;
+        if (json.TryGetProperty("maxSide", out var requestedSize) && requestedSize.ValueKind != JsonValueKind.Null)
+        {
+            if (model.Id != "sdxl" || requestedSize.ValueKind != JsonValueKind.Number ||
+                !requestedSize.TryGetInt32(out int pixels) || pixels is not (512 or 768 or 1024))
+                throw new InvalidDataException("Choose an SDXL long side of 512, 768 or 1024 pixels.");
+            requestedSide = pixels;
+        }
+
         if (!json.TryGetProperty("reference", out var reference) || reference.ValueKind == JsonValueKind.Null)
-            return new ImageRequest(prompt.Trim(), null, side, side);
+            return new ImageInput(prompt.Trim(), null, 0, 0, aspect, requestedSide, seed);
         if (reference.ValueKind != JsonValueKind.String || reference.GetString() is not { } url ||
             !url.StartsWith(PngUrl, StringComparison.Ordinal))
             throw new InvalidDataException("A reference must be a PNG data URL.");
@@ -372,27 +474,70 @@ internal sealed partial class CreativeWorker
             throw new InvalidDataException("The reference must fit within 1024 x 1024 pixels.");
         if (model.Id == "ideogram")
         {
+            int limit = backend == "cuda" ? 1024 : 512;
             if (Math.Min(width, height) < 256 || Math.Max(width, height) > limit || width % 32 != 0 || height % 32 != 0)
                 throw new InvalidDataException($"Ideogram references need sides divisible by 32, from 256 to {limit} pixels.");
-            return new ImageRequest(prompt.Trim(), png, width, height);
         }
 
-        double scale = Math.Min(1, (double)limit / Math.Max(width, height));
+        double? strength = null;
         if (model.Id == "sdxl")
         {
-            double strength = SdxlDefaultStrength;
-            if (json.TryGetProperty("strength", out var value) && value.ValueKind != JsonValueKind.Null &&
-                (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out strength) ||
-                 !double.IsFinite(strength) || strength is < 0.15 or > 0.85))
+            double value = SdxlDefaultStrength;
+            if (json.TryGetProperty("strength", out var field) && field.ValueKind != JsonValueKind.Null &&
+                (field.ValueKind != JsonValueKind.Number || !field.TryGetDouble(out value) ||
+                 !double.IsFinite(value) || value is < 0.15 or > 0.85))
                 throw new InvalidDataException("Set SDXL creativity from 15% to 85%.");
-            return new ImageRequest(prompt.Trim(), png,
-                Math.Max(64, 8 * (int)Math.Round(width * scale / 8)),
-                Math.Max(64, 8 * (int)Math.Round(height * scale / 8)), strength);
+            strength = value;
         }
+        return new ImageInput(prompt.Trim(), png, width, height, aspect, requestedSide, seed, strength);
+    }
 
-        return new ImageRequest(prompt.Trim(), png,
-            Math.Max(64, 16 * (int)Math.Round(width * scale / 16)),
-            Math.Max(64, 16 * (int)Math.Round(height * scale / 16)));
+    private ImageRequest PlanImage(ImageInput input, ImageMemoryBudget budget)
+    {
+        bool sdxl = model.Id == "sdxl";
+        int nativeLimit = backend == "cuda" ? 1024 : 512;
+        int memoryLimit = budget.AutoMaxSide ?? nativeLimit;
+        int limit = Math.Min(input.RequestedSide ?? nativeLimit, memoryLimit);
+        int side = backend == "cuda" && !sdxl ? 768 : limit;
+        (int width, int height) = input.Aspect switch
+        {
+            "4:3" => (side, side * 3 / 4),
+            "3:4" => (side * 3 / 4, side),
+            "16:9" => (side, side * 9 / 16),
+            "9:16" => (side * 9 / 16, side),
+            _ => (side, side)
+        };
+        if (input.Reference is not null && input.Aspect == "auto")
+        {
+            if (model.Id == "ideogram")
+            {
+                width = input.Width;
+                height = input.Height;
+            }
+            else
+            {
+                var scale = (double)limit / Math.Max(input.Width, input.Height);
+                if (input.RequestedSide is null) scale = Math.Min(1, scale);
+                int alignment = sdxl ? 8 : 16;
+                width = AlignReference(input.Width, scale, alignment);
+                height = AlignReference(input.Height, scale, alignment);
+            }
+        }
+        var (steps, cfg, sampler) = model.Id switch
+        {
+            "sdxl" => (24, 6d, "euler"),
+            "ideogram" => (12, 1d, "default"),
+            _ => (4, 1d, "euler")
+        };
+        string? memoryNote = input.RequestedSide is null && limit < nativeLimit
+            ? budget.Reason
+            : input.RequestedSide > nativeLimit ? "CPU runtime" : null;
+        var recipe = new ImageRecipe(input.Seed, width, height, steps, cfg, sampler, model.Id,
+            backend, budget.MaxVramGiB, memoryNote, input.Strength);
+        return new ImageRequest(input.Prompt, input.Reference, recipe);
+
+        static int AlignReference(int dimension, double scale, int align) =>
+            Math.Max(64, align * (int)Math.Round(dimension * scale / align, MidpointRounding.AwayFromZero));
     }
 
     private async Task<ActiveJob> StartJobAsync(string id, ImageRequest image, CancellationToken token)
@@ -411,41 +556,36 @@ internal sealed partial class CreativeWorker
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
+            var recipe = image.Recipe;
             ServerRuntime.AddArguments(start, "--prompt-file", "prompt.txt", "--disable-image-metadata",
-                "-W", image.Width.ToString(CultureInfo.InvariantCulture), "-H", image.Height.ToString(CultureInfo.InvariantCulture),
-                "-s", "-1", "-t", Math.Clamp(Environment.ProcessorCount / 2, 1, 8).ToString(CultureInfo.InvariantCulture),
+                "-W", recipe.RenderWidth.ToString(CultureInfo.InvariantCulture), "-H", recipe.RenderHeight.ToString(CultureInfo.InvariantCulture),
+                "-s", recipe.Seed.ToString(CultureInfo.InvariantCulture),
+                "--cfg-scale", recipe.Cfg.ToString(CultureInfo.InvariantCulture),
+                "--steps", recipe.Steps.ToString(CultureInfo.InvariantCulture),
+                "-t", Math.Clamp(Environment.ProcessorCount / 2, 1, 8).ToString(CultureInfo.InvariantCulture),
                 "-o", "output.png");
+            if (recipe.Sampler != "default")
+                ServerRuntime.AddArguments(start, "--sampling-method", recipe.Sampler);
+            if (recipe.MaxVramGiB is int maxVram)
+                ServerRuntime.AddArguments(start, "--offload-to-cpu", "--max-vram", maxVram.ToString(CultureInfo.InvariantCulture));
             if (model.Id == "sdxl")
             {
-                ServerRuntime.AddArguments(start, "--model", model.Diffusion.Path, "--cfg-scale", "6",
-                    "--steps", "24", "--sampling-method", "euler");
-                if (backend == "cuda")
-                    ServerRuntime.AddArguments(start, "--offload-to-cpu", "--max-vram", "6");
+                ServerRuntime.AddArguments(start, "--model", model.Diffusion.Path);
             }
             else
             {
                 if (model.Vae is not { } vae || model.Encoder is not { } encoder)
                     throw new InvalidOperationException("This image model needs a VAE and a text encoder.");
                 ServerRuntime.AddArguments(start, "--diffusion-model", model.Diffusion.Path, "--vae", vae.Path,
-                    "--llm", encoder.Path, "--cfg-scale", "1.0");
-                if (model.Id == "ideogram")
-                {
-                    ServerRuntime.AddArguments(start, "--steps", "12");
-                    if (backend == "cuda") ServerRuntime.AddArguments(start, "--offload-to-cpu");
-                }
-                else
-                {
-                    ServerRuntime.AddArguments(start, "--steps", "4", "--sampling-method", "euler");
-                    if (backend == "cuda") ServerRuntime.AddArguments(start, "--offload-to-cpu", "--max-vram", "6");
-                }
+                    "--llm", encoder.Path);
             }
 
             if (image.Reference is not null)
             {
                 await File.WriteAllBytesAsync(Path.Combine(folder, "reference.png"), image.Reference, token);
-                if (model.Id == "sdxl")
+                if (recipe.Strength is double strength)
                     ServerRuntime.AddArguments(start, "--init-img", "reference.png", "--strength",
-                        image.Strength.ToString(CultureInfo.InvariantCulture));
+                        strength.ToString(CultureInfo.InvariantCulture));
                 else
                     ServerRuntime.AddArguments(start, "-r", "reference.png");
             }
@@ -458,7 +598,7 @@ internal sealed partial class CreativeWorker
             processJob = ImageProcessJob.Create();
             process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the image engine.");
             processJob.Attach(process);
-            var job = new ActiveJob(id, image.Reference is not null, model.Name);
+            var job = new ActiveJob(id, image.Reference is not null, model.Name, recipe);
             job.Completion = RunJobAsync(job, process, processJob, folder, token);
             return job;
         }
@@ -470,13 +610,14 @@ internal sealed partial class CreativeWorker
                 try
                 {
                     process.Kill(entireProcessTree: true);
-                    if (!process.WaitForExit(5000)) processStopFailed = true;
+                    if (!process.WaitForExit(5000)) blockedReason = StopFailure(id);
                 }
                 catch (InvalidOperationException) when (process.HasExited) { }
-                catch (System.ComponentModel.Win32Exception) { processStopFailed = true; }
+                catch (System.ComponentModel.Win32Exception) { blockedReason = StopFailure(id); }
             }
             process?.Dispose();
-            if (!processStopFailed) await ClearJobFilesAsync(folder);
+            if (blockedReason is null && !await ClearJobFilesAsync(folder))
+                blockedReason = CleanupFailure(id);
             throw;
         }
     }
@@ -486,11 +627,13 @@ internal sealed partial class CreativeWorker
     {
         using (processJob)
         using (process)
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token, lifetime))
+        using (var pressure = new CancellationTokenSource())
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token, lifetime, pressure.Token))
         {
             timeout.CancelAfter(TimeSpan.FromMinutes(30));
             var stdout = ReadProgressAsync(process.StandardOutput, job, timeout.Token);
             var stderr = ReadProgressAsync(process.StandardError, job, timeout.Token);
+            var monitor = WatchMemoryPressureAsync(pressure, timeout.Token);
             JobReply result;
             try
             {
@@ -501,15 +644,21 @@ internal sealed partial class CreativeWorker
                 if (process.ExitCode == 0 && File.Exists(output) && new FileInfo(output).Length is > 32 and <= 8 * MiB)
                 {
                     var png = await File.ReadAllBytesAsync(output, timeout.Token);
-                    if (png.AsSpan().StartsWith(PngHeader))
-                        result = new JobReply("completed", Image: PngUrl + Convert.ToBase64String(png));
+                    if (png.AsSpan().StartsWith(PngHeader) &&
+                        BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)) == job.Recipe.RenderWidth &&
+                        BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)) == job.Recipe.RenderHeight)
+                        result = new JobReply("completed", Image: PngUrl + Convert.ToBase64String(png), Recipe: job.Recipe);
+                    else
+                        result = new JobReply("failed", Error: "The image engine returned an unexpected PNG format or size.");
                 }
             }
             catch (OperationCanceledException)
             {
                 result = job.Stop.IsCancellationRequested || lifetime.IsCancellationRequested
                     ? new JobReply("cancelled")
-                    : new JobReply("failed", Error: "Image generation stopped after 30 minutes.");
+                    : new JobReply("failed", Error: pressure.IsCancellationRequested
+                        ? "Image generation stopped after sustained critical system memory pressure. Close a memory-heavy app before trying again."
+                        : "Image generation stopped after 30 minutes.");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -517,32 +666,58 @@ internal sealed partial class CreativeWorker
             }
             finally
             {
-                if (!process.HasExited)
+                timeout.Cancel();
+                try
                 {
-                    processJob.Dispose();
-                    try
+                    if (!process.HasExited)
                     {
-                        if (!process.WaitForExit(5000))
+                        processJob.Dispose();
+                        try
                         {
-                            process.Kill(entireProcessTree: true);
                             if (!process.WaitForExit(5000))
-                                throw new ImageProcessStopException();
+                            {
+                                process.Kill(entireProcessTree: true);
+                                if (!process.WaitForExit(5000))
+                                    throw new ImageProcessStopException();
+                            }
+                        }
+                        catch (InvalidOperationException) when (process.HasExited) { }
+                        catch (System.ComponentModel.Win32Exception error)
+                        {
+                            throw new ImageProcessStopException(error);
                         }
                     }
-                    catch (InvalidOperationException) when (process.HasExited) { }
-                    catch (System.ComponentModel.Win32Exception error)
-                    {
-                        throw new ImageProcessStopException(error);
-                    }
                 }
-                timeout.Cancel();
-                try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2)); }
-                catch (TimeoutException) { }
+                finally
+                {
+                    await monitor;
+                    try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2)); }
+                    catch (TimeoutException) { }
+                }
             }
-            if (!await ClearJobFilesAsync(folder))
-                return new JobReply("failed", Error: $"Could not clear private image files. Review temp/creative-{job.Id}.");
             return result;
         }
+    }
+
+    private static async Task WatchMemoryPressureAsync(CancellationTokenSource pressure, CancellationToken token)
+    {
+        // Brief memory spikes while loading weights are expected. Intervene only
+        // after three consecutive critical readings and never restart a stopped job.
+        int critical = 0;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), token);
+                var memory = WindowsMemoryHeadroom.Read();
+                critical = memory is { } sample && (sample.FreeMiB < 512 || sample.CommitFreeMiB < 768)
+                    ? critical + 1 : 0;
+                if (critical < 3) continue;
+                pressure.Cancel();
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async Task FinishAsync(bool cancel)
@@ -556,8 +731,8 @@ internal sealed partial class CreativeWorker
         try { reply = await job.Completion; }
         catch (ImageProcessStopException)
         {
-            processStopFailed = true;
-            reply = new JobReply("failed", Error: "The image process did not stop. Check it before restarting chat.");
+            blockedReason = StopFailure(job.Id);
+            reply = new JobReply("failed", Error: blockedReason);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -567,11 +742,21 @@ internal sealed partial class CreativeWorker
         {
             job.Stop.Dispose();
             active = null;
+            lastBudget = null;
         }
-        if (completed.Count == 4)
-            completed.Remove(completed.MinBy(entry => entry.Value.Expires).Key);
-        completed.Add(job.Id, (reply, DateTimeOffset.UtcNow.AddMinutes(5)));
+        if (blockedReason is null && !await ClearJobFilesAsync(Path.Combine(temp, "creative-" + job.Id)))
+        {
+            blockedReason = CleanupFailure(job.Id);
+            reply = new JobReply("failed", Error: blockedReason);
+        }
+        StoreResult(job.Id, reply);
     }
+
+    private static string StopFailure(string id) =>
+        $"The image process did not stop. Check it and temp/creative-{id} before restarting chat.";
+
+    private static string CleanupFailure(string id) =>
+        $"Could not clear private image files. Review temp/creative-{id} before restarting chat.";
 
     private static async Task<bool> ClearJobFilesAsync(string folder)
     {
@@ -610,7 +795,7 @@ internal sealed partial class CreativeWorker
     [GeneratedRegex(@"\Aapplication/json(?:;\s*charset=utf-8)?\z", RegexOptions.IgnoreCase)]
     private static partial Regex JsonContentType();
 
-    [GeneratedRegex(@"\A/images/(?<id>[a-f0-9]{32})\z")]
+    [GeneratedRegex(@"\A/images/(?<id>[a-f0-9]{32})(?<ack>/ack)?\z")]
     private static partial Regex JobUrl();
 
     [GeneratedRegex(@"\x1b\[[0-9;]*[A-Za-z]")]
@@ -622,22 +807,35 @@ internal sealed partial class CreativeWorker
     [GeneratedRegex(@"^\[I\] sampling started:.*\bsteps=(\d{1,4})(?:\s|,|$)")]
     private static partial Regex SampleStart();
 
-    private sealed record ImageRequest(string Prompt, byte[]? Reference, int Width, int Height, double Strength = SdxlDefaultStrength);
+    private sealed record ImageRecipe(
+        int Seed, int Width, int Height, int Steps, double Cfg, string Sampler, string ModelId,
+        string Backend, int? MaxVramGiB, string? MemoryNote, double? Strength = null)
+    {
+        public int RenderWidth => ModelId == "sdxl" ? ((Width + 63) / 64) * 64 : Width;
+        public int RenderHeight => ModelId == "sdxl" ? ((Height + 63) / 64) * 64 : Height;
+    }
+
+    private sealed record ImageRequest(string Prompt, byte[]? Reference, ImageRecipe Recipe);
+
+    private sealed record ImageInput(string Prompt, byte[]? Reference, int Width, int Height,
+        string Aspect, int? RequestedSide, int Seed, double? Strength = null);
 
     private sealed record JobReply(
-        string State, string? Stage = null, int? Done = null, int? Total = null, string? Image = null, string? Error = null);
+        string State, string? Stage = null, int? Done = null, int? Total = null, string? Image = null,
+        string? Error = null, ImageRecipe? Recipe = null);
 
     private sealed class ImageProcessStopException(Exception? innerException = null)
         : IOException("The image process did not stop.", innerException)
     {
     }
 
-    private sealed class ActiveJob(string id, bool hasReference, string modelName)
+    private sealed class ActiveJob(string id, bool hasReference, string modelName, ImageRecipe recipe)
     {
         private readonly Lock progressLock = new();
-        private JobReply progress = new("running", "Starting " + modelName);
+        private JobReply progress = new("running", "Starting " + modelName, Recipe: recipe);
         private int stage;
         public string Id { get; } = id;
+        public ImageRecipe Recipe { get; } = recipe;
         public CancellationTokenSource Stop { get; } = new();
         public Task<JobReply> Completion { get; set; } = Task.FromResult(new JobReply("failed"));
         public JobReply Progress { get { lock (progressLock) return progress; } }
@@ -674,7 +872,7 @@ internal sealed partial class CreativeWorker
                 if (next < stage || next == 5 && stage == 5 && (total != progress.Total || done <= progress.Done))
                     return;
                 stage = next;
-                progress = new JobReply("running", ProgressStages[next], done, total);
+                progress = new JobReply("running", ProgressStages[next], done, total, Recipe: Recipe);
             }
         }
     }

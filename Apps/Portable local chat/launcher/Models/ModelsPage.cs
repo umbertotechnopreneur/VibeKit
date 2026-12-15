@@ -1,14 +1,33 @@
 using Spectre.Console;
+using Spectre.Console.Rendering;
 
 namespace PortableLocalChat;
 
 internal static class ModelsPage
 {
-    private sealed record Choice(string Label, string Value);
+    private sealed record Choice(string Label, string Value, long Bytes = 0);
     private sealed record PresetChoice(string Label, ModelPreset? Preset);
     private sealed record PageNotice(string Message, bool Error = false);
+    private sealed record ProjectorChoice(string Name, string Value, long Bytes);
+    private static readonly ProjectorChoice TextOnly = new("Text only", "", 0);
+    private static readonly Choice Download = new("Download a chat model", "download");
     private static readonly Choice Back = new("Back", "");
     private static readonly PresetChoice PresetBack = new("Back", null);
+
+    private sealed class ProjectorPicker(ProjectorChoice[] choices, string? error = null)
+    {
+        private int index;
+        internal ProjectorChoice Current => choices[index];
+        internal string? Error => error;
+        internal bool HasOptions => choices.Length > 1;
+
+        internal bool Adjust(int direction)
+        {
+            if (!HasOptions) return false;
+            index = (index + direction + choices.Length) % choices.Length;
+            return true;
+        }
+    }
 
     internal static async Task ShowAsync(LauncherContext context, CancellationToken cancellationToken)
     {
@@ -17,127 +36,160 @@ internal static class ModelsPage
         {
             TerminalUi.Begin("Models", "The selected chat model and projector apply at the next server start.");
             var settings = context.LoadSettings();
-            TerminalUi.Detail("Model", Path.GetFileName(settings.SelectedModel));
-            TerminalUi.Detail("Projector", Path.GetFileName(settings.SelectedProjector));
+            TerminalUi.Detail("Next model", Path.GetFileName(settings.SelectedModel));
+            TerminalUi.Detail("Next projector", Path.GetFileName(settings.SelectedProjector));
             if (notice is not null)
                 TerminalUi.Notice(notice.Message, notice.Error);
-            var selected = TerminalUi.Choose(
-                [new Choice("Choose an installed model", "local"), new Choice("Download a chat model", "download"), Back],
-                item => item.Label, Back);
+            Choice[] models = [];
+            try
+            {
+                models = InstalledChoices(context, settings);
+                if (models.Length == 0)
+                {
+                    notice = await DownloadModelAsync(context, cancellationToken, emptyKit: true);
+                    if (notice is null) return;
+                    continue;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                TerminalUi.Notice(error.Message, error: true);
+            }
+            var projectors = new Dictionary<Choice, ProjectorPicker>();
+            ProjectorPicker? PickerFor(Choice item)
+            {
+                if (item == Download || item == Back) return null;
+                if (!projectors.TryGetValue(item, out var picker))
+                {
+                    picker = LocalProjectors(context, settings, item.Value);
+                    projectors.Add(item, picker);
+                }
+                return picker;
+            }
+            var selected = TerminalUi.Choose(models.Append(Download).Append(Back), item => item.Label, Back,
+                item => item == Download ? "Browse downloadable chat models." : item == Back
+                    ? "Return to the overview." : DescribeProjector(PickerFor(item)!),
+                adjust: (item, direction) => PickerFor(item)?.Adjust(direction) == true,
+                selectedSidebar: (item, width, height) => PickerFor(item) is { } picker
+                    ? ModelDetails(Path.GetFileName(item.Value), item.Bytes, picker, width, height)
+                    : new Text(item == Download ? "Browse the model catalog" : "Return to the overview"));
             if (selected == Back)
                 return;
-            notice = selected.Value == "download"
-                ? await DownloadModelAsync(context, cancellationToken)
-                : SelectLocal(context, settings);
+            if (selected == Download)
+            {
+                notice = await DownloadModelAsync(context, cancellationToken);
+                continue;
+            }
+            var selectedProjector = PickerFor(selected)!;
+            if (selectedProjector.Error is { } selectionError)
+            {
+                notice = new PageNotice(selectionError, Error: true);
+                continue;
+            }
+            try
+            {
+                SaveSelection(context, selected.Value, selectedProjector.Current.Value);
+                notice = new PageNotice("The selection applies the next time the server starts.");
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                notice = new PageNotice(error.Message, Error: true);
+            }
         }
     }
 
-    private static async Task<PageNotice?> DownloadModelAsync(LauncherContext context, CancellationToken cancellationToken)
+    private static async Task<PageNotice?> DownloadModelAsync(
+        LauncherContext context, CancellationToken cancellationToken, bool emptyKit = false)
     {
-        TerminalUi.Begin("Download a chat model", "Vision models use a matching projector. Image generation models are configured separately.");
         var presets = ModelCatalog.Presets
             .Select(preset => new PresetChoice($"{preset.Category}  ·  {preset.Name}  ·  {preset.Description}", preset))
-            .Concat([new PresetChoice("Custom Hugging Face repository", null), PresetBack]);
-        var selected = TerminalUi.Choose(presets, item => item.Label, PresetBack);
-        if (selected == PresetBack)
-            return null;
-
-        var preset = selected.Preset;
-        string repository = preset?.Repository ?? AnsiConsole.Prompt(
-            new TextPrompt<string>("Hugging Face owner/name (Enter to go back)").AllowEmpty()).Trim();
-        if (repository.Length == 0)
-            return null;
-
-        try
+            .Concat([new PresetChoice("Custom Hugging Face repository", null), PresetBack])
+            .ToArray();
+        PresetChoice? selected = null;
+        PageNotice? notice = null;
+        while (true)
         {
-            var metadata = await AnsiConsole.Status().StartAsync(
-                "Reading model files from Hugging Face",
-                _ => ModelCatalog.LoadAsync(repository, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            TerminalUi.Begin("Models · Download", emptyKit
+                ? "No chat models are installed. Choose a preset or a repository."
+                : "Choose a preset or enter a Hugging Face repository.");
+            if (notice is not null)
+                TerminalUi.Notice(notice.Message, notice.Error);
+            notice = null;
+            selected = TerminalUi.Choose(presets, item => item.Label, PresetBack, initial: selected);
+            if (selected == PresetBack) return null;
 
-            var modelChoice = PickFiles(metadata, preset);
-            if (modelChoice is not { } selection)
-                return null;
+            var preset = selected.Preset;
+            string repository = preset?.Repository ?? AnsiConsole.Prompt(
+                new TextPrompt<string>(TerminalUi.PromptLabel("Hugging Face owner/name (Enter to go back)")).AllowEmpty()).Trim();
+            if (repository.Length == 0) continue;
 
-            var model = selection.Model;
-            var projector = selection.Projector;
-            TerminalUi.Begin("Confirm model download");
-            TerminalUi.Detail("Repository", metadata.Name);
-            TerminalUi.Detail("Model", $"{model.Name}  ·  {ModelCatalog.FormatSize(model.Bytes)}");
-            TerminalUi.Detail("Projector", projector is null ? "None" : $"{projector.Name}  ·  {ModelCatalog.FormatSize(projector.Bytes)}");
-            long total = model.Bytes > 0 && (projector is null || projector.Bytes > 0)
-                ? model.Bytes + (projector?.Bytes ?? 0)
-                : 0;
-            TerminalUi.Detail("Total", ModelCatalog.FormatSize(total));
-            if (!TerminalUi.Confirm("Download and verify these files with Microsoft Defender?"))
-                return null;
+            try
+            {
+                var metadata = await AnsiConsole.Status().StartAsync(
+                    TerminalUi.ProgressLabel("Reading model files from Hugging Face"),
+                    _ => ModelCatalog.LoadAsync(repository, cancellationToken));
 
-            var installation = await AnsiConsole.Status().StartAsync("Preparing model import", status =>
-                ModelDownload.InstallAsync(context.Root, metadata, model, projector,
-                    message => status.Status(Markup.Escape(message)), cancellationToken));
-            bool useModel = TerminalUi.Confirm(installation.Reused ? "Use the verified local copy at the next start?" : "Use this model at the next start?");
-            if (useModel)
-                SaveSelection(context, installation.ModelPath, installation.ProjectorPath);
-            var message = installation.Reused ? "Verified model already available." : "Model downloaded and verified.";
-            return new PageNotice(useModel ? message + " Selected for the next server start." : message);
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            return new PageNotice(error.Message, Error: true);
+                var selection = PickFiles(metadata, preset);
+                if (selection is not { } files) continue;
+                var (model, projector) = files;
+
+                var installation = await AnsiConsole.Status().StartAsync(TerminalUi.ProgressLabel("Preparing model import"), status =>
+                    ModelDownload.InstallAsync(context.Root, metadata, model, projector,
+                        message => status.Status(TerminalUi.ProgressLabel(message)), cancellationToken));
+                var message = installation.Reused ? "Verified model already available." : "Model downloaded and verified.";
+                bool useModel = TerminalUi.ConfirmInline(message + " Use it at the next server start?");
+                if (useModel)
+                    SaveSelection(context, installation.ModelPath, installation.ProjectorPath);
+                return new PageNotice(useModel ? message + " Selected for the next server start." : message);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                notice = new PageNotice(error.Message, Error: true);
+            }
         }
     }
 
-    private static PageNotice? SelectLocal(LauncherContext context, PortableSettings settings)
+    private static Choice[] InstalledChoices(LauncherContext context, PortableSettings settings)
     {
-        TerminalUi.Begin("Installed models", "Select a GGUF from the portable models folder.");
         string root = Path.Combine(context.Root, "models");
+        var models = ListModels(root).ToArray();
+        var duplicates = models.GroupBy(file => Path.GetFileName(file.Value), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return models
+            .OrderByDescending(file => SamePath(context, settings.SelectedModel, file.Value))
+            .ThenBy(file => file.Label, StringComparer.OrdinalIgnoreCase)
+            .Select(file => duplicates.Contains(Path.GetFileName(file.Value))
+                ? file with { Label = file.Label + "  ·  " + Path.GetRelativePath(root, Path.GetDirectoryName(file.Value)!) }
+                : file)
+            .ToArray();
+    }
+
+    private static ProjectorPicker LocalProjectors(LauncherContext context, PortableSettings settings, string model)
+    {
         try
         {
-            var models = ListModels(root).ToArray();
-            if (models.Length == 0)
-                return new PageNotice("No GGUF models found. Download a chat model or copy one into the models folder.");
-            var duplicates = models.GroupBy(file => Path.GetFileName(file.Value), StringComparer.OrdinalIgnoreCase)
-                .Where(group => group.Count() > 1)
-                .Select(group => group.Key)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var choices = models
-                .OrderByDescending(file => SamePath(context, settings.SelectedModel, file.Value))
-                .ThenBy(file => file.Label, StringComparer.OrdinalIgnoreCase)
-                .Select(file => duplicates.Contains(Path.GetFileName(file.Value))
-                    ? file with { Label = file.Label + "  ·  " + Path.GetRelativePath(root, Path.GetDirectoryName(file.Value)!) }
-                    : file)
-                .Append(Back);
-            var model = TerminalUi.Choose(choices, item => item.Label, Back);
-            if (model == Back)
-                return null;
-
-            var projectors = Directory.EnumerateFiles(Path.GetDirectoryName(model.Value)!, "*.gguf")
+            var projectors = Directory.EnumerateFiles(Path.GetDirectoryName(model)!, "*.gguf")
                 .Where(path => ModelCatalog.IsProjector(Path.GetFileName(path)) &&
                                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
-                .ToArray();
-            string projector = "";
-            if (projectors.Length > 0)
-            {
-                var compatible = ModelCatalog.Presets.FirstOrDefault(preset =>
-                    string.Equals(preset.Model, Path.GetFileName(model.Value), StringComparison.OrdinalIgnoreCase))?.Projector;
-                var ordered = projectors
-                    .OrderByDescending(path => SamePath(context, settings.SelectedProjector, path))
-                    .ThenByDescending(path => string.Equals(Path.GetFileName(path), compatible, StringComparison.OrdinalIgnoreCase))
-                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
-                TerminalUi.Begin("Vision projector", "Choose the matching projector from this model folder.");
-                var textOnly = new Choice("Text only", "");
-                var selected = TerminalUi.Choose(
-                    ordered.Select(path => new Choice(Path.GetFileName(path), path)).Concat([textOnly, Back]),
-                    item => item.Label, Back);
-                if (selected == Back)
-                    return null;
-                projector = selected.Value;
-            }
-            SaveSelection(context, model.Value, projector);
-            return new PageNotice("The selection applies the next time the server starts.");
+                .Select(path => new ProjectorChoice(Path.GetFileName(path), path, new FileInfo(path).Length))
+                .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var knownProjector = ModelCatalog.Presets.FirstOrDefault(preset =>
+                string.Equals(preset.Model, Path.GetFileName(model), StringComparison.OrdinalIgnoreCase))?.Projector;
+            var preferred = SamePath(context, settings.SelectedModel, model)
+                ? projectors.Find(option => SamePath(context, settings.SelectedProjector, option.Value))
+                : projectors.Find(option => string.Equals(option.Name, knownProjector, StringComparison.OrdinalIgnoreCase));
+            var choices = preferred is null
+                ? projectors.Prepend(TextOnly)
+                : projectors.Where(option => option != preferred).Prepend(TextOnly).Prepend(preferred);
+            return new ProjectorPicker(choices.ToArray());
         }
-        catch (Exception error)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new PageNotice(error.Message, Error: true);
+            return new ProjectorPicker([TextOnly], error.Message);
         }
     }
 
@@ -163,7 +215,7 @@ internal static class ModelsPage
                 if (parts.Count > 0)
                 {
                     long bytes = parts.Sum(part => new FileInfo(Path.Combine(folder.Key, part)).Length);
-                    yield return new Choice($"{name}  ·  {ModelCatalog.FormatSize(bytes)}", path);
+                    yield return new Choice($"{name}  ·  {ModelCatalog.FormatSize(bytes)}", path, bytes);
                 }
             }
         }
@@ -171,43 +223,81 @@ internal static class ModelsPage
 
     private static (ModelVariant Model, ModelAsset? Projector)? PickFiles(ModelRepository metadata, ModelPreset? preset)
     {
-        TerminalUi.Begin("Model files", metadata.Name);
+        TerminalUi.Begin("Models · Files", metadata.Name);
         var recommendedModel = metadata.Models.FirstOrDefault(variant =>
             string.Equals(variant.Name, preset?.Model, StringComparison.OrdinalIgnoreCase));
         var recommendedProjector = metadata.Projectors.FirstOrDefault(file =>
             string.Equals(file.Name, preset?.Projector, StringComparison.OrdinalIgnoreCase));
-        if (recommendedModel is not null && (string.IsNullOrEmpty(preset?.Projector) || recommendedProjector is not null))
+        var projectors = metadata.Projectors
+            .Where(file => file != recommendedProjector)
+            .Select(file => new ProjectorChoice(file.Name, file.Name, file.Bytes))
+            .Prepend(TextOnly);
+        if (recommendedProjector is not null)
+            projectors = projectors.Prepend(
+                new ProjectorChoice(recommendedProjector.Name, recommendedProjector.Name, recommendedProjector.Bytes));
+        var picker = new ProjectorPicker(projectors.ToArray());
+
+        var variants = metadata.Models
+            .OrderByDescending(variant => variant == recommendedModel)
+            .ThenByDescending(variant => variant.Name.Contains("Q4_K_M", StringComparison.OrdinalIgnoreCase))
+            .Select(variant => new Choice(
+                $"{(variant == recommendedModel ? "★ " : "")}{ModelCatalog.FormatSize(variant.Bytes)}  ·  {variant.Name}",
+                variant.Name, variant.Bytes))
+            .Append(Back)
+            .ToArray();
+
+        Choice? model = null;
+        while (true)
         {
-            var usePreset = new Choice("Use the recommended files", "recommended");
-            var chooseFiles = new Choice("Choose the quantization and projector", "custom");
-            var answer = TerminalUi.Choose([usePreset, chooseFiles, Back], item => item.Label, Back);
-            if (answer == Back)
-                return null;
-            if (answer == usePreset)
-                return (recommendedModel, recommendedProjector);
+            model = TerminalUi.Choose(variants, item => item.Label, Back,
+                description: item => item == Back ? "Return to the catalog." : DescribeProjector(picker),
+                initial: model,
+                adjust: (item, direction) => item != Back && picker.Adjust(direction),
+                selectedSidebar: (item, width, height) => item == Back
+                    ? new Text("Return to the catalog")
+                    : ModelDetails(item.Value, item.Bytes, picker, width, height),
+                keepBody: true);
+            if (model == Back) return null;
+            var total = CombinedSize(model.Bytes, picker.Current);
+            if (!TerminalUi.ConfirmInline($"Download {ModelCatalog.FormatSize(total)} and verify with Microsoft Defender?"))
+                continue;
+
+            var selectedModel = metadata.Models.Single(variant => variant.Name == model.Value);
+            var selectedProjector = metadata.Projectors.FirstOrDefault(file => file.Name == picker.Current.Value);
+            return (selectedModel, selectedProjector);
         }
-
-        var model = TerminalUi.Choose(metadata.Models
-                .OrderByDescending(variant => variant == recommendedModel)
-                .ThenByDescending(variant => variant.Name.Contains("Q4_K_M", StringComparison.OrdinalIgnoreCase))
-                .Select(variant => new Choice($"{variant.Name}  ·  {ModelCatalog.FormatSize(variant.Bytes)}", variant.Name))
-                .Append(Back),
-            item => item.Label, Back);
-        if (model == Back)
-            return null;
-        var selectedModel = metadata.Models.Single(variant => variant.Name == model.Value);
-
-        if (metadata.Projectors.Count == 0)
-            return (selectedModel, null);
-        TerminalUi.Begin("Vision projector", "Choose the matching file from the same repository.");
-        var textOnly = new Choice("Text only", "");
-        var projector = TerminalUi.Choose(metadata.Projectors
-                .OrderByDescending(file => file == recommendedProjector)
-                .Select(file => new Choice($"{file.Name}  ·  {ModelCatalog.FormatSize(file.Bytes)}", file.Name))
-                .Concat([textOnly, Back]),
-            item => item.Label, Back);
-        return projector == Back ? null : (selectedModel, metadata.Projectors.FirstOrDefault(file => file.Name == projector.Value));
     }
+
+    private static IRenderable ModelDetails(string model, long bytes, ProjectorPicker picker, int width, int height)
+    {
+        if (picker.Error is not null)
+            return new Text(TerminalUi.Clip(picker.Error, width), Style.Parse(TerminalUi.Error));
+        var projector = picker.Current;
+        var lines = new List<IRenderable>
+        {
+            DetailLine($"{ModelCatalog.FormatSize(bytes)}  ·  {model}", width),
+            DetailLine($"Projector  {ProjectorDescription(projector)}", width),
+            DetailLine($"Total  {ModelCatalog.FormatSize(CombinedSize(bytes, projector))}", width)
+        };
+        if (picker.HasOptions)
+            lines.Add(DetailLine("← → Change projector", width));
+        return new Rows(lines.Take(Math.Max(1, height)));
+    }
+
+    private static IRenderable DetailLine(string text, int width) =>
+        new Text(TerminalUi.Clip(text, width), Style.Parse(TerminalUi.Primary));
+
+    private static string DescribeProjector(ProjectorPicker picker) =>
+        picker.Error ?? (picker.HasOptions ? "← → Projector  " : "Projector  ") +
+        ProjectorDescription(picker.Current);
+
+    private static string ProjectorDescription(ProjectorChoice projector) =>
+        projector == TextOnly ? projector.Name : $"{ModelCatalog.FormatSize(projector.Bytes)}  ·  {projector.Name}";
+
+    private static long CombinedSize(long modelBytes, ProjectorChoice projector) =>
+        modelBytes > 0 && (projector == TextOnly || projector.Bytes > 0)
+            ? modelBytes + projector.Bytes
+            : 0;
 
     private static bool SamePath(LauncherContext context, string configured, string candidate) =>
         !string.IsNullOrEmpty(configured) &&

@@ -21,6 +21,7 @@ internal sealed record ServerStatus(
 
 internal sealed class ServerRuntime(LauncherContext context)
 {
+    private const int AdaptiveChatIdleSeconds = 45;
     private static readonly HttpClient HealthClient = new(new SocketsHttpHandler
     {
         UseProxy = false,
@@ -96,6 +97,17 @@ internal sealed class ServerRuntime(LauncherContext context)
 
     public Task StartAsync(CancellationToken cancellationToken = default) =>
         RunExclusive(() => StartCore(PrepareStart(), cancellationToken), cancellationToken);
+
+    public Task EnsureStartedAsync(CancellationToken cancellationToken) =>
+        RunExclusive(() =>
+        {
+            var owned = FindOwnedServers();
+            var session = ReadSession();
+            if (owned.Count == 0)
+                StartCore(PrepareStart(), cancellationToken);
+            else if (session is null || !owned.Exists(process => MatchesSession(process, session)))
+                throw new InvalidOperationException("A server from this kit is already running without a matching session. Use the launcher to inspect it.");
+        }, cancellationToken);
 
     public Task StopAsync(CancellationToken cancellationToken = default) =>
         RunExclusive(() => StopCore(cancellationToken), cancellationToken);
@@ -203,11 +215,23 @@ internal sealed class ServerRuntime(LauncherContext context)
             "--flash-attn", "auto", "--cache-type-k", settings.CacheType, "--cache-type-v", settings.CacheType,
             "--jinja", "--log-file", logPath);
         if (profile.Backend == "cpu") AddArguments(info, "--device", "none");
+        if (settings.AdaptiveModelMemory)
+            AddAdaptiveMemoryArguments(info, profile, cancellationToken);
         if (profile.Projector is not null) AddArguments(info, "--mmproj", profile.Projector);
         if (profile.DocumentFolder is not null)
             AddArguments(info, "--mcp-servers-config", companions.WriteDocumentConfig(profile.DocumentFolder));
         var webUi = Path.Combine(root, "artifacts", "web-ui");
-        if (File.Exists(Path.Combine(webUi, "index.html"))) AddArguments(info, "--path", webUi);
+        if (File.Exists(Path.Combine(webUi, "index.html")))
+        {
+            var backendConfiguration = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["portableChatBackend.runtime"] = profile.Backend.ToUpperInvariant(),
+                ["portableChatBackend.gpuLayers"] = profile.Backend == "cpu" ? "0" : settings.GpuLayers,
+                ["portableChatBackend.cacheType"] = settings.CacheType,
+                ["portableChatBackend.modelMemory"] = settings.AdaptiveModelMemory ? "Adaptive" : "Keep chat loaded"
+            });
+            AddArguments(info, "--path", webUi, "--ui-config", backendConfiguration);
+        }
         SetProcessEnvironment(info);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -216,7 +240,7 @@ internal sealed class ServerRuntime(LauncherContext context)
         try
         {
             var session = new ServerSession(server.Id, server.StartTime.ToUniversalTime(), context.ToKitPath(profile.Model),
-                settings.Port, settings.ModelAlias);
+                settings.Port, settings.ModelAlias, settings.AdaptiveModelMemory ? AdaptiveChatIdleSeconds : 0);
             WriteSession(session);
             recorded = true;
         }
@@ -233,6 +257,35 @@ internal sealed class ServerRuntime(LauncherContext context)
             throw new InvalidOperationException($"The server exited with code {server.ExitCode}. Check {logPrefix}.log in Diagnostics.");
         if (settings.CreativeEnabled)
             LastWarning = companions.TryStartCreative(settings, profile.Backend, server, cancellationToken);
+    }
+
+    private static void AddAdaptiveMemoryArguments(
+        ProcessStartInfo start, StartProfile profile, CancellationToken cancellationToken)
+    {
+        var totalRam = WindowsMemoryHeadroom.Read()?.TotalMiB;
+        int promptCacheMiB = totalRam switch
+        {
+            >= 49_152 => 2048,
+            >= 24_576 => 1024,
+            >= 12_288 => 512,
+            _ => 256
+        };
+        // llama.cpp unloads its model, active KV and vision projector on idle
+        // and reloads them on demand. Its separate host prompt cache has its own cap.
+        AddArguments(start, "--sleep-idle-seconds", AdaptiveChatIdleSeconds.ToString(CultureInfo.InvariantCulture), "--cache-ram",
+            promptCacheMiB.ToString(CultureInfo.InvariantCulture));
+        if (profile.Backend != "cuda" || !profile.Settings.CreativeEnabled ||
+            profile.Settings.GpuLayers != "auto") return;
+
+        var gpu = ImageMemoryBudget.ReadGpuAsync(cancellationToken).GetAwaiter().GetResult();
+        int margin = gpu?.FreeMiB switch
+        {
+            >= 12_288 => 4096,
+            >= 8192 => 3072,
+            >= 5120 => 2048,
+            _ => 1024
+        };
+        AddArguments(start, "--fit-target", margin.ToString(CultureInfo.InvariantCulture));
     }
 
     private static void EnsurePortAvailable(int port)
@@ -388,5 +441,6 @@ internal sealed class ServerRuntime(LauncherContext context)
         [property: JsonPropertyName("started_utc")] DateTime StartedUtc,
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("port")] int Port,
-        [property: JsonPropertyName("model_alias")] string ModelAlias);
+        [property: JsonPropertyName("model_alias")] string ModelAlias,
+        [property: JsonPropertyName("chat_idle_seconds")] int ChatIdleSeconds = 0);
 }

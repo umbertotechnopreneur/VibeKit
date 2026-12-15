@@ -140,7 +140,8 @@ internal static class Program
     {
         Console.WriteLine("Portable Local Chat");
         Console.WriteLine("Usage: PortableLocalChat.exe [--root <folder>] [command]");
-        Console.WriteLine("Commands: start, stop, restart, status, chat, api, folder");
+        Console.WriteLine("Commands: open, start, stop, restart, status, chat, api, folder");
+        Console.WriteLine("open starts the server if needed and opens the browser when ready");
         Console.WriteLine("Interactive: menu, models, images, setup, settings, diagnostics, storage");
         Console.WriteLine("Storage size report: size");
         Console.WriteLine("Delete weights: nuke models [chat|creative|all] [--yes]");

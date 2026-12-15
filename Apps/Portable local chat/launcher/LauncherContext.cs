@@ -82,6 +82,7 @@ internal sealed class PortableSettings
     public int ContextSize { get; set; } = 16384;
     public string GpuLayers { get; set; } = "auto";
     public string CacheType { get; set; } = "f16";
+    public bool AdaptiveModelMemory { get; set; } = true;
     public string RuntimeBackend { get; set; } = "cpu";
     public string SelectedModel { get; set; } = "";
     public string SelectedProjector { get; set; } = "";

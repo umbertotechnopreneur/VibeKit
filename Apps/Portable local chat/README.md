@@ -17,20 +17,52 @@ Third-party software and models retain their original licenses. -->
 2. Choose **Start server**, then **Open chat in browser**. Choose **Models** first when no GGUF is selected.
 3. Choose **Stop server** before unplugging the drive. Exit closes the terminal launcher and leaves the server running.
 
+From the kit folder, run `artifacts/launcher/PortableLocalChat.exe open` to start the server when needed and open the portal in your default browser as soon as it is ready.
+
 The chat runs on loopback and browser history stays with the current browser profile. Image editing in chat requires the custom interface in `artifacts/web-ui`. The engine uses its embedded chat if the custom interface is absent.
 
-Conversation exports use versioned JSONL, either on its own or inside a ZIP. The importer also accepts JSONL and ZIP exports from earlier versions of this kit. Imports validate message and attachment data, check the conversation tree and keep existing messages when IDs overlap.
+Conversation history uses IndexedDB in the browser profile. New photos and generated PNGs are stored as shared blobs, keyed by a digest of their bytes. A fork can reuse an image without copying its contents. Old inline images stay readable. JSONL v2 exports store repeated images once per conversation. ZIP exports share binary files across the included conversations. Imports also accept this kit's earlier JSONL and ZIP files. Pending work belongs to the originating browser and is excluded from exports.
 
 SmolLM2 135M is a very small English model. Treat it as an experiment for basic chat and simple instructions; Italian, reliable decisions, tools and complex reasoning are not established. Its GGUF file size is not total memory use.
 
 ## Generate or transform a photo with Image Gen
 
-1. In the launcher, open **Setup → Creative models → Stable Diffusion XL**. Select **Download missing files** if needed and confirm the download. The launcher downloads the [official SDXL 1.0 checkpoint](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) (6.94 GB), verifies its SHA-256 and scans it with Microsoft Defender before adding it to the kit.
+1. In the launcher, open **Creative models** and use the left or right arrow to select **Stable Diffusion XL**. Select **Download missing files** if needed and confirm the download. The launcher downloads the [official SDXL 1.0 checkpoint](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) (6.94 GB), verifies its SHA-256 and scans it with Microsoft Defender before adding it to the kit.
 2. Choose **Use this model on next start** and start or restart the chat server so it loads the selected image model when needed.
 3. Ask in the chat for a photo, for example “Create a photo of Venice at sunset with soft reflections on the water”. To transform a photo, attach a PNG, JPEG or WebP and describe the result you want. You can also ask to change the most recent image in the conversation. The **Image Gen** button selects the image workflow explicitly and shows **Creativity** when you attach a photo. A lower value keeps more of the source. A higher value gives SDXL more freedom to change it.
-4. Open the result in chat to view it at full size or choose **Download PNG**. The prompt, attachment and generated PNG stay in the local browser history. After setup, generation works offline.
+4. **Format** accepts Auto, 1:1, 4:3, 3:4, 16:9 or 9:16. Auto follows a ratio in the request, otherwise keeping the photo's proportions or creating a square. Selecting another shape crops the reference from the center. **Size** sets the long side to 512, 768 or 1024 pixels. CPU output is capped at 512 pixels. For a photo, try **Light retouch** (30%), **Restyle** (55%) or **Reimagine** (78%). Strong changes can add or remove objects.
+5. Open a result to view it at full size or choose **Download PNG**. **Use as reference** attaches that result to the next request. **Reuse settings** restores the seed, dimensions and intensity, retrieves the original reference on this branch if needed and fills an empty draft with the final prompt. Leave the seed blank for a new random seed. Reproducibility depends on the model, input pixels, runtime and hardware.
 
-The image orchestrator sends the active request and attachment IDs to the local chat model with a dedicated system prompt. That model identifies the intent, prepares the SDXL description and can ask for a missing subject or reference. The orchestrator checks the model's decision before calling the image service. An earlier image is considered when the user asks to work with it or is answering a clarification. The image service receives the prepared prompt and, for a transformation, the selected image.
+The first local AI call uses a constrained intent schema. Only exact editing requests need a separate step list. A second call composes a short English scene description for SDXL. With a vision projector it also examines the reference and reviews the output against the request. An inconclusive review leaves the PNG available with a note. Review is advisory and can miss defects. The configured chat system prompt stays in the conversation. Image planning, scene preparation and review each have their own system instructions.
+
+A standalone request to convert the current picture to grayscale can run directly in the browser. It keeps the original dimensions and alpha channel. Generative restyling still depends on what the SDXL checkpoint can produce from the reference.
+
+After a render has been submitted, reopening the chat in the same browser profile can retrieve it from the same running image worker. **Stop** also works from another tab on the same chat. If the worker cannot confirm Stop, reopening the chat retries the cancellation using the saved receipt. An interrupted connection never submits a replacement automatically. The worker keeps up to four unacknowledged results in memory for 15 minutes each, with a 30-minute rendering timeout. Stopping the server discards that temporary cache. Preprocessing and private document-editing steps cannot be resumed.
+
+SDXL renders on a 64-pixel grid. When the requested dimensions fall between grid sizes, the browser resamples the output to the requested dimensions before review and saving. The image settings show both sizes when they differ.
+
+### Model memory
+
+**Settings → Model memory → Adaptive** is the default. After 45 seconds without inference work, llama.cpp releases the chat model, its vision projector and active KV cache. The next request reloads them and can take longer. The launcher caps the separate host-side prompt cache at 256 MiB to 2 GiB according to system RAM. With CUDA, a creative model enabled and **GPU layers** set to **auto**, llama.cpp fits the chat model around a 1–4 GiB GPU margin based on the memory available at startup. **Keep chat loaded** disables these adaptive startup settings. Changes apply on restart.
+
+Before each render, the local worker checks available GPU memory, physical RAM and Windows commit headroom. SDXL with **Size → Auto** chooses the largest usable size among 1024, 768 and 512 px. An explicit CUDA size waits for an idle chat model to release memory when that can help. If there is still insufficient capacity, the worker reports the limit and leaves the requested size unchanged. CPU renders are capped at 512 px. Missing CUDA telemetry limits Auto to 512 px with a 3 GiB weight budget.
+
+The worker allocates 2–6 GiB for CUDA weights when telemetry is available, with a nominal reserve of 1–1.5 GiB for other allocations. The remaining weights can be offloaded to system RAM. CUDA work buffers have separate allocations. One image process runs at a time, and its memory is released when it exits. If system RAM or commit remains critically low across three consecutive samples, the worker stops the image and reports the pressure.
+
+Chat tabs using Web Locks coordinate Qwen inference and image rendering. The browser also checks for a render that survived a refresh before starting another inference. The API on the llama.cpp port remains accessible directly to external clients. Those clients have their own request scheduling.
+
+```mermaid
+flowchart LR
+    A[Chat or vision inference in the browser] --> B[Browser coordinates access across tabs]
+    I[Image request] --> B
+    B -->|Text and analysis| Q[llama.cpp]
+    Q -->|45 seconds idle in Adaptive| S[Release chat model and active cache]
+    B -->|Render| W[Image worker reads RAM and VRAM]
+    W -->|Capacity available| G[Choose size and weight budget]
+    W -->|Insufficient capacity| E[Show reason]
+    G --> R[SDXL runs in its own process]
+    R -->|PNG or stop| F[Release render memory]
+```
 
 ## Edit an image in chat
 
@@ -47,6 +79,7 @@ flowchart TB
     subgraph Browser["Browser · owns the chat branch, attachments and output"]
         Chat["Chat store · active branch, files and replies"]
         Host["Image orchestrator · collects context, validates plans and dispatches tools"]
+        Archive["IndexedDB · messages, shared images, recipes and pending jobs"]
         Paint["Document tools · select edits and compose one working copy"]
     end
     subgraph Workers["Browser workers · transient local image tiles"]
@@ -59,7 +92,11 @@ flowchart TB
     end
     Chat -->|Prompt, attachments and optional Image Gen selection| Host
     Host -->|Dedicated system prompt, branch text and attachment IDs| Model
-    Model -->|Proposed intent, SDXL prompt and reference ID| Host
+    Model -->|Intent and reference ID| Host
+    Host -->|Request and optional photo preview| Model
+    Model -->|Scene description or review| Host
+    Host -->|Receipt before rendering, then PNG and recipe| Archive
+    Archive -->|Branch references and resumable IDs| Host
     Host -->|Inspection or precise edit plan and source| Paint
     Paint -->|Document previews, OCR or comparison images| Model
     Model -->|Tool selection or review| Paint
@@ -70,8 +107,8 @@ flowchart TB
     Paint -->|Visual edit prompt and reference crop| Creative
     Creative -->|Redrawn region| Paint
     Paint -->|Document answer or finished PNG| Host
-    Host -->|SDXL prompt and optional reference with strength| Creative
-    Creative -->|Progress or finished PNG| Host
+    Host -->|Render parameters, poll, cancellation or acknowledgement| Creative
+    Creative -->|Progress or finished PNG and actual settings| Host
     Host -->|Question, answer or final PNG| Chat
 ```
 
@@ -85,16 +122,26 @@ flowchart TD
     D -->|Other conversation| C
     D -->|Missing details| E[Ask a question in chat]
     E -->|User reply| A
-    D -->|Create a new image| F[Validate and call generate_image with the SDXL prompt]
-    D -->|Transform a photo| G[Validate the reference and call transform_image with prompt and strength]
+    D -->|Invalid response| X[Show a planning error]
+    D -->|generate_image| F[Prepare an English SDXL scene]
+    D -->|transform_image| G[Resolve the source and inspect it if vision is available]
+    G --> F
     D -->|Inspect or edit precisely| H[Select and validate document tools]
     H -->|Read or zoom| I[Return observations]
     I --> H
     H -->|Ambiguous target| E
     H -->|Inspection| J[Return an answer]
     H -->|Edits ready| K[Apply changes to one copy and review]
-    F --> L[Return the PNG to the chat branch]
-    G --> L
+    F --> U[Wait for shared model resources]
+    U --> M[Save the job ID and target message in IndexedDB]
+    M --> N[Submit once to the local worker]
+    N --> O[Poll by ID]
+    P[Reload with a saved receipt] --> O
+    O -->|Stop| Q[Cancel the process and show its outcome]
+    O -->|PNG and settings| R[Decode the PNG and request visual review]
+    R --> S[Commit image, recipe and reply together]
+    S --> T[Acknowledge the result to the worker]
+    T --> L[Display on the original chat branch]
     K --> L
 ```
 
@@ -138,15 +185,16 @@ Expand the activity strip on a chat completion to see timing and available engin
 
 ## Set up another Windows x64 PC
 
-Open **Setup** and choose **Export a clean kit**. Select a new directory on a writable NTFS or exFAT volume. The export contains the launcher, app-local Visual C++ libraries, licenses and the compiled chat interface, with empty model and settings selections. For an offline move, stop the server and copy the complete working installation.
+Open **Setup** and choose **Export portable kit**. Enter a new directory on a writable NTFS or exFAT volume in the destination field. The export contains the launcher, app-local Visual C++ libraries, licenses and the compiled chat interface, with empty model and settings selections. For an offline move, stop the server and copy the complete working installation.
 
 | Page | Use |
 |---|---|
-| Setup | Install a CPU or CUDA runtime, OCR or LaMa. Choose a local creative model or download the required files. |
-| Models | Choose a local GGUF or download a model from Hugging Face. For images, choose its matching projector. |
-| Settings | Select CPU or CUDA, context size, port and the optional document folder. |
-| Storage | Browse logical folder sizes and preview model deletion. |
-| Diagnostics | Inspect memory, storage, NVIDIA VRAM and the latest server log. |
+| Setup | See which runtimes and document tools are installed, install missing components, or export a portable kit. |
+| Models | Choose the chat GGUF and its matching vision projector together. Use the catalog to prepare a download from Hugging Face. |
+| Creative models | Choose a model, check its files, and open or copy component paths from the same screen. |
+| Settings | Change the backend, KV cache and model memory with the left and right arrows. Save to apply the choices on the next start. |
+| Storage | Browse logical folder sizes and expand model cleanup in place. Deletion requires explicit confirmation. |
+| Status and connection | View CPU, RAM, disk and GPU, copy API details and scroll the recent server log. |
 
 Downloads require internet access and Microsoft Defender. Confirm each download in the launcher. The transfer shows bytes and percentage in place. Retry the same selection to resume its partial download. Transfers allow up to three minutes for response headers and five minutes without data, with no fixed duration for an active transfer. The launcher checks SHA-256 and scans files before using them.
 
@@ -154,7 +202,7 @@ To rebuild the web UI from source on a development PC with the local Node.js dep
 
 ### Ideogram 4.6 Dev
 
-Open **Setup → Creative models → Ideogram 4.6 Dev** to see the files for the selected CPU or CUDA backend. Use the download action or place the files below manually. The official repository requires Hugging Face sign-in and acceptance of the model terms. Review the [model terms](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev) for the quantized weights.
+Open **Creative models** and use the left or right arrow to select **Ideogram 4.6 Dev**. The screen shows the files for the selected CPU or CUDA backend. Use the download action or place the files below manually. The official repository requires Hugging Face sign-in and acceptance of the model terms. Review the [model terms](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev) for the quantized weights.
 
 | Component | Location inside the kit |
 |---|---|

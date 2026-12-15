@@ -26,6 +26,7 @@ import {
 	ToolCallType,
 	ToolSource
 } from '$lib/enums';
+import { localAttachmentToolDefinitions } from '$lib/services/local-attachment-tools';
 import { ToolsService } from '$lib/services/tools.service';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
@@ -112,7 +113,7 @@ class ToolsStore {
 	}
 
 	get browserTools(): OpenAIToolDefinition[] {
-		const tools: OpenAIToolDefinition[] = [buildGetDatetimeToolDefinition()];
+		const tools: OpenAIToolDefinition[] = [buildGetDatetimeToolDefinition(), ...localAttachmentToolDefinitions];
 
 		if (settingsStore.config.jsSandboxEnabled) {
 			tools.push(buildSandboxToolDefinition(!!settingsStore.config.symbolicMathEnabled));

@@ -17,7 +17,7 @@ import {
 	ReasoningEffort,
 	StreamConnectionState
 } from '$lib/enums';
-import { orchestrateImageTurn } from '$lib/graphics/image-orchestrator';
+import { orchestrateImageTurn, recoverImageTurn, stopImageTurn } from '$lib/graphics/image-orchestrator';
 import { track, type Phase } from '$lib/graphics/progress';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
@@ -42,9 +42,8 @@ import type {
 	DatabaseMessageExtra,
 	ErrorDialogState
 } from '$lib/types';
-import type { ImageGenerationOptions } from '$lib/types/chat';
+import type { ImageGenerationOptions, ImageJobRecord } from '$lib/types/chat';
 import {
-	filterByLeafNodeId,
 	findMessageById,
 	formatCwdMessage,
 	getConversationModel,
@@ -322,7 +321,48 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	 * remote-running snapshot) live in ChatStreamManager.
 	 */
 	async discoverActiveStream(convId: string): Promise<void> {
+		if (this.chatStreamingStates.has(convId)) return;
+		const job = (await DatabaseService.getImageJobs()).find(item => item.convId === convId);
+		if (job) return this.reconnectImage(job);
 		return this.streams.discoverActiveStream(convId);
+	}
+
+	private trackImage(convId: string, messageId: string, signal: AbortSignal) {
+		return track(signal, (label, detail, done, total) => {
+			const stream = this.chatStreamingStates.get(convId);
+			if (stream?.messageId === messageId)
+				this.chatStreamingStates.set(convId, { ...stream, imageProgress: { label, detail, done, total } });
+		});
+	}
+
+	private async reconnectImage(job: ImageJobRecord): Promise<void> {
+		const { convId, messageId } = job;
+		if (this.chatStreamingStates.has(convId) || this.activity.isLocal(convId)) return;
+		const controller = this.getOrCreateAbortController(convId);
+		this.setChatLoading(convId, true);
+		this.setChatStreaming(convId, '', messageId, job.model);
+		const untrack = this.trackImage(convId, messageId, controller.signal);
+		try {
+			const { reply } = await recoverImageTurn(job,
+				modelsStore.props.getModelModalities(job.model)?.vision !== false, controller.signal);
+			if (conversationsStore.activeConversation?.id === convId) {
+				if (reply) conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(messageId), reply);
+				else await conversationsStore.refreshActiveMessages(convId);
+			}
+		} catch (error) {
+			if (!controller.signal.aborted && conversationsStore.activeConversation?.id === convId)
+				this.showErrorDialog({ type: ErrorDialogType.SERVER,
+					message: error instanceof Error ? error.message : 'Could not recover the image. Reload this chat to retry.' });
+		} finally {
+			untrack();
+			if (this.abortControllers.get(convId) === controller) {
+				this.abortControllers.delete(convId);
+				this.setChatLoading(convId, false);
+				this.clearChatStreaming(convId, messageId);
+				this.processing.setState(convId, null);
+				await this.sendPendingMessage(convId, messageId);
+			}
+		}
 	}
 
 	dismissErrorDialog(): void {
@@ -711,7 +751,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (isNewConversation && content)
 				await conversationsStore.applyTitleFromContent(convId, content);
 
-			const messages = await conversationsStore.getConversationMessages(convId);
+			const messages = await DatabaseService.getMessagePath(convId, userMessage.id);
 			controller.signal.throwIfAborted();
 			if (!findMessageById(messages, userMessage.id)) throw new Error('The message is no longer in this conversation.');
 			const assistantMessage = await this.createAssistantMessage(convId, userMessage.id);
@@ -719,7 +759,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			conversationsStore.addMessageToActive(assistantMessage);
 			controller.signal.throwIfAborted();
 			await this.streamChatCompletion(
-				[...filterByLeafNodeId(messages, userMessage.id, false)],
+				messages,
 				assistantMessage,
 				undefined,
 				undefined,
@@ -799,6 +839,35 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	}
 
 	async stopGenerationForChat(convId: string): Promise<void> {
+		const imageStream = this.chatStreamingStates.get(convId);
+		if (imageStream?.imageProgress) {
+			const controller = this.abortControllers.get(convId);
+			// Mark the receipt and send DELETE without waiting for another tab's
+			// render lock. Abort this tab's wait even if it is still planning.
+			const stop = stopImageTurn(convId, imageStream.messageId);
+			controller?.abort();
+			this.clearPendingMessage(convId);
+			try {
+				const outcome = await stop;
+				if (outcome?.reply && conversationsStore.activeConversation?.id === convId) {
+					conversationsStore.updateMessageAtIndex(
+						conversationsStore.findMessageIndex(imageStream.messageId), outcome.reply
+					);
+				}
+			} catch (error) {
+				if (conversationsStore.activeConversation?.id === convId)
+					this.showErrorDialog({ type: ErrorDialogType.SERVER,
+						message: error instanceof Error ? error.message : 'Could not stop the image.' });
+			} finally {
+				if (this.abortControllers.get(convId) === controller) {
+					this.abortControllers.delete(convId);
+					this.setChatLoading(convId, false);
+					this.clearChatStreaming(convId, imageStream.messageId);
+					this.processing.setState(convId, null);
+				}
+			}
+			return;
+		}
 		await this.savePartialResponseIfNeeded(convId);
 		// tell the server to stop the generation, not just drop the HTTP socket. without this the
 		// detached drain keeps producing tokens until eos or max_tokens. use the frozen identity
@@ -912,22 +981,26 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 		if (conversationsStore.activeConversation?.id === convId) this.processing.setActiveConversation(convId);
 		// All sends and retries use the same image orchestrator. Ordinary chat falls through.
-		const untrackProgress = track(signal, (label, detail, done, total) => {
-			const stream = this.chatStreamingStates.get(convId);
-			if (stream?.messageId === currentMessageId)
-				this.chatStreamingStates.set(convId, { ...stream, imageProgress: { label, detail, done, total } });
-		});
-		const imageReply = await orchestrateImageTurn(
-			allMessages, effectiveModel ?? modelsStore.activeModelId ?? 'local-model', signal
-		).finally(untrackProgress);
-		if (imageReply) {
+		const untrackProgress = this.trackImage(convId, currentMessageId, signal);
+		const imageModel = effectiveModel ?? modelsStore.activeModelId ?? 'local-model';
+		const outcome = await orchestrateImageTurn(allMessages, {
+			model: imageModel, convId, messageId: currentMessageId,
+			vision: modelsStore.props.getModelModalities(imageModel)?.vision !== false
+		}, signal).catch(error => {
+			cleanupStreamingState();
+			throw error;
+		}).finally(untrackProgress);
+		if (outcome) {
+			const imageReply = outcome.reply;
 			try {
-				await DatabaseService.updateMessage(currentMessageId, imageReply);
-				conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(currentMessageId), imageReply);
+				if (conversationsStore.activeConversation?.id === convId) {
+					if (imageReply) conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(currentMessageId), imageReply);
+					else await conversationsStore.refreshActiveMessages(convId);
+				}
 			} finally {
 				cleanupStreamingState();
 			}
-			if (signal.aborted) {
+			if (signal.aborted || !imageReply) {
 				await this.sendPendingMessage(convId, currentMessageId);
 				return;
 			}
@@ -1289,6 +1362,13 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	}
 
 	async syncRemoteRunningStreams(): Promise<void> {
+		// A background render may belong to a different chat from the landing page.
+		// Reconnect to all receipts without changing the active conversation or cursor.
+		void DatabaseService.getImageJobs().then(jobs => {
+			for (const job of jobs) void this.reconnectImage(job);
+		}).catch(() => {
+			this.showErrorDialog({ type: ErrorDialogType.SERVER, message: 'Cannot read pending images from local storage.' });
+		});
 		return this.streams.syncRemoteRunningStreams();
 	}
 
@@ -1454,10 +1534,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		const signal = this.preEncodeAbortController.signal;
 
 		try {
-			const allIdle = await ChatService.areAllSlotsIdle(model, signal);
-
-			if (!allIdle || signal.aborted) return;
-
 			const messagesWithAssistant: DatabaseMessage[] = [
 				...allMessages,
 				{ ...assistantMessage, content: assistantContent }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ContextGaugePopup from './ChatFormContextGauge/ContextGaugePopup.svelte';
+	import ImageOptions from './ImageOptions.svelte';
 	import {
 		ChatAttachmentsList,
 		ChatFormActions,
@@ -44,6 +45,7 @@
 		MCPResourceInfo,
 		PromptMessage
 	} from '$lib/types';
+	import type { ImageAspect, ImageGenerationOptions } from '$lib/types/chat';
 	import {
 		buildMentionInsertion,
 		containsCodeSpan,
@@ -73,9 +75,14 @@
 		// UI State
 		class?: string;
 		disabled?: boolean;
+		hasImageReference?: boolean;
 		imageGeneration?: boolean;
 		allowImageOnly?: boolean;
+		imageAspect?: ImageAspect;
+		imageMaxSide?: 'auto' | NonNullable<ImageGenerationOptions['maxSide']>;
+		imageSeed?: string;
 		imageStrengthPercent?: number;
+		invalidImageSeed?: boolean;
 		isLoading?: boolean;
 		placeholder?: string;
 		showAddButton?: boolean;
@@ -97,9 +104,14 @@
 		attachments = [],
 		class: className = '',
 		disabled = false,
+		hasImageReference = false,
 		imageGeneration = false,
 		allowImageOnly = false,
+		imageAspect = $bindable('auto'),
+		imageMaxSide = $bindable('auto'),
+		imageSeed = $bindable(''),
 		imageStrengthPercent = $bindable(55),
+		invalidImageSeed = false,
 		isLoading = false,
 		onAttachmentRemove,
 		onFilesAdd,
@@ -231,7 +243,7 @@
 	let canSubmit = $derived(
 		imageGeneration
 			? (!!value.trim() || (allowImageOnly && uploadedFiles.length === 1)) &&
-				!isLoading && !imagePromptTooLong && !imageAttachmentError
+				!isLoading && !imagePromptTooLong && !imageAttachmentError && !invalidImageSeed
 			: value.trim().length > 0 || hasAttachments
 	);
 
@@ -650,28 +662,23 @@
 				onKeydown={handleKeydown}
 				onPaste={handlePaste}
 				placeholder={imageGeneration
-					? (hasAttachments ? 'Describe how the image should look' : 'Describe an image to create')
+					? (hasAttachments ? 'Describe how the image should look'
+						: hasImageReference ? 'Describe a new image or a change to the last one'
+						: 'Describe an image to create')
 					: placeholder}
 				{useRichInput}
 			/>
 
 			{#if imageGeneration}
-				{#if uploadedFiles.length === 1 && !imageAttachmentError && !hasLoadingAttachments}
-					<label class="flex max-w-2xs items-center gap-3 px-5 py-2 text-xs text-muted-foreground">
-						<span>Creativity</span>
-						<input
-							bind:value={imageStrengthPercent}
-							aria-valuetext={imageStrengthPercent + '%'}
-							class="min-w-12 flex-1 accent-primary"
-							disabled={disabled || isLoading}
-							type="range"
-							min="15"
-							max="85"
-							step="1"
-						/>
-						<span aria-hidden="true">{imageStrengthPercent}%</span>
-					</label>
-				{/if}
+				<ImageOptions
+					bind:aspect={imageAspect}
+					bind:maxSide={imageMaxSide}
+					bind:seed={imageSeed}
+					bind:strength={imageStrengthPercent}
+					disabled={disabled || isLoading}
+					hasReference={hasImageReference && !imageAttachmentError && !hasLoadingAttachments}
+					invalidSeed={invalidImageSeed}
+				/>
 				{#if imageAttachmentError || imagePromptTooLong}
 					<p role="status" class="px-5 py-1 text-xs text-destructive">
 						{imageAttachmentError || 'Keep the image prompt to 2,000 characters.'}

@@ -32,6 +32,7 @@ import {
 	ReasoningFormat,
 	StreamConnectionState
 } from '$lib/enums';
+import { prewarmIdleChat, withChatRuntime } from './model-runtime';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import type { DatabaseMessageExtraMcpPrompt, DatabaseMessageExtraMcpResource } from '$lib/types';
@@ -136,7 +137,8 @@ export class ChatService {
 	 * as content parts suitable for the chat completion API.
 	 */
 	static async convertDbMessageToApiChatMessageData(
-		message: DatabaseMessage & { extra?: DatabaseMessageExtra[] }
+		message: DatabaseMessage & { extra?: DatabaseMessageExtra[] },
+		attachmentTools?: { documents?: boolean; tables?: boolean }
 	): Promise<ApiChatMessageData> {
 		// Handle tool result messages (role: 'tool')
 		if (message.role === MessageRole.TOOL && message.toolCallId) {
@@ -189,8 +191,18 @@ export class ChatService {
 		);
 
 		for (const textFile of textFiles) {
+			const useTable = attachmentTools?.tables && /\.csv$/i.test(textFile.name) && textFile.content.length > 4000;
 			contentParts.push({
-				text: formatAttachmentText(AttachmentLabel.FILE, textFile.name, textFile.content),
+				text: formatAttachmentText(AttachmentLabel.FILE, textFile.name,
+					useTable ? 'CSV attachment. Use analyze_attachment_table for the rows.' : textFile.content),
+				type: ContentPartType.TEXT
+			});
+		}
+
+		for (const attachment of message.extra) {
+			if (attachment.type !== AttachmentType.TABLE) continue;
+			contentParts.push({
+				text: formatAttachmentText(AttachmentLabel.FILE, attachment.name, 'Spreadsheet attachment'),
 				type: ContentPartType.TEXT
 			});
 		}
@@ -284,8 +296,11 @@ export class ChatService {
 					});
 				}
 			} else {
+				const preview = attachmentTools?.documents && pdfFile.base64Data && pdfFile.content.length > 4000
+					? `${pdfFile.content.slice(0, 4000)}\n[Preview only. Use read_attachment_document for other passages and page numbers.]`
+					: pdfFile.content;
 				contentParts.push({
-					text: formatAttachmentText(AttachmentLabel.PDF_FILE, pdfFile.name, pdfFile.content),
+					text: formatAttachmentText(AttachmentLabel.PDF_FILE, pdfFile.name, preview),
 					type: ContentPartType.TEXT
 				});
 			}
@@ -813,14 +828,16 @@ export class ChatService {
 	 * messages. Shared by sendMessage, preEncode and the agentic flow.
 	 */
 	static async normalizeMessagesForApi(
-		messages: ApiChatMessageData[] | (DatabaseMessage & { extra?: DatabaseMessageExtra[] })[]
+		messages: (ApiChatMessageData | DatabaseMessage)[],
+		attachmentTools?: { documents?: boolean; tables?: boolean }
 	): Promise<ApiChatMessageData[]> {
-		return (
+		const normalized: ApiChatMessageData[] = (
 			await Promise.all(
 				messages.map((msg) => {
 					if ('id' in msg && 'convId' in msg && 'timestamp' in msg) {
 						return ChatService.convertDbMessageToApiChatMessageData(
-							msg as DatabaseMessage & { extra?: DatabaseMessageExtra[] }
+							msg as DatabaseMessage,
+							attachmentTools
 						);
 					}
 
@@ -837,6 +854,38 @@ export class ChatService {
 
 			return true;
 		});
+		// A text completion has no renderer. Prior captions are history, not a
+		// template for pretending that another PNG was created in this turn.
+		if (messages.some(message => ('imageEdit' in message && message.imageEdit) ||
+			('imageGeneration' in message && message.imageGeneration))) {
+			const policy = 'Image Gen runs separately in this chat. No image was produced for this text response. ' +
+				'Never report an image as generated, transformed or saved in this turn. If the user expected a picture, ' +
+				'ask them to choose Image Gen and specify the subject or reference. Answer genuine questions normally.';
+			const first = normalized[0];
+			if (first?.role === MessageRole.SYSTEM && typeof first.content === 'string')
+				normalized[0] = { ...first, content: first.content + '\n\n' + policy };
+			else normalized.unshift({ role: MessageRole.SYSTEM, content: policy });
+		}
+		return normalized;
+	}
+
+	/** Scan attachments can still be read by OCR when a model only accepts text. */
+	private static removeUnsupportedImages(messages: ApiChatMessageData[], model?: string | null) {
+		const target = model || modelsStore.singleModelName;
+		if (!target || modelsStore.props.modelSupportsVision(target)) return messages;
+
+		return messages.map((message) => {
+			if (!Array.isArray(message.content)) return message;
+			const parts = message.content.filter((part) => part.type !== ContentPartType.IMAGE_URL);
+			if (parts.length === message.content.length) return message;
+			if (parts.length === 0 && message.role === MessageRole.USER) {
+				return { ...message, content: '[Image attachment]' };
+			}
+			if (parts.length === 1 && parts[0].type === ContentPartType.TEXT && typeof parts[0].text === 'string') {
+				return { ...message, content: parts[0].text };
+			}
+			return { ...message, content: parts };
+		});
 	}
 
 	/**
@@ -850,8 +899,9 @@ export class ChatService {
 		excludeReasoning?: boolean,
 		signal?: AbortSignal
 	): Promise<void> {
-		const normalizedMessages: ApiChatMessageData[] =
-			await ChatService.normalizeMessagesForApi(messages);
+		const normalizedMessages = ChatService.removeUnsupportedImages(
+			await ChatService.normalizeMessagesForApi(messages), model
+		);
 		const requestBody: Record<string, unknown> = {
 			messages: normalizedMessages.map((msg: ApiChatMessageData) => {
 				const mapped: Record<string, unknown> = {
@@ -876,11 +926,20 @@ export class ChatService {
 		}
 
 		try {
-			await fetch(API_CHAT.COMPLETIONS, {
-				body: JSON.stringify(requestBody),
-				headers: getJsonHeaders(),
-				method: 'POST',
-				signal
+			await prewarmIdleChat(signal, async () => {
+				// /slots wakes an idle model. Check the non-waking endpoint first.
+				const short = AbortSignal.timeout(700);
+				const probe = signal ? AbortSignal.any([signal, short]) : short;
+				const health = await fetch('./props', { headers: getAuthHeaders(), cache: 'no-store', signal: probe });
+				const props = await health.json();
+				if (!health.ok || props?.is_sleeping === true || !await ChatService.areAllSlotsIdle(model, probe)) return;
+				const response = await fetch(API_CHAT.COMPLETIONS, {
+					body: JSON.stringify(requestBody),
+					headers: getJsonHeaders(),
+					method: 'POST',
+					signal
+				});
+				await response.body?.cancel();
 			});
 		} catch (error) {
 			if (!isAbortError(error)) {
@@ -1078,36 +1137,9 @@ export class ChatService {
 			xtc_probability,
 			xtc_threshold
 		} = options;
-		const normalizedMessages: ApiChatMessageData[] =
-			await ChatService.normalizeMessagesForApi(messages);
-
-		// Filter out image attachments if the model doesn't support vision
-		if (options.model && !modelsStore.props.modelSupportsVision(options.model)) {
-			normalizedMessages.forEach((msg) => {
-				if (Array.isArray(msg.content)) {
-					msg.content = msg.content.filter((part: ApiChatMessageContentPart) => {
-						if (part.type === ContentPartType.IMAGE_URL) {
-							console.info(
-								`[ChatService] Skipping image attachment in message history (model "${options.model}" does not support vision)`
-							);
-
-							return false;
-						}
-
-						return true;
-					});
-
-					// If only text remains and it's a single part, simplify to string
-					if (
-						msg.content.length === 1 &&
-						msg.content[0].type === ContentPartType.TEXT &&
-						typeof msg.content[0].text === 'string'
-					) {
-						msg.content = msg.content[0].text;
-					}
-				}
-			});
-		}
+		const normalizedMessages = ChatService.removeUnsupportedImages(
+			await ChatService.normalizeMessagesForApi(messages), options.model
+		);
 
 		const requestBody: ApiChatCompletionRequest = {
 			messages: normalizedMessages.map((msg: ApiChatMessageData) => {
@@ -1225,68 +1257,70 @@ export class ChatService {
 		}
 
 		try {
-			const headers: Record<string, string> = { ...getJsonHeaders() };
+			return await withChatRuntime(signal, async () => {
+				const headers: Record<string, string> = { ...getJsonHeaders() };
 
-			// tag streaming requests with the conversation id, this single header is the opt in for the
-			// server side replay buffer and powers discoverActiveStream on tab reopen. with an explicit
-			// model the ::model suffix keeps the per model session distinct
-			if (stream && conversationId) {
-				headers[HEADERS.X_CONVERSATION_ID_HEADER] = streamIdentity(conversationId, options.model);
-				// persist the pending stream before the fetch: a reload during the model load or
-				// the prompt processing must still find its way back to the session once it exists
-				ChatService.saveStreamState(conversationId, 0, options.model ?? null);
-			}
+				// tag streaming requests with the conversation id, this single header is the opt in for the
+				// server side replay buffer and powers discoverActiveStream on tab reopen. with an explicit
+				// model the ::model suffix keeps the per model session distinct
+				if (stream && conversationId) {
+					headers[HEADERS.X_CONVERSATION_ID_HEADER] = streamIdentity(conversationId, options.model);
+					// persist the pending stream before the fetch: a reload during the model load or
+					// the prompt processing must still find its way back to the session once it exists
+					ChatService.saveStreamState(conversationId, 0, options.model ?? null);
+				}
 
-			const response = await fetch(API_CHAT.COMPLETIONS, {
-				body: JSON.stringify(requestBody),
-				headers,
-				method: 'POST',
-				signal
+				const response = await fetch(API_CHAT.COMPLETIONS, {
+					body: JSON.stringify(requestBody),
+					headers,
+					method: 'POST',
+					signal
+				});
+
+				if (!response.ok) {
+					// a rejected request (including one cancelled by a stop during the model load)
+					// leaves nothing to resume
+					if (conversationId) {
+						ChatService.clearStreamState(conversationId);
+					}
+
+					const error = await ChatService.parseErrorResponse(response);
+
+					if (onError) {
+						onError(error);
+					}
+
+					throw error;
+				}
+
+				if (stream) {
+					await ChatService.handleStreamResponse(
+						response,
+						onChunk,
+						onComplete,
+						onError,
+						onReasoningChunk,
+						onToolCallChunk,
+						onModel,
+						onCompletionId,
+						onTimings,
+						conversationId,
+						signal,
+						onConnectionState,
+						options.model
+					);
+
+					return;
+				} else {
+					return ChatService.handleNonStreamResponse(
+						response,
+						onComplete,
+						onError,
+						onToolCallChunk,
+						onModel
+					);
+				}
 			});
-
-			if (!response.ok) {
-				// a rejected request (including one cancelled by a stop during the model load)
-				// leaves nothing to resume
-				if (conversationId) {
-					ChatService.clearStreamState(conversationId);
-				}
-
-				const error = await ChatService.parseErrorResponse(response);
-
-				if (onError) {
-					onError(error);
-				}
-
-				throw error;
-			}
-
-			if (stream) {
-				await ChatService.handleStreamResponse(
-					response,
-					onChunk,
-					onComplete,
-					onError,
-					onReasoningChunk,
-					onToolCallChunk,
-					onModel,
-					onCompletionId,
-					onTimings,
-					conversationId,
-					signal,
-					onConnectionState,
-					options.model
-				);
-
-				return;
-			} else {
-				return ChatService.handleNonStreamResponse(
-					response,
-					onComplete,
-					onError,
-					onToolCallChunk,
-					onModel
-				);
-			}
 		} catch (error) {
 			if (isAbortError(error)) {
 				console.log('Chat completion request was aborted');

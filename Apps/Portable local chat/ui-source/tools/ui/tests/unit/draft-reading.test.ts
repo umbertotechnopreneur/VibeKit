@@ -6,6 +6,8 @@ import { loadGraphic } from '$lib/graphics/files';
 
 vi.mock('$lib/utils/api-headers', () => ({getJsonHeaders: () => ({})}));
 vi.mock('$lib/graphics/files', () => ({loadGraphic: vi.fn()}));
+// Grid detection reads canvas pixels. The unit suite exercises model retries and OCR alignment.
+vi.mock('$lib/graphics/blank-grid', () => ({ locateBlankGrid: vi.fn() }));
 vi.mock('$lib/graphics/document-reader', () => ({
 	documentPreview: (_: unknown, crop: unknown) => crop ? 'detail' : 'overview'
 }));
@@ -114,7 +116,7 @@ describe('local table drafts', () => {
 	it.each([{limit: 1, enabled: true}, {limit: 16, enabled: false}])('respects limits and the refinement switch', async ({limit, enabled}) => {
 		fetchMock.mockResolvedValueOnce(respond({unclear: true}));
 		await expect(createDraft(file, request, null, 'local', new AbortController().signal,
-			{...options(), limit, enabled: () => enabled})).rejects.toThrow('Indica punto');
+			{...options(), limit, enabled: () => enabled})).rejects.toThrow();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 

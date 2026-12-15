@@ -29,6 +29,7 @@ import {
 	ToolCallType
 } from '$lib/enums';
 import { ChatService } from '$lib/services';
+import { bindLocalAttachmentTools, isLocalAttachmentTool } from '$lib/services/local-attachment-tools';
 import { ReadMediaService } from '$lib/services/read-media.service';
 import { SandboxService } from '$lib/services/sandbox.service';
 import { ToolsService } from '$lib/services/tools.service';
@@ -351,7 +352,11 @@ class AgenticStore {
 			}
 		}
 
-		const tools = toolsStore.getEnabledToolsForLLM(disabledTools, disabledToolCategories);
+		const attachmentTools = bindLocalAttachmentTools(
+			toolsStore.getEnabledToolsForLLM(disabledTools, disabledToolCategories),
+			messages
+		);
+		const { tools } = attachmentTools;
 
 		if (tools.length === 0) {
 			return { handled: false };
@@ -359,8 +364,10 @@ class AgenticStore {
 
 		console.log(`[AgenticStore] Starting agentic flow with ${tools.length} tools`);
 
-		const normalizedMessages: ApiChatMessageData[] =
-			await ChatService.normalizeMessagesForApi(messages);
+		const normalizedMessages = await ChatService.normalizeMessagesForApi(messages, {
+			documents: tools.some((tool) => tool.function.name === BuiltInTool.BROWSER_READ_DOCUMENT),
+			tables: tools.some((tool) => tool.function.name === BuiltInTool.BROWSER_ANALYZE_TABLE)
+		});
 
 		this.updateSession(conversationId, {
 			currentTurn: 0,
@@ -376,6 +383,7 @@ class AgenticStore {
 		try {
 			await this.executeAgenticLoop({
 				agenticConfig,
+				attachmentTools,
 				callbacks,
 				conversationId,
 				messages: normalizedMessages,
@@ -440,11 +448,12 @@ class AgenticStore {
 		options: AgenticFlowOptions;
 		tools: ReturnType<typeof toolsStore.getEnabledToolsForLLM>;
 		agenticConfig: AgenticConfig;
+		attachmentTools: ReturnType<typeof bindLocalAttachmentTools>;
 		callbacks: AgenticFlowCallbacks;
 		signal?: AbortSignal;
 		workingDirectory?: string;
 	}): Promise<void> {
-		const { agenticConfig, callbacks, conversationId, messages, options, signal, tools, workingDirectory } = params;
+		const { agenticConfig, attachmentTools, callbacks, conversationId, messages, options, signal, tools, workingDirectory } = params;
 		const {
 			createAssistantMessage,
 			createToolResultMessage,
@@ -840,6 +849,8 @@ class AgenticStore {
 								executionResult = executeGetDatetimeTool();
 							} else if (toolName === BuiltInTool.SERVER_GET_INFO) {
 								executionResult = executeBrowserInfoTool();
+							} else if (isLocalAttachmentTool(toolName)) {
+								executionResult = await attachmentTools.execute(toolName, args, signal);
 							} else if (toolName === BuiltInTool.BROWSER_READ_MEDIA) {
 								executionResult = await ReadMediaService.executeTool(
 									args,

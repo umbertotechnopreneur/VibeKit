@@ -544,7 +544,9 @@ class ConversationsStore implements ConversationsPreferencesHost {
 				return false;
 			}
 
-			const allMessages = await DatabaseService.getConversationMessages(convId);
+			const allMessages = await DatabaseService.getConversationMessages(
+				convId, conversation.currNode ? { leaf: conversation.currNode } : 'all'
+			);
 			if (navigation !== this.navigationRevision) return false;
 
 			// set conversation and messages in one sync block so effects never see
@@ -582,7 +584,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		if (!convId) return;
 		const navigation = ++this.navigationRevision;
 
-		const allMessages = await DatabaseService.getConversationMessages(convId);
+		const allMessages = await DatabaseService.getConversationMessages(convId, 'none');
 		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
 		const rootMessage = allMessages.find((m) => m.type === 'root' && m.parent === null);
 		const currentFirstUserMessage = this.activeMessages.find(
@@ -638,8 +640,12 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		if (!convId || this.activeConversation?.id !== convId) return;
 		const navigation = this.navigationRevision;
 
-		const allMessages = await DatabaseService.getConversationMessages(convId);
-		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId) return;
+		const cursor = this.activeConversation.currNode;
+		const allMessages = await DatabaseService.getConversationMessages(
+			convId, cursor ? { leaf: cursor } : 'all'
+		);
+		if (navigation !== this.navigationRevision || this.activeConversation?.id !== convId ||
+			this.activeConversation.currNode !== cursor) return;
 
 		if (allMessages.length === 0) {
 			this.activeMessages = [];
@@ -648,7 +654,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		}
 
 		const leafNodeId =
-			this.activeConversation.currNode ||
+			cursor ||
 			allMessages.reduce((latest, msg) => (msg.timestamp > latest.timestamp ? msg : latest)).id;
 		const currentPath = filterByLeafNodeId(allMessages, leafNodeId, false) as DatabaseMessage[];
 

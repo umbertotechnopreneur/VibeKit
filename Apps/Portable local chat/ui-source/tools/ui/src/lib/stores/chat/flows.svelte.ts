@@ -320,6 +320,10 @@ export class ChatMessageFlows {
 						children: [],
 						content: newContent,
 						convId: msg.convId,
+						...(msg.imageEdit === 'result' ? {
+							extra: $state.snapshot(msg.extra), imageEdit: msg.imageEdit,
+							imageReview: msg.imageReview, imageRecipe: $state.snapshot(msg.imageRecipe)
+						} : {}),
 						model: msg.model,
 						role: msg.role,
 						timestamp: Date.now(),
@@ -400,7 +404,7 @@ export class ChatMessageFlows {
 						content: newContent,
 						convId: msg.convId,
 						extra: extrasToUse,
-						imageGeneration: msg.imageGeneration,
+						imageGeneration: $state.snapshot(msg.imageGeneration),
 						model: msg.model,
 						role: msg.role,
 						timestamp: Date.now(),
@@ -573,10 +577,14 @@ export class ChatMessageFlows {
 
 			if (msg.role !== MessageRole.ASSISTANT) return;
 
-			const allMessages = await conversationsStore.getConversationMessages(activeConv.id);
-			const parentMessage = findMessageById(allMessages, msg.parent);
+			const navigation = conversationsStore.navigationVersion;
+			const cursor = activeConv.currNode;
+			if (!msg.parent) return;
+			const conversationPath = await DatabaseService.getMessagePath(activeConv.id, msg.parent);
+			const parentMessage = conversationPath.at(-1);
 
-			if (!parentMessage) return;
+			if (!parentMessage || parentMessage.id !== msg.parent ||
+				navigation !== conversationsStore.navigationVersion || activeConv.currNode !== cursor) return;
 
 			this.host.setChatLoading(activeConv.id, true);
 			this.host.clearChatStreaming(activeConv.id);
@@ -591,16 +599,18 @@ export class ChatMessageFlows {
 					toolCalls: '',
 					type: msg.type
 				},
-				parentMessage.id
+				parentMessage.id,
+				{ expectedCurrentNode: cursor }
 			);
 
 			conversationsStore.updateConversationTimestamp(activeConv.id);
-			await conversationsStore.refreshActiveMessages(activeConv.id);
-			const conversationPath = filterByLeafNodeId(
-				allMessages,
-				parentMessage.id,
-				false
-			) as DatabaseMessage[];
+			if (navigation === conversationsStore.navigationVersion && activeConv.currNode === cursor) {
+				const saved = await DatabaseService.getConversation(activeConv.id);
+				if (saved?.currNode === newAssistantMessage.id && navigation === conversationsStore.navigationVersion) {
+					conversationsStore.applyConversationUpdate(activeConv.id, { currNode: newAssistantMessage.id });
+					await conversationsStore.refreshActiveMessages(activeConv.id);
+				}
+			}
 			const modelToUse = modelOverride || msg.model || undefined;
 
 			await this.host.streamChatCompletion(

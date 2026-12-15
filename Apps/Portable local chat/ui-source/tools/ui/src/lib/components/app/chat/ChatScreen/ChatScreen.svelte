@@ -25,9 +25,13 @@
 		serverStore,
 		settingsStore
 	} from '$lib/stores';
+	import { AttachmentType } from '$lib/enums';
+	import { imageComposerKey, type ImageComposer } from '$lib/graphics/image-composer';
+	import { readImageAttachment } from '$lib/graphics/image-media';
+	import type { DatabaseMessageExtraImageFile } from '$lib/types';
 	import type { ImageGenerationOptions } from '$lib/types/chat';
 	import { parseFilesToMessageExtras } from '$lib/utils/browser-only';
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, setContext, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	let { showCenteredEmpty = false } = $props();
@@ -74,6 +78,57 @@
 	});
 	const dragAndDrop = useChatScreenDragAndDrop({
 		onDrop: fileUpload.handleFileUpload
+	});
+	let composer = $state<ChatScreenForm>();
+
+	async function attachReference(image: DatabaseMessageExtraImageFile) {
+		if (fileUpload.uploadedFiles.length) {
+			toast.error('Remove the current attachment before choosing another reference.');
+			return false;
+		}
+		const target = chatStore.captureSendTarget();
+		try {
+			const file = await readImageAttachment(image, false, AbortSignal.timeout(10000));
+			const now = chatStore.captureSendTarget();
+			if (now.conversationId !== target.conversationId || now.parentId !== target.parentId ||
+				now.navigationVersion !== target.navigationVersion || fileUpload.uploadedFiles.length || !composer) return false;
+			imageGeneration = true;
+			fileUpload.uploadedFiles = [{
+				id: crypto.randomUUID(), file, name: file.name, type: file.type, size: file.size, preview: image.base64Url
+			}];
+			composer.focusImagePrompt();
+			return true;
+		} catch {
+			toast.error('Could not load this reference image.');
+			return false;
+		}
+	}
+
+	setContext<ImageComposer>(imageComposerKey, {
+		async attach(image) { await attachReference(image); },
+		async reuse(recipe) {
+			if (fileUpload.uploadedFiles.length) {
+				toast.error('Remove the current attachment before reusing image settings.');
+				return;
+			}
+			if (recipe.sourceId) {
+				const findSource = () => conversationsStore.activeMessages.flatMap(m => m.extra ?? [])
+					.find(item => item.type === AttachmentType.IMAGE && item.imageId === recipe.sourceId);
+				const navigation = conversationsStore.navigationVersion;
+				let source = findSource();
+				if (!source) {
+					await conversationsStore.refreshActiveMessages();
+					if (navigation !== conversationsStore.navigationVersion) return;
+					source = findSource();
+				}
+				if (source?.type !== AttachmentType.IMAGE) {
+					toast.error('The original reference is no longer available on this branch.');
+					return;
+				}
+				if (!await attachReference(source)) return;
+			}
+			composer?.useImageSettings(recipe);
+		}
 	});
 	const { handleKeydown } = useKeyboardShortcuts({
 		deleteActiveConversation: () => {
@@ -364,6 +419,7 @@
 			</div>
 
 			<ChatScreenForm
+				bind:this={composer}
 				bind:imageGeneration
 				bind:uploadedFiles={fileUpload.uploadedFiles}
 				class="pointer-events-auto conversation-chat-form"

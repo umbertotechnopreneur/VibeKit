@@ -144,7 +144,7 @@
 		{#if showRawOutput}
 			<ChatMessageAssistantRawOutput {message} {toolMessages} />
 		{:else if editedImage?.type === AttachmentType.IMAGE}
-			<ImageResult image={editedImage} description={message.content} />
+			<ImageResult image={editedImage} description={message.content} recipe={message.imageRecipe} />
 			{#if message.imageReview}
 				<p class="text-sm text-muted-foreground" role="status">{message.content}</p>
 			{/if}
@@ -158,7 +158,7 @@
 		{/if}
 	{/if}
 
-	{#if !isAgentic || imageProgress || message.imageEdit === 'result' || message.imageEdit === 'failed'}
+	{#if !isAgentic || imageProgress || message.imageEdit}
 		<ChatMessageResponseProgress active={showProcessingInfo} {message} {modelLoadProgress} />
 	{:else if showProcessingInfo}
 		<ChatMessageAssistantProcessingInfo {modelLoadingText} position="bottom" {processingState} />

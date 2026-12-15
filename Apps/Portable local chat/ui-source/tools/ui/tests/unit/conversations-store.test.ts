@@ -43,7 +43,7 @@ beforeEach(() => {
 	getConversationMock.mockReset();
 	getMessagesMock.mockReset();
 	updateCurrentNodeMock.mockReset();
-	updateCurrentNodeMock.mockResolvedValue(undefined);
+	updateCurrentNodeMock.mockResolvedValue(true);
 	vi.mocked(DatabaseService.updateConversation).mockReset();
 	vi.mocked(DatabaseService.updateConversation).mockResolvedValue(undefined);
 });
@@ -61,8 +61,9 @@ describe('active conversation identity', () => {
 		await loadActive(makeConversation(), []);
 		const before = conversationsStore.activeConversation;
 
-		await conversationsStore.updateCurrentNode('node-2');
+		await conversationsStore.updateCurrentNode('conv-1', 'node-2');
 
+		expect(updateCurrentNodeMock).toHaveBeenCalledWith('conv-1', 'node-2');
 		expect(conversationsStore.activeConversation).toBe(before);
 		expect(conversationsStore.activeConversation?.currNode).toBe('node-2');
 	});

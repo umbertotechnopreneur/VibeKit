@@ -67,6 +67,7 @@
 
 	$effect(() => {
 		const phase = active ? currentPhase() : null;
+		const imageState = message.imageEdit;
 		// The shared helpers update the array in place. Only engine events should
 		// trigger recording, never the timeline's own writes or animation timer.
 		untrack(() => {
@@ -76,7 +77,13 @@
 				record(rows, phase.label, phase.detail, phase.done, phase.total);
 				return;
 			}
-			if (!last || last.end !== undefined) return;
+			if (!last) return;
+			if (imageState === 'failed' || imageState === 'cancelled') {
+				finish(rows, imageState);
+				last.status = imageState;
+				return;
+			}
+			if (last.end !== undefined) return;
 			if (last.label === 'Writing response' || last.label === 'Reasoning') {
 				const tokens = message.timings?.predicted_n;
 				const ms = message.timings?.predicted_ms;

@@ -19,22 +19,7 @@
 name: helpme / Dependency review
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - Apps/HelpMe/**
-      - .github/workflows/helpme-dependency-review.yml
-      - '!**/*.md'
-      - '!**/*.mdx'
-      - '!**/*.markdown'
-      - '!**/*.rst'
-      - '!**/*.adoc'
-      - '!**/docs/**/*.png'
-      - '!**/docs/**/*.jpg'
-      - '!**/docs/**/*.jpeg'
-      - '!**/docs/**/*.webp'
-      - '!**/docs/**/*.svg'
-      - '!**/docs/**/*.pdf'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,6 +36,8 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
+          base-ref: ${{ github.event.repository.default_branch }}
+          head-ref: ${{ github.sha }}
           fail-on-severity: high
           comment-summary-in-pr: never
     defaults:

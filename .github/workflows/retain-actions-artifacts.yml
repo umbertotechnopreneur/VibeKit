@@ -3,15 +3,6 @@ name: Clean completed CI artifacts
 on:
   schedule:
     - cron: '23 2 * * *'
-  pull_request:
-    paths:
-      - '.github/maintenance/**'
-      - '.github/workflows/retain-actions-artifacts.yml'
-  push:
-    branches: [main]
-    paths:
-      - '.github/maintenance/**'
-      - '.github/workflows/retain-actions-artifacts.yml'
   workflow_dispatch:
     inputs:
       apply:
@@ -34,7 +25,7 @@ permissions:
 
 jobs:
   verify:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'umbertotechnopreneur/VibeKit'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

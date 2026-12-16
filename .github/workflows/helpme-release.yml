@@ -19,9 +19,6 @@
 name: helpme / Release
 
 on:
-  push:
-    tags:
-      - helpme/v*
   workflow_dispatch:
     inputs:
       mode:

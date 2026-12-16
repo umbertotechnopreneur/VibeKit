@@ -1,9 +1,7 @@
 name: Widget releases
 
 on:
-  push:
-    tags:
-      - 'openai-usage/v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +12,7 @@ concurrency:
 
 jobs:
   openai-usage:
-    if: startsWith(github.ref_name, 'openai-usage/v')
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'openai-usage/v')
     uses: ./.github/workflows/ci-openai-usage.yml
 
   release:

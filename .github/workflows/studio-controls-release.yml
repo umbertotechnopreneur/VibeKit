@@ -1,8 +1,6 @@
 name: studio-controls / Release packages
 
 on:
-  push:
-    tags: ['studio-controls/v*', 'studio-controls/windows/v*', 'studio-controls/linux/v*']
   workflow_dispatch:
     inputs:
       tag:

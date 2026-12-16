@@ -1,9 +1,7 @@
 name: Nostalgia beta release
 
 on:
-  push:
-    tags:
-      - 'nostalgia/v*-beta'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +14,7 @@ concurrency:
 
 jobs:
   verified:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'nostalgia/v') && endsWith(github.ref_name, '-beta')
     runs-on: ubuntu-24.04
     outputs:
       run: ${{ steps.previous.outputs.run }}

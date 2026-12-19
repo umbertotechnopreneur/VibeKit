@@ -3,6 +3,10 @@ name: Nostalgia suite packages
 on:
   workflow_call:
     inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
       projects:
         description: Changed products whose model and GTK checks should run
         type: string
@@ -17,6 +21,7 @@ env:
 
 jobs:
   debian:
+    if: inputs.check_platform != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -89,6 +94,7 @@ jobs:
           retention-days: 7
 
   windows:
+    if: inputs.check_platform != 'linux'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:

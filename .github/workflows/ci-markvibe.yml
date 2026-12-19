@@ -8,6 +8,10 @@ name: markvibe / Verify MarkVibe
 on:
   workflow_call:
     inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
       profile:
         type: string
         default: Rapida
@@ -28,7 +32,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: >-
+          ${{ fromJSON(inputs.check_platform == 'windows' && '["windows-2025"]' ||
+              inputs.check_platform == 'linux' && '["ubuntu-24.04"]' ||
+              '["windows-2025", "ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -51,7 +58,7 @@ jobs:
       run:
         working-directory: Apps/MarkVibe
   interface:
-    if: inputs.profile != 'Rapida'
+    if: inputs.profile != 'Rapida' && inputs.check_platform != 'linux'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

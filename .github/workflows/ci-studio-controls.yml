@@ -3,6 +3,10 @@ name: Studio Controls checks
 on:
   workflow_call:
     inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
       platform:
         description: Native packages to build (all, windows, or linux)
         type: string
@@ -20,7 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: >-
+          ${{ fromJSON(inputs.check_platform == 'windows' && '["windows-latest"]' ||
+              inputs.check_platform == 'linux' && '["ubuntu-24.04"]' ||
+              '["ubuntu-24.04", "windows-latest"]') }}
     defaults:
       run:
         working-directory: Apps/StudioControls
@@ -32,7 +39,7 @@ jobs:
       - name: Check protocol, state recovery and import paths without devices
         run: dotnet run --project Shared/StudioControls.Core.Tests -c Release --artifacts-path "${{ runner.temp }}/studio-core-checks"
   gtk:
-    if: inputs.platform != 'windows'
+    if: inputs.platform != 'windows' && inputs.check_platform != 'windows'
     name: Linux GTK and portable scene checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,7 +81,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   windows:
-    if: inputs.platform != 'linux'
+    if: inputs.platform != 'linux' && inputs.check_platform != 'linux'
     name: Build Windows ${{ matrix.arch }} UI and verify synthetic rendering
     strategy:
       fail-fast: false

@@ -264,19 +264,19 @@
     },
     "assets": [
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-x64-portable-unsigned.zip"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-ARM64-portable-unsigned.zip"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-x64.msi"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-ARM64.msi"
       }
     ],

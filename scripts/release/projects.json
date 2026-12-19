@@ -16,26 +16,26 @@
   },
   "helpme": {
     "workflow": "ci-helpme.yml",
-    "inputs": {},
-    "linked_artifacts": [
+    "inputs": { "package_only": true },
+    "windows_executables": ["hm.exe"],
+    "draft_notice": "The Windows packages are attached for maintainer review. The public HelpMe release distributes Debian packages. The commercial Windows edition is distributed through Microsoft Store.",
+    "assets": [
       {
         "artifact": "helpme-windows-portable-x64",
-        "title": "HelpMe ZIP portatile per Windows x64 (GitHub Actions)"
+        "file": "HelpMe-windows-x64-portable.zip"
       },
       {
         "artifact": "helpme-windows-msi-x64",
-        "title": "HelpMe MSI per Windows x64 (GitHub Actions)"
+        "file": "HelpMe-windows-x64.msi"
       },
       {
         "artifact": "helpme-windows-portable-arm64",
-        "title": "HelpMe ZIP portatile per Windows arm64 (GitHub Actions)"
+        "file": "HelpMe-windows-arm64-portable.zip"
       },
       {
         "artifact": "helpme-windows-msi-arm64",
-        "title": "HelpMe MSI per Windows arm64 (GitHub Actions)"
-      }
-    ],
-    "assets": [
+        "file": "HelpMe-windows-arm64.msi"
+      },
       {
         "artifact": "deb-linux-x64",
         "file": "helpme_{version}_amd64.deb"
@@ -51,6 +51,7 @@
   },
   "markvibe": {
     "workflow": "markvibe-package-windows.yml",
+    "windows_executables": ["MarkVibe.Windows.exe"],
     "inputs": {
       "version": "{version}"
     },
@@ -165,7 +166,8 @@
   },
   "thermalright": {
     "workflow": "ci-thermalright.yml",
-    "inputs": {},
+    "windows_executables": ["ThermalrightVibeWare.exe", "trv.exe"],
+    "inputs": { "package_only": true },
     "assets": [
       {
         "artifact": "ThermalrightVibeWare-win-x64-Release",
@@ -194,7 +196,10 @@
   },
   "ulanzideck": {
     "workflow": "ci-ulanzideck.yml",
-    "inputs": {},
+    "windows_executables": ["ulanzi-dock-vibeware.exe", "ulanzi-dock-launcher.exe"],
+    "inputs": {
+      "run_tests": false
+    },
     "assets": [
       {
         "artifact": "release-windows-x64",
@@ -226,7 +231,8 @@
   },
   "voiceducker": {
     "workflow": "ci-voiceducker.yml",
-    "inputs": {},
+    "windows_executables": ["VoiceDucker.exe"],
+    "inputs": { "package_only": true },
     "assets": [
       {
         "artifact": "VoiceDucker-win-x64",
@@ -251,25 +257,26 @@
   },
   "worktrail": {
     "workflow": "package-missing.yml",
+    "windows_executables": ["WorkTrail.exe"],
     "inputs": {
       "project": "worktrail",
       "channel": "{channel}"
     },
     "assets": [
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-x64-portable-unsigned.zip"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-ARM64-portable-unsigned.zip"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-x64.msi"
       },
       {
-        "artifact": "release-bundle-worktrail",
+        "artifact": "release-bundle-worktrail*",
         "file": "WorkTrail-{version}-ARM64.msi"
       }
     ],

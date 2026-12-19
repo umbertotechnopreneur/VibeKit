@@ -71,7 +71,7 @@ foreach ($candidateRoot in $runtimeRoots) {
         $hostReader.Dispose()
     }
     $compatibleRuntime = @(Get-ChildItem -LiteralPath $runtimeDirectory -Directory | Where-Object {
-        $_.Name -match '^10\.0\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'coreclr.dll'))
+        $_.Name -match '^10\.\d+\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'coreclr.dll'))
     }).Count -gt 0
     if ($compatibleRuntime) { break }
 }

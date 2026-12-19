@@ -18,6 +18,11 @@ name: voiceducker / Windows Release packages
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      package_only:
+        description: Build release packages without the standalone regression checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,9 +45,10 @@ jobs:
           python-version: "3.13"
       - uses: actions/setup-dotnet@v5
         with:
-          global-json-file: Apps/VoiceDucker/global.json
+          dotnet-version: '10.x'
+          dotnet-quality: ga
       - name: Check settings, window placement, single-instance behavior and audio restoration
-        if: matrix.architecture == 'x64'
+        if: ${{ matrix.architecture == 'x64' && !inputs.package_only }}
         timeout-minutes: 5
         shell: pwsh
         run: |
@@ -90,12 +96,12 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require successful Windows builds and regression checks
+      - name: Require successful Windows packaging jobs
         env:
           PORTABLE_RESULT: ${{ needs.portable.result }}
         run: |
           if [ "$PORTABLE_RESULT" != "success" ]; then
-            echo "Windows builds or regression checks did not succeed: $PORTABLE_RESULT"
+            echo "Windows packaging jobs did not succeed: $PORTABLE_RESULT"
             exit 1
           fi
       - uses: actions/download-artifact@v8

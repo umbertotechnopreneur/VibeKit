@@ -66,7 +66,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         if: runner.os == 'Windows'
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.x'
+          dotnet-quality: ga
       - name: Install WiX for Windows installers
         if: runner.os == 'Windows'
         shell: pwsh

@@ -27,7 +27,7 @@ flowchart TB
     class OUTPUT storage
 ```
 
-Use PowerShell 7, existing Node >=22.12, a stable .NET 10 SDK >=10.0.402 and Windows SDK tools
+Use PowerShell 7, Node.js 26 with its bundled npm, a stable .NET 10 SDK and Windows SDK tools
 `makeappx.exe`/`signtool.exe`. The script discovers tools already installed on the machine.
 
 ```powershell

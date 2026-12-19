@@ -87,7 +87,8 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          global-json-file: Apps/WorkTrail/global.json
+          dotnet-version: '10.x'
+          dotnet-quality: ga
 
       - name: Stage WiX 5
         run: dotnet tool install --tool-path "$env:RUNNER_TEMP/wix5" wix --version 5.0.2

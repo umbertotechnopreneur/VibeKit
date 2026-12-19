@@ -344,7 +344,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $payloadRoot 'MarkVibe.Windows.exe')
 $runtimeConfigPath = Join-Path $payloadRoot 'MarkVibe.Windows.runtimeconfig.json'
 $runtimeOptions = (Get-Content -LiteralPath $runtimeConfigPath -Raw | ConvertFrom-Json -AsHashtable)['runtimeOptions']
 $framework = if ($null -ne $runtimeOptions) { $runtimeOptions['framework'] }
-if ($null -eq $framework -or $framework['name'] -ne 'Microsoft.NETCore.App' -or $framework['version'] -notmatch '^10\.0\.\d+$' -or
+if ($null -eq $framework -or $framework['name'] -ne 'Microsoft.NETCore.App' -or $framework['version'] -notmatch '^10\.\d+\.\d+$' -or
     $runtimeOptions.Contains('frameworks') -or $runtimeOptions.Contains('includedFrameworks') -or
     ($runtimeOptions.Contains('rollForward') -and $runtimeOptions['rollForward'] -ne 'Minor') -or
     ($runtimeOptions.Contains('applyPatches') -and -not $runtimeOptions['applyPatches'])) {

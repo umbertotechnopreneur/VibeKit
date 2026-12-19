@@ -308,7 +308,7 @@ try {
         }
         $runtimeConfig = Get-Content -LiteralPath (Join-Path $payload 'MarkVibe.Windows.runtimeconfig.json') -Raw | ConvertFrom-Json
         if ($runtimeConfig.runtimeOptions.framework.name -ne 'Microsoft.NETCore.App' -or
-            $runtimeConfig.runtimeOptions.framework.version -notmatch '^10\.0\.' -or
+            $runtimeConfig.runtimeOptions.framework.version -notmatch '^10\.\d+\.' -or
             (Test-Path -LiteralPath (Join-Path $payload 'coreclr.dll'))) {
             throw 'Publish must use the separately installed .NET Runtime 10.0; bundled .NET runtime files are not permitted.'
         }

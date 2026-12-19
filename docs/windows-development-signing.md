@@ -47,8 +47,41 @@ flowchart LR
 | VibeKit widgets | Local OpenAI Usage, RetroTerminal, Studio Controls, Vignette and WaterRipple Windows MSIs. |
 
 MSIX Store packaging follows the product's Store identity and signing procedure.
-Public CI runs without this private key. Projects with unsigned CI packaging
-continue to produce unsigned artifacts.
+Public CI compiles Windows release candidates on GitHub without a signing key.
+
+## Windows GitHub release drafts
+
+MarkVibe, ThermalRight Panel, UlanziDeck, VoiceDucker, WorkTrail and HelpMe use
+the shared release command from the repository root. GitHub Actions builds the
+candidate for the selected commit. On Windows, sign in to Certum SimplySign
+Desktop and use the same account to run the command. The repository Actions
+variable `WINDOWS_RELEASE_CERTIFICATE_THUMBPRINT` identifies the public
+certificate. Its signing key stays with SimplySign.
+
+```powershell
+python scripts/release/release.py markvibe --channel stable --version 0.1.0.119 --run-id 50503365836
+python scripts/release/release.py ulanzideck --channel stable --build
+```
+
+Use `--build` to request the matching Actions run when an existing candidate
+is unavailable. Use `--run-id` to use an existing successful run, including on a
+later retry. For MarkVibe choose a four-part version above the packaged source
+version. For a local signing preview use `--prepare-only`.
+For a development draft from a branch under review, use `--channel dev
+--preview-branch <branch>` with a packaging workflow that supports that branch.
+
+The command verifies the candidate digest and keeps the signed files under
+`%LOCALAPPDATA%\VibeKit\signed-releases` for retries. Each MSI is signed as an installer.
+Each portable ZIP contains the first-party executables with Authenticode
+signatures. Signatures use an RFC 3161 timestamp. The new `SHA256SUMS.txt`
+covers the files after signing. GitHub's stored digests must match before the
+command returns the draft link. Publishing a draft remains a separate action
+on GitHub.
+
+HelpMe's Windows assets in the draft are for maintainer review. Its public
+GitHub release distributes Linux DEBs. The commercial Windows edition follows
+the Microsoft Store procedure. Use the Certum Open Source certificate for
+eligible publicly available open-source packages.
 
 The [shared signer](../scripts/packaging/Sign-VibeWareDevelopmentFile.ps1)
 selects the registered thumbprint from the current user's Windows settings.

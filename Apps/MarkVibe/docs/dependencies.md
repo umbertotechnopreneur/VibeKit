@@ -5,7 +5,7 @@ third-party notices. The SDK selection follows `global.json`.
 
 | Dependency | Pin | Purpose | Upstream licensing context |
 | --- | --- | --- | --- |
-| .NET SDK | >=10.0.402, stable .NET 10 | C# 14 / .NET 10; latest installed stable SDK | .NET licensing; review distribution components |
+| .NET SDK | Stable 10.x | C# 14 / .NET 10; latest installed stable SDK | .NET licensing; review distribution components |
 | Markdig | 1.4.0 | Managed Markdown AST and HTML | BSD-2-Clause |
 | Microsoft.WindowsAppSDK | 1.8.260921001 | WinUI 3 desktop shell | See packaged third-party notices |
 | Microsoft.Graphics.Win2D | 1.4.0 | Native document map rendering | See packaged third-party notices |
@@ -18,8 +18,8 @@ third-party notices. The SDK selection follows `global.json`.
 | esbuild | 0.28.2 | Local client bundling | MIT, development-only |
 
 NuGet references use exact range syntax; npm dependencies use exact version
-strings. npm and NuGet lockfiles are maintained. Use locked restores and Node
->=22.12 for builds. .NET Runtime 10.0 is a separately installed prerequisite.
+strings. Use locked restores and Node.js 26 with its bundled npm for builds.
+The application requires an installed .NET 10 runtime.
 Dependency advisory remediation is tracked in the active task list.
 
 The bundle script retains legal-comment files, emits a build manifest and copies package-level notices for modules included by the actual build graph. Distribution includes the approved MIT application license and available NuGet notices. MarkVibe's MIT license cannot replace dependency obligations.

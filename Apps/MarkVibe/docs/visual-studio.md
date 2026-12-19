@@ -5,7 +5,7 @@ Studio 2026 with WinUI desktop support and choose **MarkVibe Desktop**. The
 `.slnx` and `.sln` solutions contain the same five projects: Windows, Core,
 Native, Core.Checks and Native.Checks. Checks are compiled, never run by Build.
 
-Use the latest installed stable .NET 10 SDK, minimum 10.0.402, Node >=22.12 and
+Use a stable .NET 10 SDK, Node.js 26 with its bundled npm, and
 PowerShell 7. `global.json` controls SDK selection. Select supported existing
 tools in the process environment; SDK installation needs owner authorization.
 The installed WebView2 Runtime is required to run the document renderer.

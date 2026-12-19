@@ -1,49 +1,63 @@
 # Come preparo una release di VibeKit
 
-Dalla radice del repository eseguo `python scripts/release/release.py` per pubblicare **un solo sottoprogetto**. Il canale `dev` (alias `test`) produce una prerelease dal commit di `dev` su GitHub. Il canale `stable` pubblica dal commit di `main` su GitHub. Ogni release contiene i pacchetti del progetto e `SHA256SUMS.txt`.
+Dalla radice del repository eseguo `python scripts/release/release.py` per preparare i pacchetti di **un solo sottoprogetto**. Per le applicazioni Windows in questa guida, il canale `dev` (alias `test`) prepara una bozza di anteprima dal branch `dev` su GitHub. Il canale `stable` prepara una bozza stabile dal branch `main`. Ogni bozza contiene i pacchetti del progetto e `SHA256SUMS.txt`.
 
-## Prima pubblicazione
+## Strumenti e accesso a GitHub
 
-Uso Python 3.11 o successivo e GitHub CLI (`gh`). Con `gh auth status` verifico di essere collegato a GitHub con l'account autorizzato a leggere i run, avviare i workflow e scrivere tag e release su VibeKit.
+Uso Python 3.11 o successivo e GitHub CLI (`gh`). Con `gh auth status` verifico di essere collegato a GitHub con l’account autorizzato a leggere i run, avviare i workflow e scrivere le release su VibeKit. Per firmare seguo la [procedura Windows per le bozze GitHub](windows-development-signing.md#windows-github-release-drafts) sul PC con Certum SimplySign Desktop.
 
-Per rendere disponibile un nuovo workflow manuale su GitHub, il suo file deve comparire sul branch predefinito. Porto le modifiche su `dev`, apro una PR da `dev` a `main` e la unisco dopo i controlli. Da quel momento posso avviare anche su `dev` i nuovi workflow di packaging. Prima di pubblicare controllo che i miei commit siano sul branch remoto scelto. Il comando usa quel branch anche quando il checkout locale è su un altro branch.
+Per rendere disponibile un nuovo workflow manuale su GitHub, il suo file deve comparire sul branch predefinito. Porto le modifiche su `dev`, apro una PR da `dev` a `main` e la unisco dopo i controlli. Da quel momento posso avviare anche su `dev` i nuovi workflow di packaging. Prima di preparare i pacchetti controllo che i miei commit siano sul branch remoto scelto. Il comando usa quel branch anche quando il checkout locale è su un altro branch.
 
 ## Provare una build
 
-Per vedere commit, tag, workflow e pacchetti previsti prima di avviare la build:
+Uso `--dry-run` per vedere commit, tag, workflow e pacchetti previsti prima di avviare la build.
 
 ```powershell
 python scripts/release/release.py voiceducker --channel dev --dry-run
 ```
 
-Per costruire o riutilizzare i pacchetti e pubblicare la prerelease:
+Riutilizzo i pacchetti di Actions per creare una bozza di anteprima firmata.
 
 ```powershell
 python scripts/release/release.py voiceducker --channel dev
 ```
 
-Il comando cerca un run con esito positivo per lo stesso branch e commit, dal workflow di packaging previsto o dal dispatcher VibeKit per i progetti compatibili. Accetta i run di push o avvio manuale del repository, con tutti gli artefatti necessari, ancora disponibili e muniti di hash. In assenza di una build idonea avvia il workflow del solo progetto. Se il branch cambia durante l'avvio e il run riceve un altro commit, l'operazione si ferma. Riparto dal nuovo piano.
+Il comando cerca un run riuscito per lo stesso branch e commit, con gli artefatti previsti ancora disponibili e muniti di hash. Accetta i run avviati tramite push o manualmente nel repository e, per i progetti compatibili, quelli del dispatcher VibeKit. Se non trova una build idonea, uso `--build` per avviare il workflow di packaging del progetto. Se il branch cambia durante l’avvio e il run riceve un altro commit, riparto dal nuovo piano.
 
-## Pubblicare la stabile
+```powershell
+python scripts/release/release.py voiceducker --channel dev --build
+```
 
-Dopo aver promosso su `main` la versione che intendo distribuire:
+Aggiungo `--prepare-only` per tenere i pacchetti firmati sul PC. Per una bozza Windows da un branch in revisione uso `--channel dev --preview-branch <branch>` se il workflow di packaging lo supporta.
+
+## Preparare una bozza stabile
+
+Dopo aver promosso la versione su `main`, controllo il piano e preparo la bozza.
 
 ```powershell
 python scripts/release/release.py voiceducker --channel stable --dry-run
 python scripts/release/release.py voiceducker --channel stable
 ```
 
-Una stabile usa il tag `release/<progetto>/v<versione>`. Il tag di test aggiunge `-test.<sha>` alla versione. Questi prefissi evitano di avviare di nuovo i vecchi workflow su tag. I tag e le release già esistenti restano disponibili ai loro indirizzi.
+Una bozza stabile usa il tag `release/<progetto>/v<versione>`. Il tag di test aggiunge `-test.<sha>` alla versione. Questi prefissi evitano di avviare di nuovo i vecchi workflow su tag. I tag e le release già esistenti restano disponibili ai loro indirizzi.
 
-Il comando scarica gli artefatti in una directory temporanea, controlla i digest SHA-256 comunicati da Actions e seleziona i file previsti dal catalogo. Prepara una bozza, verifica i digest degli asset caricati e pubblica solo dopo la verifica. Il link finale apre la release. Sul PC di destinazione, per confrontare un download con `SHA256SUMS.txt`:
+Il comando controlla i digest SHA-256 comunicati da Actions e seleziona i file previsti dal catalogo. Firma gli MSI e gli eseguibili dell’app contenuti negli ZIP, ricalcola i checksum e verifica i digest degli asset caricati. Il link finale apre la bozza. La pubblicazione è un passaggio separato su GitHub. Sul PC di destinazione confronto l’hash del file scaricato con `SHA256SUMS.txt`.
 
 ```powershell
 Get-FileHash .\VoiceDucker-windows-x64.msi -Algorithm SHA256
 ```
 
+## Pubblicare Ghostty Shaders
+
+Per `ghostty-shaders` il comando verifica il pacchetto Linux e pubblica la release. Per una stabile specifico una versione con `--version`.
+
+```powershell
+python scripts/release/release.py ghostty-shaders --channel stable --version 1.0.0
+```
+
 ## Pacchetti per sottoprogetto
 
-Per ogni applicazione Windows preparo quattro file, tutti compilati in configurazione **Release**. Il canale `dev` sceglie i sorgenti di sviluppo e contrassegna la pubblicazione come anteprima. Anche su questo canale i pacchetti sono ottimizzati. Le build Debug si preparano sul PC di sviluppo.
+Per ogni applicazione Windows della tabella preparo quattro file, tutti compilati in configurazione **Release**. Il canale `dev` sceglie i sorgenti di sviluppo e contrassegna la bozza come anteprima. Anche su questo canale i pacchetti sono ottimizzati. Le build Debug si preparano sul PC di sviluppo.
 
 | Sul PC di destinazione | Intel o AMD a 64 bit | Windows su ARM |
 | --- | --- | --- |
@@ -53,35 +67,33 @@ Per ogni applicazione Windows preparo quattro file, tutti compilati in configura
 | Sottoprogetti | Download disponibili |
 | --- | --- |
 | `voiceducker`, `markvibe`, `worktrail` | I quattro pacchetti Windows. |
-| `reporadar`, `ulanzideck`, `thermalright` | I quattro pacchetti Windows e il DEB Linux amd64. UlanziDeck offre anche il suo archivio Linux. |
-| `openai-usage`, `desktop-ripple`, `retro-terminal`, `studio-controls`, `vignette` | I quattro pacchetti Windows e il DEB del widget per Linux. |
-| `helpme` | DEB pubblici per Linux amd64 e arm64. Per Windows accedo a GitHub e seguo i link nelle note della release ai quattro artefatti Actions. I link valgono fino alla scadenza degli artefatti. La versione commerciale si trova nel Microsoft Store. |
+| `ulanzideck`, `thermalright` | I quattro pacchetti Windows e il DEB Linux amd64. UlanziDeck offre anche il suo archivio Linux. |
+| `helpme` | La bozza contiene i quattro pacchetti Windows per i manutentori e i DEB Linux amd64 e arm64. La release pubblica GitHub distribuisce i DEB. L’edizione commerciale per Windows segue il canale Microsoft Store. |
 | `ghostty-shaders` | ZIP per Ghostty su Linux con shader, gestore e licenze. |
 
 ### Primo avvio su un PC Windows
 
 1. In **Impostazioni → Sistema → Informazioni sul sistema** leggo il tipo di processore. Scelgo i download **x64** per Intel o AMD a 64 bit, **ARM64** per Windows su ARM.
-2. Per provare tutte le app Windows installo una volta **.NET Desktop Runtime 10.0**, scegliendo la stessa architettura dei pacchetti e l’ultima patch disponibile. Include anche il runtime di base richiesto dalle app .NET. Vignette usa inoltre il framework desktop WPF. UlanziDeck è nativo e può essere eseguito senza .NET. [Download ufficiali Microsoft](https://dotnet.microsoft.com/it-it/download/dotnet/10.0)
+2. Per provare tutte le app Windows installo una volta **.NET Desktop Runtime 10.0**, scegliendo la stessa architettura dei pacchetti e l’ultima patch disponibile. Include anche il runtime di base richiesto dalle app .NET. UlanziDeck è nativo e può essere eseguito senza .NET. [Download ufficiali Microsoft](https://dotnet.microsoft.com/it-it/download/dotnet/10.0)
 3. In PowerShell eseguo `dotnet --info` per controllare l’architettura dell’host e `dotnet --list-runtimes` per verificare la presenza di `Microsoft.NETCore.App 10.0.x` e `Microsoft.WindowsDesktop.App 10.0.x`.
 4. Installo l’MSI oppure estraggo **l’intero ZIP** in una cartella e avvio l’eseguibile da lì. Se su un PC ARM uso un pacchetto x64 in emulazione, serve anche il runtime x64.
 
-Le applicazioni .NET per Windows usano il runtime di sistema sia con lo ZIP sia con l’MSI. Le app WinUI possono includere le proprie librerie **Windows App SDK**. Le note della release HelpMe collegano i pacchetti Windows agli artefatti Actions. Gli utenti che accedono a GitHub possono scaricarli fino alla scadenza. Per gli MSIX destinati allo Store si usa la procedura dedicata.
+Le applicazioni .NET per Windows usano il runtime di sistema sia con lo ZIP sia con l’MSI. Le app WinUI possono includere le proprie librerie **Windows App SDK**. Per gli MSIX destinati allo Store si usa la procedura dedicata.
 
-Per MarkVibe specifico una versione a quattro componenti maggiore della revisione nei sorgenti. WorkTrail permette le versioni 0.x sul canale `dev` e richiede almeno 1.x per la stabile. Per la stabile di Ghostty Shaders scelgo esplicitamente una versione con `--version`.
+Per MarkVibe specifico una versione a quattro componenti maggiore della revisione nei sorgenti. WorkTrail permette le versioni 0.x sul canale `dev` e richiede almeno 1.x per la stabile.
 
-Esempi con versione esplicita:
+Questo esempio usa una versione esplicita di MarkVibe e il run che l’ha compilata.
 
 ```powershell
-python scripts/release/release.py markvibe --channel dev --version 0.1.0.64 --dry-run
-python scripts/release/release.py ghostty-shaders --channel stable --version 1.0.0 --dry-run
+python scripts/release/release.py markvibe --channel stable --version 0.1.0.119 --run-id 50503365836 --dry-run
 ```
 
 ## Riprendere un'operazione
 
-Se il caricamento si interrompe, uso l'ID del run stampato dal comando. Ripeto lo stesso comando, con gli stessi parametri e `--run-id`. Per esempio, sostituisco il numero con quello del run scelto:
+Se il caricamento si interrompe, uso l'ID del run stampato dal comando. Ripeto lo stesso comando, con gli stessi parametri e `--run-id`. Sostituisco il numero nel comando con quello del run scelto.
 
 ```powershell
 python scripts/release/release.py voiceducker --channel dev --run-id 123456789
 ```
 
-Per riprendere, il commit deve corrispondere ancora alla punta del branch. Gli asset già presenti devono avere i digest attesi. In caso di discrepanza il comando si ferma e lascia la bozza disponibile per l'ispezione. Per aggiungere un sottoprogetto aggiorno la mappa CI in `scripts/ci/projects.json` e i nomi degli artefatti e dei pacchetti in `scripts/release/projects.json`.
+Con `--run-id` uso il commit registrato in quel run, anche se il branch è avanzato. Il run deve corrispondere al branch e al workflow del progetto e gli artefatti devono essere ancora disponibili. Gli asset già presenti devono avere i digest attesi. In caso di discrepanza il comando si ferma e lascia la bozza disponibile per l'ispezione. Per aggiungere un sottoprogetto aggiorno la mappa CI in `scripts/ci/projects.json` e i nomi degli artefatti e dei pacchetti in `scripts/release/projects.json`.

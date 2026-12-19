@@ -44,7 +44,7 @@ def write_setup_icon(logo, output):
 
 
 def read_runtime(payload, executable, architecture, runtime_type="core"):
-    """Validate a framework-dependent publish and return the minimum supported .NET patch."""
+    """Validate a framework-dependent publish and return the minimum .NET runtime version."""
     app = payload / executable
     options = json.loads(app.with_suffix(".runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
     expected = RUNTIME_NAMES[runtime_type]
@@ -57,11 +57,11 @@ def read_runtime(payload, executable, architecture, runtime_type="core"):
     versions = [f["version"] for f in frameworks]
     if (options.get("tfm") != "net10.0" or expected not in names
             or names - {expected, RUNTIME_NAMES["core"]} or len(names) != len(frameworks)
-            or not all(re.fullmatch(r"10\.0\.[0-9]+", version) for version in versions)
+            or not all(re.fullmatch(r"10\.[0-9]+\.[0-9]+", version) for version in versions)
             or "includedFrameworks" in options
-            or options.get("rollForward", "Minor") not in ("Minor", "LatestPatch")
+            or options.get("rollForward", "Minor") not in ("Minor", "LatestMinor", "LatestPatch")
             or options.get("applyPatches", True) is not True):
-        raise ValueError(f"{app.name} requires a framework-dependent {expected} 10.0 publish.")
+        raise ValueError(f"{app.name} requires a framework-dependent {expected} 10.x publish.")
 
     for file in payload.rglob("*"):
         if file.name.casefold() in RUNTIME_FILES:
@@ -72,7 +72,7 @@ def read_runtime(payload, executable, architecture, runtime_type="core"):
     for library in dependencies.get("libraries", {}):
         if library.casefold().startswith(("runtimepack.microsoft.netcore.app.", "runtimepack.microsoft.windowsdesktop.app.")):
             raise ValueError(f"{app.name} declares a bundled runtime pack: {library}")
-    return max(versions, key=lambda version: int(version.rsplit(".", 1)[1]))
+    return max(versions, key=lambda version: tuple(map(int, version.split("."))))
 
 
 def add_installer_ui(root, *, payload, executable, output, home_url, logo, architecture="x64", runtime_type="core", show_completion=False):
@@ -92,7 +92,7 @@ def add_installer_ui(root, *, payload, executable, output, home_url, logo, archi
         ET.register_namespace("netfx", NETFX)
         ET.SubElement(package, f"{{{NETFX}}}DotNetCompatibilityCheck",
                       Property="VibeWareDotNetResult", Platform=architecture, RuntimeType=runtime_type,
-                      RollForward="latestPatch", Version=version)
+                      RollForward="latestMinor", Version=version)
         action = f"override Wix4NetFxDotNetCompatibilityCheck_{ARCHITECTURES[architecture]}"
         for name, condition in (("InstallUISequence", "UILevel = 5 AND NOT Installed"),
                                 ("InstallExecuteSequence", "NOT Installed")):

@@ -17,7 +17,7 @@ foreach ($name in @('ThermalrightVibeWare', 'Gtk-4.0.dll', 'Assets/vibeware-logo
 foreach ($relative in @('ThermalrightVibeWare.runtimeconfig.json', 'engine/trv.runtimeconfig.json')) {
     $config = Get-Content -LiteralPath (Join-Path $payload $relative) -Raw | ConvertFrom-Json -AsHashtable
     $runtime = $config.runtimeOptions
-    if ($runtime.Contains('includedFrameworks') -or $runtime.framework.name -ne 'Microsoft.NETCore.App' -or $runtime.framework.version -notmatch '^10\.0\.') {
+    if ($runtime.Contains('includedFrameworks') -or $runtime.framework.name -ne 'Microsoft.NETCore.App' -or $runtime.framework.version -notmatch '^10\.\d+\.') {
         throw "Linux payload must use the shared .NET 10 runtime: $relative."
     }
 }

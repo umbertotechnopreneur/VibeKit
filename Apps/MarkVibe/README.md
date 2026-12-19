@@ -85,7 +85,7 @@ In a VibeKit checkout, run the commands below from `Apps/MarkVibe`.
 I use **.NET 10 / C# / WinUI 3** for Windows, **Win2D** for the desktop map,
 **Markdig** for Markdown, **Monaco** for source and **Mermaid** for diagrams.
 
-With .NET SDK **10.0.402** and Node **22.12 or later**:
+Use a stable **.NET 10 SDK** and **Node.js 26** with its bundled npm.
 
 Open `MarkVibe.sln` in Visual Studio and choose the Desktop launch
 profile to debug. The [Visual Studio guide](docs/visual-studio.md) explains setup,

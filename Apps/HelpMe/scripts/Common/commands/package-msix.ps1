@@ -205,7 +205,7 @@ $runtimeConfig = Get-Content -LiteralPath (Join-Path $publishRoot 'hm.runtimecon
 $runtimeOptions = $runtimeConfig['runtimeOptions']
 $framework = if ($runtimeOptions) { $runtimeOptions['framework'] }
 if ($null -eq $framework -or $framework['name'] -ne 'Microsoft.NETCore.App' -or
-    $framework['version'] -notmatch '^10\.0\.\d+$' -or $runtimeOptions.ContainsKey('includedFrameworks')) {
+    $framework['version'] -notmatch '^10\.\d+\.\d+$' -or $runtimeOptions.ContainsKey('includedFrameworks')) {
     throw 'Publish HelpMe for the separately installed Microsoft .NET 10 runtime.'
 }
 
@@ -258,7 +258,7 @@ if ([string]::IsNullOrWhiteSpace($SdkBinDirectory)) {
     $sdkRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)) 'Windows Kits/10/bin'
     $sdkHost = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::Arm64) { 'arm64' } else { 'x64' }
     $sdk = Get-ChildItem -LiteralPath $sdkRoot -Directory |
-        Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and [version]$_.Name -ge [version]'10.0.19041.0' } |
+        Where-Object { $_.Name -match '^10\.\d+\.\d+\.0$' -and [version]$_.Name -ge [version]'10.0.19041.0' } |
         Sort-Object { [version]$_.Name } -Descending |
         Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName "$sdkHost/MakeAppx.exe")) -and
             (Test-Path -LiteralPath (Join-Path $_.FullName "$sdkHost/SignTool.exe")) } | Select-Object -First 1

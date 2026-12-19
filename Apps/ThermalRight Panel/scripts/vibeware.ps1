@@ -117,7 +117,7 @@ function Get-Readiness {
     $checks['Git'] = [bool](Get-Command git -ErrorAction SilentlyContinue)
     $checks['.NET 10 SDK'] = $false
     if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-        $checks['.NET 10 SDK'] = @(& dotnet --list-sdks | Where-Object { $_ -match '^10\.0\.' }).Count -gt 0
+        $checks['.NET 10 SDK'] = @(& dotnet --list-sdks | Where-Object { $_ -match '^10\.\d+\.' }).Count -gt 0
     }
     if ($IsLinux) {
         $checks['ClamAV signature database'] = Test-ClamAvSignatureDatabase

@@ -45,7 +45,8 @@ jobs:
           python-version: "3.13"
       - uses: actions/setup-dotnet@v5
         with:
-          global-json-file: Apps/VoiceDucker/global.json
+          dotnet-version: '10.x'
+          dotnet-quality: ga
       - name: Check settings, window placement, single-instance behavior and audio restoration
         if: ${{ matrix.architecture == 'x64' && !inputs.package_only }}
         timeout-minutes: 5

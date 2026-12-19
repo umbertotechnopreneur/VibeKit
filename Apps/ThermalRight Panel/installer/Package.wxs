@@ -34,7 +34,7 @@ VBWR E -->
     <Property Id="VibeWareInstallScope" Value="Per-user installation" />
     <Binary Id="VibeWareSetupIcon" SourceFile="$(var.GeneratedRoot)\Setup.ico" />
     <netfx:DotNetCompatibilityCheck Property="VibeWareDotNetResult" Platform="$(var.RuntimeArchitecture)"
-                                     RuntimeType="core" RollForward="latestPatch" Version="$(var.RuntimeVersion)" />
+                                     RuntimeType="core" RollForward="latestMinor" Version="$(var.RuntimeVersion)" />
     <Property Id="ARPCOMMENTS" Value="Preview build $(var.SourceRevision)" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- Preview assemblies can have the same FileVersion. Replace the complete

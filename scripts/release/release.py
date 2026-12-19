@@ -160,12 +160,12 @@ def verify_external_runtime(bundle, framework):
             continue
         options = json.loads(bundle.read(entry).decode("utf-8-sig"))["runtimeOptions"]
         required = options.get("frameworks", []) + ([options["framework"]] if "framework" in options else [])
-        external = {f["name"] for f in required if re.fullmatch(r"10\.0\.\d+", f["version"])}
+        external = {f["name"] for f in required if re.fullmatch(r"10\.\d+\.\d+", f["version"])}
         if "includedFrameworks" in options or not external.intersection({"Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App"}):
-            raise ReleaseError(f"Manifesto senza dipendenza dal runtime .NET 10 esterno: {entry.filename}")
+            raise ReleaseError(f"Windows archive requires an external .NET 10 runtime: {entry.filename}")
         found.update(external)
     if framework not in found:
-        raise ReleaseError(f"Lo ZIP richiede un manifesto per {framework} 10.0.")
+        raise ReleaseError(f"The ZIP requires a runtime configuration for {framework} 10.x.")
 
 
 def extract_packages(archive, artifact_name, specs, dest, names, windows_framework=None):

@@ -88,7 +88,7 @@ function Get-SetupRuntimeVersion([string]$Payload, [string]$RuntimeIdentifier) {
         }
         $framework = $options['framework']
         if ($options['tfm'] -ne 'net10.0' -or $options.ContainsKey('includedFrameworks') -or $null -eq $framework -or
-            $framework['name'] -ne 'Microsoft.NETCore.App' -or $framework['version'] -notmatch '^10\.0\.\d+$' -or
+            $framework['name'] -ne 'Microsoft.NETCore.App' -or $framework['version'] -notmatch '^10\.\d+\.\d+$' -or
             $options['rollForward'] -ne 'LatestPatch' -or $dependencies['runtimeTarget']['name'] -notlike "*/$RuntimeIdentifier") {
             throw "Publish $program as framework-dependent for Microsoft .NET Runtime 10.0 ($RuntimeIdentifier) with patch roll-forward."
         }

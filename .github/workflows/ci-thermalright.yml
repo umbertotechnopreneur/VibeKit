@@ -3,12 +3,17 @@ name: thermalright / CI
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      package_only:
+        description: Build release packages without the standalone quality checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-thermalright-ci-${{ github.ref }}
+  group: ci-thermalright-ci-${{ github.ref }}${{ inputs.package_only && '-packages' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -30,20 +35,24 @@ jobs:
           global-json-file: Apps/ThermalRight Panel/global.json
       - name: Prepare Windows imports, then build and package
         shell: pwsh
+        env:
+          PACKAGE_ONLY: ${{ inputs.package_only }}
         run: |
           $architecture = '${{ matrix.arch }}'
           Import-Module ./scripts/modules/Build.psm1 -Force
           $imports = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
           Initialize-WindowsBuildImports -Architecture $architecture -ImportSession $imports -IncludeSolution -IncludeMsi
 
-          # The vendored LibreHardwareMonitor source follows its upstream formatting.
-          dotnet format ThermalrightVibeWare.slnx --verify-no-changes --no-restore --exclude third_party/LibreHardwareMonitor
-          if ($LASTEXITCODE -ne 0) { throw 'Format verification failed.' }
-          dotnet build ThermalrightVibeWare.slnx --configuration Release --no-restore --warnaserror -p:Platform=$architecture
-          if ($LASTEXITCODE -ne 0) { throw 'Windows solution build failed.' }
-          if ($architecture -eq 'x64') {
-            dotnet run --project tests/ThermalrightVibeWare.StudioChecks -c Release --no-restore
-            if ($LASTEXITCODE -ne 0) { throw 'Offline studio checks failed.' }
+          if ($env:PACKAGE_ONLY -ne 'true') {
+            # The vendored LibreHardwareMonitor source follows its upstream formatting.
+            dotnet format ThermalrightVibeWare.slnx --verify-no-changes --no-restore --exclude third_party/LibreHardwareMonitor
+            if ($LASTEXITCODE -ne 0) { throw 'Format verification failed.' }
+            dotnet build ThermalrightVibeWare.slnx --configuration Release --no-restore --warnaserror -p:Platform=$architecture
+            if ($LASTEXITCODE -ne 0) { throw 'Windows solution build failed.' }
+            if ($architecture -eq 'x64') {
+              dotnet run --project tests/ThermalrightVibeWare.StudioChecks -c Release --no-restore
+              if ($LASTEXITCODE -ne 0) { throw 'Offline studio checks failed.' }
+            }
           }
           Invoke-Package -Architecture $architecture -Configuration Release -ImportSession $imports
           $payloads = @(Get-ChildItem -LiteralPath artifacts/staging -Directory)
@@ -71,6 +80,7 @@ jobs:
         working-directory: Apps/ThermalRight Panel
   linux-ui:
     name: Linux UI and offline model checks
+    if: ${{ !inputs.package_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -117,7 +127,13 @@ jobs:
     needs: [build, linux-ui, linux-deb]
     runs-on: windows-latest
     steps:
-      - name: Require both Windows builds
+      - name: Require Windows and Linux build results
         shell: pwsh
+        env:
+          EXPECTED_LINUX_UI_RESULT: ${{ inputs.package_only && 'skipped' || 'success' }}
         run: |
-          if ('${{ needs.build.result }}' -ne 'success' -or '${{ needs.linux-ui.result }}' -ne 'success' -or '${{ needs.linux-deb.result }}' -ne 'success') { throw 'A required Windows or Linux build failed or was cancelled.' }
+          if ('${{ needs.build.result }}' -ne 'success' -or
+              '${{ needs.linux-deb.result }}' -ne 'success' -or
+              '${{ needs.linux-ui.result }}' -ne $env:EXPECTED_LINUX_UI_RESULT) {
+            throw 'A required Windows or Linux job did not reach its expected result.'
+          }

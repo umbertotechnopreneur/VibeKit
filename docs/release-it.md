@@ -1,5 +1,9 @@
 # Come preparo una release di VibeKit
 
+For a signed Windows release draft, follow the
+[Windows GitHub release procedure](windows-development-signing.md#windows-github-release-drafts).
+The Windows command leaves the release in draft after signing and uploading its artifacts.
+
 Dalla radice del repository eseguo `python scripts/release/release.py` per pubblicare **un solo sottoprogetto**. Il canale `dev` (alias `test`) produce una prerelease dal commit di `dev` su GitHub. Il canale `stable` pubblica dal commit di `main` su GitHub. Ogni release contiene i pacchetti del progetto e `SHA256SUMS.txt`.
 
 ## Prima pubblicazione

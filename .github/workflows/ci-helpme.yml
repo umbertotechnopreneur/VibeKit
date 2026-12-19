@@ -21,6 +21,11 @@ name: helpme / Quality gate
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      package_only:
+        description: Build release packages without the standalone quality jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,12 +35,13 @@ env:
   ArtifactsPath: ${{ github.workspace }}/Apps/HelpMe/artifacts/build
 
 concurrency:
-  group: ci-helpme-helpme-quality-${{ github.workflow }}-${{ github.ref }}
+  group: ci-helpme-helpme-quality-${{ github.workflow }}-${{ github.ref }}${{ inputs.package_only && '-packages' || '' }}
   cancel-in-progress: true
 
 jobs:
   lint:
     name: Lint
+    if: ${{ !inputs.package_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -97,6 +103,7 @@ jobs:
         working-directory: Apps/HelpMe
   build:
     name: Build (${{ matrix.os }})
+    if: ${{ !inputs.package_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -139,6 +146,10 @@ jobs:
   package:
     name: Debian (${{ matrix.runtime }})
     needs: [lint, build]
+    if: >-
+      ${{ !cancelled() &&
+          ((inputs.package_only && needs.lint.result == 'skipped' && needs.build.result == 'skipped') ||
+           (needs.lint.result == 'success' && needs.build.result == 'success')) }}
     strategy:
       fail-fast: false
       matrix:

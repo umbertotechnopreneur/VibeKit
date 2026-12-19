@@ -5,6 +5,7 @@ import base64
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlencode
+
+from windows_packages import sign_packages, verify_packages
 
 REPO = "umbertotechnopreneur/VibeKit"
 VERS = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2,3}")
@@ -102,9 +105,9 @@ def select_artifacts(candidates, specs, run_id, sha):
     return selected
 
 
-def get_build(project, specs, branch, sha, inputs, run_id):
+def get_build(project, specs, branch, sha, inputs, run_id, *, allow_dispatch=True):
     workflow = project["workflow"]
-    allow_monorepo = not inputs
+    allow_monorepo = not (inputs.keys() - {"package_only", "run_tests"})
     def artifacts(run):
         if not trusted_run(run, workflow, branch, sha, allow_monorepo):
             return {}
@@ -122,6 +125,8 @@ def get_build(project, specs, branch, sha, inputs, run_id):
         found = artifacts(run)
         if found:
             return run["id"], found
+    if not allow_dispatch:
+        raise ReleaseError("No matching candidate. Build it through Actions or pass --build to dispatch the workflow.")
     # gh returns the specific run URL on supported GitHub versions. Never select the latest run by date.
     url = gh("workflow", "run", workflow, "-R", REPO, "--ref", branch, "--json",
              data=json.dumps(inputs).encode("utf-8"))
@@ -203,7 +208,7 @@ def extract_packages(archive, artifact_name, specs, dest, names, windows_framewo
     return hits
 
 
-def stage(artifacts, specs, directory, windows_framework=None):
+def stage(artifacts, specs, directory, windows_framework=None, *, checksum=True):
     dest = directory/"pacchetti"
     dest.mkdir()
     names, matched = set(), set()
@@ -217,15 +222,55 @@ def stage(artifacts, specs, directory, windows_framework=None):
         archive.unlink()
     if any(i not in matched and s.get("required",True) for i,s in enumerate(specs)) or not names:
         raise ReleaseError("Mancano pacchetti richiesti nel contenuto degli artefatti.")
-    checksums = {p.name:digest(p) for p in sorted(dest.iterdir())}
+    return dest, write_checksums(dest) if checksum else None
+
+
+def write_checksums(dest):
+    checksums = {p.name:digest(p) for p in sorted(dest.iterdir()) if p.name != "SHA256SUMS.txt"}
     sums = dest/"SHA256SUMS.txt"
     sums.write_text("".join(f"{value[7:]}  {name}\n" for name,value in checksums.items()), encoding="ascii")
     checksums[sums.name] = digest(sums)
+    return checksums
+
+
+def stage_signed(project, slug, version, sha, run_id, artifacts, specs, thumbprint):
+    root = Path(os.environ["LOCALAPPDATA"]) / "VibeKit" / "signed-releases"
+    root.mkdir(parents=True, exist_ok=True)
+    staging = root / f"{slug}-{version}-{run_id}"
+    record = {
+        "source": sha,
+        "certificate": thumbprint,
+        "artifacts": {str(a["id"]): a["digest"] for a in artifacts.values()},
+    }
+    if not staging.exists():
+        with tempfile.TemporaryDirectory(dir=root, prefix="sign-release-") as temporary:
+            candidate = Path(temporary) / "candidate"
+            candidate.mkdir()
+            dest, _ = stage(artifacts, specs, candidate, project.get("windows_framework"), checksum=False)
+            sign_packages(dest, project["windows_executables"], thumbprint, slug)
+            record["checksums"] = write_checksums(dest)
+            (candidate / "candidate.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+            # Keep the signed bytes for upload retries. An RFC 3161 timestamp changes on re-signing.
+            candidate.rename(staging)
+    dest = staging / "pacchetti"
+    saved = json.loads((staging / "candidate.json").read_text(encoding="utf-8"))
+    checksums = {file.name: digest(file) for file in dest.iterdir()}
+    if saved != {**record, "checksums": checksums}:
+        raise ReleaseError(f"The saved candidate no longer matches its build or signed files: {staging}")
+    verify_packages(dest, project["windows_executables"], thumbprint)
     return dest, checksums
 
 
-def publish(tag, sha, run_id, title, channel, dest, checksums, links=()):
+def publish(tag, sha, run_id, title, channel, dest, checksums, links=(), *, draft_only=False, thumbprint=None,
+            draft_notice=None):
     notes = f"Pacchetti dal commit `{sha}`. [Build verificata](https://github.com/{REPO}/actions/runs/{run_id}).\n"
+    if thumbprint:
+        notes += (
+            f"\nWindows installer and portable application signatures use certificate `{thumbprint}`. "
+            "The ZIPs contain timestamped Authenticode-signed executables.\n"
+        )
+    if draft_notice:
+        notes += f"\n{draft_notice}\n"
     for label, artifact_id in links:
         notes += f"\n[{label}](https://github.com/{REPO}/actions/runs/{run_id}/artifacts/{artifact_id})\n"
     release = next((r for r in pages("releases") if r["tag_name"] == tag), None)
@@ -249,6 +294,8 @@ def publish(tag, sha, run_id, title, channel, dest, checksums, links=()):
     if any(checksums.get(name) != value for name,value in existing.items()):
         raise ReleaseError("Gli asset caricati non corrispondono. Nessun file esistente è stato sostituito.")
     if not release["draft"]:
+        if draft_only:
+            raise ReleaseError("This version is already published. Choose a new draft version.")
         if existing != checksums or not ref:
             raise ReleaseError("La release pubblicata ha un insieme di asset o un tag diverso dal previsto.")
         return release["html_url"]
@@ -258,6 +305,10 @@ def publish(tag, sha, run_id, title, channel, dest, checksums, links=()):
     verified = api(f"releases/{release['id']}")
     if {a["name"]:a["digest"] for a in verified["assets"] if a["state"]=="uploaded"} != checksums:
         raise ReleaseError("Verifica degli asset remoti fallita. La release è ancora in bozza.")
+    if draft_only:
+        if not verified["draft"]:
+            raise ReleaseError("The release changed state during the upload.")
+        return verified["html_url"]
     if not ref:
         gh("api","--method","POST",f"repos/{REPO}/git/refs","-f",f"ref=refs/tags/{tag}","-f",f"sha={sha}")
     if api("git/ref/tags/"+quote(tag))["object"]["sha"] != sha:
@@ -278,14 +329,30 @@ def main():
     parser.add_argument("--version", help="versione del pacchetto")
     parser.add_argument("--run-id", type=int, help="ID di una build già riuscita")
     parser.add_argument("--dry-run", action="store_true", help="mostra il piano senza avviare build o pubblicare")
+    parser.add_argument("--build", action="store_true", help="dispatch the candidate workflow if its artifacts are missing")
+    parser.add_argument("--certificate-thumbprint", help="public thumbprint of the Windows release signing certificate")
+    parser.add_argument("--prepare-only", action="store_true", help="keep the signed packages locally without creating a draft")
+    parser.add_argument("--preview-branch", help="use a named repository branch for a development draft")
     args = parser.parse_args()
     if args.channel == "dev":
         args.channel = "test"
     project = catalog[args.project]
+    windows = bool(project.get("windows_executables"))
+    if not windows and (args.certificate_thumbprint or args.prepare_only):
+        parser.error("Signing and local staging options require a Windows release project.")
+    if args.preview_branch and (not windows or args.channel != "test"):
+        parser.error("--preview-branch requires a Windows project and --channel dev.")
     if args.channel not in project.get("channels", ["test", "stable"]):
         raise ReleaseError(f"Il packaging di {args.project} non supporta il canale {args.channel}.")
-    branch = {"test":"dev", "stable":"main"}[args.channel]
-    sha = api(f"branches/{branch}")["commit"]["sha"]
+    branch = args.preview_branch or {"test":"dev", "stable":"main"}[args.channel]
+    if args.run_id:
+        candidate = api(f"actions/runs/{args.run_id}")
+        sha = candidate["head_sha"]
+        alias_allowed = not (project["inputs"].keys() - {"package_only", "run_tests"})
+        if not trusted_run(candidate, project["workflow"], branch, sha, alias_allowed):
+            raise ReleaseError("The selected run does not match the release repository, branch or workflow.")
+    else:
+        sha = api(f"branches/{quote(branch, safe='')}")["commit"]["sha"]
     source = source_version(project, sha)
     version = choose_version(args.project, source, args.version, args.channel)
     version_tag = f"v{version}" if version else ""
@@ -293,7 +360,7 @@ def main():
         version_tag = f"{version_tag + '-' if version_tag else ''}test.{sha[:12]}"
     tag = f"release/{args.project}/{version_tag}"
     params = {"version":version or "", "channel":args.channel, "project":args.project}
-    inputs = {k:v.format(**params) for k,v in project["inputs"].items()}
+    inputs = {k: v.format(**params) if isinstance(v, str) else v for k, v in project["inputs"].items()}
     specs = [{**s, "artifact":s["artifact"].format(**params), "file":s["file"].format(**params)}
              for s in project["assets"]]
     linked = project.get("linked_artifacts", [])
@@ -304,15 +371,36 @@ def main():
         for link in linked:
             print(f"  Collegamento al download autenticato: {link['artifact']}")
         return
-    run_id, artifacts = get_build(project, specs + linked, branch, sha, inputs, args.run_id)
+    if windows:
+        if sys.platform != "win32":
+            raise ReleaseError("Sign Windows releases from the Windows account with access to the release certificate.")
+        requested = (args.certificate_thumbprint or "").upper()
+        if args.prepare_only and requested:
+            thumbprint = requested
+        else:
+            thumbprint = gh("variable", "get", "WINDOWS_RELEASE_CERTIFICATE_THUMBPRINT", "-R", REPO).upper()
+            if requested and requested != thumbprint:
+                raise ReleaseError("A GitHub draft must use the configured release certificate.")
+        if not re.fullmatch(r"[0-9A-F]{40}", thumbprint):
+            raise ReleaseError("Configure the public release certificate thumbprint before preparing a Windows draft.")
+    run_id, artifacts = get_build(project, specs + linked, branch, sha, inputs, args.run_id,
+                                  allow_dispatch=args.build or not windows)
     package_artifacts = {i:a for i,a in artifacts.items() if any(
         fnmatch.fnmatchcase(a["name"], s["artifact"]) for s in specs)}
     links = [(link["title"], i) for link in linked for i,a in artifacts.items() if a["name"] == link["artifact"]]
     print(f"Uso la build https://github.com/{REPO}/actions/runs/{run_id}", flush=True)
+    title = f"{args.project} {version or sha[:12]} ({args.channel})"
+    if windows:
+        dest, sums = stage_signed(project, args.project, version, sha, run_id, package_artifacts, specs, thumbprint)
+        if args.prepare_only:
+            print(dest)
+        else:
+            print(publish(tag, sha, run_id, title, args.channel, dest, sums, links,
+                          draft_only=True, thumbprint=thumbprint, draft_notice=project.get("draft_notice")))
+        return
     with tempfile.TemporaryDirectory(prefix="vibekit-release-") as temp:
         dest, sums = stage(package_artifacts, specs, Path(temp), project.get("windows_framework"))
-        print(publish(tag, sha, run_id, f"{args.project} {version or sha[:12]} ({args.channel})",
-                      args.channel, dest, sums, links))
+        print(publish(tag, sha, run_id, title, args.channel, dest, sums, links))
 
 
 if __name__ == "__main__":

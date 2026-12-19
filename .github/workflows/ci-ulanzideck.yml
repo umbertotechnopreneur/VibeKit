@@ -22,6 +22,10 @@ name: ulanzideck / Build
 on:
   workflow_call:
     inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
       tag:
         description: Version label for packages, without the repository namespace
         type: string
@@ -45,17 +49,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            label: windows-x64
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            label: windows-arm64
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            label: linux-x64
-    runs-on: ${{ matrix.runner }}
+        label: >-
+          ${{ fromJSON(inputs.check_platform == 'windows' && '["windows-x64","windows-arm64"]' ||
+              inputs.check_platform == 'linux' && '["linux-x64"]' ||
+              '["windows-x64","windows-arm64","linux-x64"]') }}
+    runs-on: >-
+      ${{ fromJSON('{"windows-x64":"windows-latest","windows-arm64":"windows-11-arm","linux-x64":"ubuntu-24.04"}')[matrix.label] }}
+    env:
+      RUST_TARGET: >-
+        ${{ fromJSON('{"windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc","linux-x64":"x86_64-unknown-linux-gnu"}')[matrix.label] }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,18 +82,18 @@ jobs:
       - name: Add Rust target
         shell: pwsh
         run: |
-          rustup target add ${{ matrix.target }}
+          rustup target add ${{ env.RUST_TARGET }}
           if ($LASTEXITCODE -ne 0) { throw 'Rust target installation failed.' }
       - name: Run unit tests without hardware
         if: inputs.run_tests
         shell: pwsh
         run: |
-          cargo test --release --locked --lib --bins --target ${{ matrix.target }}
+          cargo test --release --locked --lib --bins --target ${{ env.RUST_TARGET }}
           if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
       - name: Build release executables
         shell: pwsh
         run: |
-          cargo build --locked --release --target ${{ matrix.target }}
+          cargo build --locked --release --target ${{ env.RUST_TARGET }}
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
       - name: Package Windows ZIP and MSI or Linux archive
         shell: pwsh
@@ -104,10 +106,10 @@ jobs:
             if (-not $versionLine) { throw 'Package version was not found in Cargo.toml.' }
             $tag = "v$($versionLine.Matches[0].Groups[1].Value)-stable"
           }
-          ./scripts/package-release.ps1 -Target '${{ matrix.target }}' -Label '${{ matrix.label }}' -Tag $tag
+          ./scripts/package-release.ps1 -Target '${{ env.RUST_TARGET }}' -Label '${{ matrix.label }}' -Tag $tag
       - name: Package native Linux Debian installer
         if: runner.os == 'Linux'
-        run: CARGO_HOME="$HOME/.cargo" python3 scripts/ulanzi.py deb --binary target/${{ matrix.target }}/release/ulanzi-dock-vibeware
+        run: CARGO_HOME="$HOME/.cargo" python3 scripts/ulanzi.py deb --binary target/${{ env.RUST_TARGET }}/release/ulanzi-dock-vibeware
           --output artifacts
       - uses: actions/upload-artifact@v4
         with:

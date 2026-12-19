@@ -144,9 +144,15 @@ def main():
     parser.add_argument("--head", default=os.getenv("HEAD_SHA", "HEAD"))
     parser.add_argument("--project", default=os.getenv("SELECTED_PROJECT", "all"),
                         choices=["all", *PROJECTS])
+    parser.add_argument("--platform", default=os.getenv("SELECTED_PLATFORM", "all"),
+                        choices=("all", "linux", "windows"))
     args = parser.parse_args()
     if args.event == "workflow_dispatch":
         projects = list(PROJECTS) if args.project == "all" else [args.project]
+        if args.platform != "all":
+            projects = [project for project in projects if args.platform in CATALOG[project]["platforms"]]
+            if not projects:
+                parser.exit(1, f"No {args.platform} project jobs are available for {args.project}.\n")
     else:
         try:
             projects = changed_projects(args.base, args.head, args.event)

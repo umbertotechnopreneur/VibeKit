@@ -1,5 +1,6 @@
 {
   "helpme": {
+    "platforms": ["linux", "windows"],
     "path": "Apps/HelpMe/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
@@ -14,6 +15,7 @@
     ]
   },
   "markvibe": {
+    "platforms": ["linux", "windows"],
     "path": "Apps/MarkVibe/",
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
@@ -22,6 +24,7 @@
     ]
   },
   "thermalright": {
+    "platforms": ["linux", "windows"],
     "path": "Apps/ThermalRight Panel/",
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
@@ -33,6 +36,7 @@
     ]
   },
   "ulanzideck": {
+    "platforms": ["linux", "windows"],
     "path": "Apps/UlanziDeck/",
     "shared": [
       "Widgets/Shared/create-widget-wix.py",
@@ -43,6 +47,7 @@
     ]
   },
   "voiceducker": {
+    "platforms": ["windows"],
     "path": "Apps/VoiceDucker/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
@@ -55,6 +60,7 @@
     ]
   },
   "worktrail": {
+    "platforms": ["windows"],
     "path": "Apps/WorkTrail/",
     "shared": [
       "Widgets/Shared/ProcessMemoryWatchdog.cs",
@@ -68,10 +74,12 @@
     ]
   },
   "ghostty-shaders": {
+    "platforms": ["linux"],
     "path": "Apps/Ghostty Shaders/",
     "shared": []
   },
   "openai-usage": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/OpenAI/",
     "shared": [
       "Widgets/Shared/DiagnosticAboutActions.cs",
@@ -86,6 +94,7 @@
     ]
   },
   "desktop-ripple": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/Nostalgia/WaterRipple/",
     "shared": [
       "Widgets/Nostalgia/Directory.Build.props",
@@ -122,6 +131,7 @@
     ]
   },
   "retro-terminal": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/Nostalgia/RetroTerminal/",
     "shared": [
       "Widgets/Nostalgia/Directory.Build.props",
@@ -159,6 +169,7 @@
     ]
   },
   "vignette": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/Nostalgia/Vignette/",
     "shared": [
       "Widgets/Nostalgia/Directory.Build.props",
@@ -189,6 +200,7 @@
     ]
   },
   "crt-degauss": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/Nostalgia/CrtDegauss/",
     "shared": [
       "Widgets/Nostalgia/Directory.Build.props",
@@ -217,6 +229,7 @@
     ]
   },
   "retro-sound": {
+    "platforms": ["linux", "windows"],
     "path": "Widgets/Nostalgia/RetroSound/",
     "shared": [
       "Widgets/Nostalgia/Directory.Build.props",
@@ -244,6 +257,7 @@
     ]
   },
   "studio-controls": {
+    "platforms": ["linux", "windows"],
     "path": "Apps/StudioControls/",
     "shared": [
       "Widgets/Shared/Build-WindowsMsi.ps1",
@@ -260,6 +274,7 @@
     ]
   },
   "reporadar": {
+    "platforms": ["windows"],
     "path": "Apps/RepoRadar/",
     "shared": [
       "Widgets/Shared/LennaConsole.cs",

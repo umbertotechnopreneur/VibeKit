@@ -2,6 +2,11 @@ name: OpenAI Usage checks
 
 on:
   workflow_call:
+    inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
   workflow_dispatch:
 
 permissions:
@@ -15,7 +20,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: >-
+          ${{ fromJSON(inputs.check_platform == 'windows' && '["windows-latest"]' ||
+              inputs.check_platform == 'linux' && '["ubuntu-24.04"]' ||
+              '["ubuntu-24.04", "windows-latest"]') }}
     defaults:
       run:
         working-directory: Widgets/OpenAI
@@ -33,6 +41,7 @@ jobs:
       - name: Check watchdog process ownership with synthetic data
         run: python -B -m unittest discover -s Tests -p 'test_*.py' -v
   gtk:
+    if: inputs.check_platform != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -45,6 +54,7 @@ jobs:
           python3 scripts/ci/run_isolated_gtk.py -- /usr/bin/python3 Widgets/OpenAI/Tests/gtk_settings_checks.py --fail-first
           python3 scripts/ci/run_isolated_gtk.py -- /usr/bin/python3 Widgets/OpenAI/Tests/gtk_settings_recovery_checks.py
   windows-ui:
+    if: inputs.check_platform != 'linux'
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +90,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   debian:
+    if: inputs.check_platform != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:

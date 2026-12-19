@@ -20,6 +20,11 @@ name: helpme / Quality gate
 
 on:
   workflow_call:
+    inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       package_only:
@@ -35,7 +40,7 @@ env:
   ArtifactsPath: ${{ github.workspace }}/Apps/HelpMe/artifacts/build
 
 concurrency:
-  group: ci-helpme-helpme-quality-${{ github.workflow }}-${{ github.ref }}${{ inputs.package_only && '-packages' || '' }}
+  group: ci-helpme-helpme-quality-${{ github.workflow }}-${{ github.ref }}-${{ inputs.check_platform || 'all' }}${{ inputs.package_only && '-packages' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -108,7 +113,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm]
+        os: >-
+          ${{ fromJSON(inputs.check_platform == 'windows' && '["windows-latest"]' ||
+              inputs.check_platform == 'linux' && '["ubuntu-latest", "ubuntu-24.04-arm"]' ||
+              '["windows-latest", "ubuntu-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -149,7 +157,7 @@ jobs:
     name: Debian (${{ matrix.runtime }})
     needs: [lint, build]
     if: >-
-      ${{ !cancelled() &&
+      ${{ !cancelled() && inputs.check_platform != 'windows' &&
           ((inputs.package_only && needs.lint.result == 'skipped' && needs.build.result == 'skipped') ||
            (needs.lint.result == 'success' && needs.build.result == 'success')) }}
     strategy:
@@ -193,6 +201,7 @@ jobs:
         working-directory: Apps/HelpMe
 
   windows-msi:
+    if: inputs.check_platform != 'linux'
     name: Windows Release packages (${{ matrix.arch }})
     strategy:
       fail-fast: false

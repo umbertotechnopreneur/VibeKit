@@ -40,7 +40,7 @@ A little hardware, a few desktop windows, and plenty of curiosity. **[Open the 2
 
 ## Find your next tool
 
-Each project has its own setup, maturity and limitations. Start with its README. CI badges show the shared VibeKit workflow, whose selected checks depend on the changed projects.
+Each project has its own setup, maturity and limitations. Start with its README. CI badges show the shared VibeKit workflow, which you can run for a project and platform.
 
 ### Applications
 
@@ -155,7 +155,7 @@ AI helps me build. I choose the problems, guide the work and remain responsible 
 - **[scripts/](scripts/)** — shared, project-independent shell utilities.
 - **[docs/](docs/)** — repository documentation, [import notes](docs/project-imports.md) and [CI guidance](docs/ci.md).
 
-A change to an app should run that app's checks. [VibeKit CI](.github/workflows/monorepo.yml) selects pipelines by changed directories; the [CI and release guide](docs/ci.md) covers selection rules, namespaced release tags and publishing requirements.
+Run [VibeKit CI](https://github.com/umbertotechnopreneur/VibeKit/actions/workflows/monorepo.yml) to check a project on Linux, Windows or both. Use the [CI and release guide](docs/ci.md) for the full matrix and release entry points.
 
 Imported projects retain their histories and attribution. Each application keeps its own license; this collection does not relicense third-party code or artwork.
 

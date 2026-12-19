@@ -2,17 +2,23 @@ name: thermalright / CI
 
 on:
   workflow_call:
+    inputs:
+      check_platform:
+        description: Host platform for project jobs (all, linux, or windows)
+        type: string
+        default: all
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-thermalright-ci-${{ github.ref }}
+  group: ci-thermalright-ci-${{ github.ref }}-${{ inputs.check_platform || 'all' }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: inputs.check_platform != 'linux'
     name: Windows ${{ matrix.arch }}
     runs-on: windows-latest
     env:
@@ -70,6 +76,7 @@ jobs:
       run:
         working-directory: Apps/ThermalRight Panel
   linux-ui:
+    if: inputs.check_platform != 'windows'
     name: Linux UI and offline model checks
     runs-on: ubuntu-latest
     steps:
@@ -88,6 +95,7 @@ jobs:
       run:
         working-directory: Apps/ThermalRight Panel
   linux-deb:
+    if: inputs.check_platform != 'windows'
     name: Linux Debian package
     runs-on: ubuntu-24.04
     steps:
@@ -115,9 +123,20 @@ jobs:
     name: Build
     if: always()
     needs: [build, linux-ui, linux-deb]
-    runs-on: windows-latest
+    runs-on: ${{ inputs.check_platform == 'linux' && 'ubuntu-24.04' || 'windows-latest' }}
     steps:
-      - name: Require both Windows builds
+      - name: Require successful builds on the selected platforms
         shell: pwsh
+        env:
+          CHECK_PLATFORM: ${{ inputs.check_platform || 'all' }}
+          WINDOWS_RESULT: ${{ needs.build.result }}
+          LINUX_UI_RESULT: ${{ needs.linux-ui.result }}
+          LINUX_DEB_RESULT: ${{ needs.linux-deb.result }}
         run: |
-          if ('${{ needs.build.result }}' -ne 'success' -or '${{ needs.linux-ui.result }}' -ne 'success' -or '${{ needs.linux-deb.result }}' -ne 'success') { throw 'A required Windows or Linux build failed or was cancelled.' }
+          if ($env:CHECK_PLATFORM -ne 'linux' -and $env:WINDOWS_RESULT -ne 'success') {
+            throw 'A required Windows build failed, was cancelled, or was skipped.'
+          }
+          if ($env:CHECK_PLATFORM -ne 'windows' -and
+              ($env:LINUX_UI_RESULT -ne 'success' -or $env:LINUX_DEB_RESULT -ne 'success')) {
+            throw 'A required Linux job failed, was cancelled, or was skipped.'
+          }

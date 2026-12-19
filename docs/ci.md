@@ -8,37 +8,37 @@ Windows packages for development previews and stable releases use the Release co
 
 ## Selective CI
 
-`monorepo.yml` starts on pushes to `main` and pull requests targeting `main` when they include a change outside the documentation filters. Markdown, MDX, reStructuredText and AsciiDoc files, plus images and PDFs under `docs/`, do not start CI by themselves. HelpMe's CodeQL and dependency review use the same exclusions for their automatic push and pull request triggers. Mixed code and documentation changes still run CI; manually started and scheduled workflows remain available. GitHub evaluates path filters on a limited change list, so unusually large changes may need a manual run.
+Open **Actions → VibeKit CI → Run workflow**, then select the ref, project and platform. Choose a project and `windows` or `linux` for a focused run. Choose `all` in both fields for the full matrix. The run title records the selection.
 
-When started, `monorepo.yml` compares every commit in a push, or the pull request's merge base and head. Deleted and renamed files participate in selection. The coordinator fails with a diagnostic if the Git comparison base cannot be resolved. Project selection uses Git directly.
+The platform filter applies to project build, test and package jobs. Available architectures still run on the selected platform. Shared lint, artifact verification and coordination may use Ubuntu in a Windows run. With all projects selected, the dispatcher includes projects that support the selected platform. A specific project paired with an unsupported platform fails during selection with a diagnostic.
+
+For example, run the Windows checks for HelpMe with:
+
+```sh
+gh workflow run monorepo.yml --ref main -f project=helpme -f platform=windows
+```
 
 | Directory | Pipeline |
 | --- | --- |
 | `Apps/HelpMe/` | Quality, Windows/Linux build and tests, Debian packages |
-| `Apps/RepoRadar/` | Offline integration checks, Windows x64 and ARM64 MSIs and portable ZIPs, Debian amd64 package |
+| `Apps/RepoRadar/` | Offline integration checks, Windows x64 and ARM64 MSIs and portable ZIPs |
 | `Apps/MarkVibe/` | Quick checks on Windows and Linux |
 | `Apps/ThermalRight Panel/` | Windows builds and packages, Linux UI checks and Debian package |
 | `Apps/UlanziDeck/` | Rust tests, builds and packages for the existing target matrix |
 | `Apps/VoiceDucker/` | Windows x64 and ARM64 MSIs and portable ZIPs, regression checks and archive verification |
 | `Apps/WorkTrail/` | Windows x64/ARM64 compilation and PowerShell packaging safeguards; optional manual lint/tests |
-| `Apps/Ghostty Shaders/` | Manager checks with isolated configuration directories |
+| `Apps/Ghostty Shaders/` | Linux manager checks with isolated configuration directories |
 | `Widgets/OpenAI/` | Shared .NET calculations on Windows/Linux and synthetic watchdog ownership checks |
-| `Widgets/Nostalgia/` | One consolidated Windows job and one Linux job. Changed effects retain their model/native/GTK checks; each platform publishes one suite installer. |
+| `Widgets/Nostalgia/` | The selected effects determine which checks run. Each selected platform still builds one installer for the whole suite. |
 | `Apps/StudioControls/` | Shared synthetic checks, isolated GTK/WinUI startup and Windows ZIP/Linux Debian packages |
 
-A mixed change selects only the projects whose code or build inputs changed. For example, editing the HelpMe README and the MarkVibe packaging script selects only MarkVibe. The paths and consumers of shared files are listed in `scripts/ci/projects.json`. An unclassified shared build input stops selection until its consumers are recorded in the catalog or the selector identifies it as a non-build input. Changes limited to the release command and its catalog run the coordinator's tests without rebuilding applications.
-
-Development takes place on `dev`. A promotion PR to `main` runs the selected checks. After merging a PR from a branch in this repository, the push dispatcher can reuse a successful PR result when the previous `main` commit and the tested checkout tree both match. It runs the normal checks for direct pushes, different trees, unavailable results or a PR whose checks have yet to finish. Reuse applies to the monorepo checks only; release artifacts have a separate provenance check.
-
-A Nostalgia-only PR uses four runners: project selection, consolidated Linux checks/packages, consolidated Windows checks/packages and the required result. The consolidated build produces one Windows MSI and one Debian package. The individual effects are components of the suite. CI routing and validation code is checked by the coordinator's regression tests; changing that code alone does not rebuild unrelated applications. Changed workflow definitions also run actionlint in that coordinator job. An edit limited to artifact expiry in a reusable CI workflow runs workflow lint without rebuilding its packages.
+The coordinator checks the workflow definitions and requires each selected reusable pipeline to succeed. The project catalog in `scripts/ci/projects.json` records supported platforms and shared build inputs. Individual application workflows retain their own manual entry points.
 
 The Nostalgia beta tag publisher reuses the two package artifacts from the successful PR when the repository, merged same-repository PR, previous `main` base and tested Git tree match. Both nonempty artifacts must still be available and less than 24 hours old. The publisher checks the tag and suite package versions before uploading. Missing, expired, stale or unverifiable artifacts trigger one fresh consolidated build per platform. This avoids recompiling at the tag while retaining the beta's 14-day expiry from its original compilation.
 
 OpenAI Usage checks use synthetic account data and isolated temporary storage. They do not contact the owner's Codex account or claim native WinUI/GTK validation. Ripple also checks the portable C# model and the recovery policy; its checks run independently of release publication. Adding a project requires a catalog entry in `scripts/ci/projects.json`, a reusable workflow, and the corresponding dispatcher and result jobs.
 
-When CI runs, **VibeKit CI required** requires successful selection and every selected reusable workflow, and accepts skips only for unrelated applications. Do not make this or another path-filtered workflow a mandatory branch protection check: GitHub leaves skipped required checks pending and blocks documentation-only pull requests. HelpMe CodeQL and dependency review retain separate scoped triggers; the existing CodeQL schedule is preserved. They require the corresponding GitHub repository features. On private repositories, set `CODE_SECURITY_ENABLED=true` only after enabling GitHub Code Security. Otherwise, dependency checks use NuGet audit for direct and transitive high/critical vulnerabilities (including audit-source errors), and CodeQL reports that analysis is unavailable. NuGet audit does not replace dependency-diff or license review.
-
-Use **Actions → VibeKit CI → Run workflow** to select one project or all configured projects. Individual application workflows also retain manual entry points. Normal commits build CI artifacts. Releases and Microsoft Store submissions use their own entry points.
+HelpMe CodeQL and dependency review have their own entry points. CodeQL also retains its schedule. They require the corresponding GitHub repository features. On private repositories, set `CODE_SECURITY_ENABLED=true` only after enabling GitHub Code Security. Otherwise, dependency checks use NuGet audit for direct and transitive high/critical vulnerabilities (including audit-source errors), and CodeQL reports that analysis is unavailable. Dependency review covers changes to the dependency graph and licensing.
 
 Most CI package artifacts expire after seven days, and MarkVibe check logs and StudioControls screenshot previews expire after two days. The nightly cleanup can remove older or failed CI artifacts sooner while preserving the latest two successful runs per artifact name within that expiry window. It defers when another workflow is active and preserves artifacts produced by releases, tag pushes and Store packaging.
 
